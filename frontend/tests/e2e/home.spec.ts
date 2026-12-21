@@ -8,6 +8,17 @@ test.describe('web e2e (smoke)', () => {
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
   })
 
+  test('home page renders without console errors', async ({ page }) => {
+    const errors: string[] = []
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(msg.text())
+    })
+    page.on('pageerror', (err) => errors.push(err.message))
+    await page.goto('/')
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    expect(errors).toEqual([])
+  })
+
   test('can open register from login', async ({ page }) => {
     await page.goto('/login')
     await page.getByRole('link', { name: 'Register' }).click()

@@ -13,7 +13,15 @@ import App from './App.tsx'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ThemeProvider attribute="class" defaultTheme="light" forcedTheme="light" enableSystem={false}>
+    {/* Client-only SPA: next-themes' inline script never executes here, so mark it as a data
+        block to avoid React 19's "script tag while rendering" console error. */}
+    <ThemeProvider
+      attribute="class"
+      defaultTheme="light"
+      forcedTheme="light"
+      enableSystem={false}
+      scriptProps={{ type: 'application/json' }}
+    >
       <TooltipProvider>
         <App />
         <Toaster />

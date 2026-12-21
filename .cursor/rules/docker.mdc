@@ -6,7 +6,9 @@ alwaysApply: false
 
 # Docker & Deployment
 
-Target: a VPS via Docker. A reverse proxy (e.g. Nginx) is the only public entry when deployed.
+Scope: local development (Postgres container) and an optional/future server deployment. The shipped product is the desktop app (`desktop.mdc`), which uses **no Docker** — never make the app depend on Docker at runtime.
+
+Target for a server deployment: a VPS via Docker. A reverse proxy (e.g. Nginx) is the only public entry when deployed.
 
 ## Locked layout
 

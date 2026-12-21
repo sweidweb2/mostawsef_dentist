@@ -1,0 +1,71 @@
+---
+description: Electron desktop shell — local PostgreSQL, bundled API, packaging, and the invariants backend/frontend must keep for it
+globs: desktop/**/*
+alwaysApply: false
+---
+
+# Desktop (`desktop/`)
+
+Electron shell that turns the same `backend/` + `frontend/` into an offline Windows app with its own PostgreSQL. Decision record: `Docs/1-tech-stack-decision.md`.
+
+## How it runs
+
+```
+Electron main (desktop/src/main.ts)
+  ├─ postgres.ts  initdb (first run) → pg_ctl start   … PostgreSQL 18 on 127.0.0.1
+  ├─ migrate.ts   backend/prisma/migrations           … Prisma-compatible _prisma_migrations
+  ├─ utilityProcess.fork(api/server.mjs)              … Express on 127.0.0.1, also serves the web build
+  └─ BrowserWindow → http://127.0.0.1:<api port>/     … one origin: no CORS, BrowserRouter works
+Quit: kill API → pg_ctl stop -m fast → exit
+```
+
+| File | Responsibility |
+| --- | --- |
+| `src/main.ts` | Startup/shutdown orchestration, windows, security handlers, logging |
+| `src/postgres.ts` | Own the Postgres server (`initdb`, `pg_ctl start/stop/status`, create DB) |
+| `src/migrate.ts` | Apply migrations at startup, one transaction per migration |
+| `src/settings.ts` | Per-install secrets (DB password, JWT secrets) in `settings.json` |
+| `src/ports.ts` | Preferred fixed port with free-port fallback |
+| `src/preload.ts` | The only renderer ↔ Electron bridge (`window.desktop`) |
+| `scripts/build.mjs` | Bundle main/preload/API (esbuild), build web (`--mode desktop`), copy migrations + Postgres binaries |
+| `scripts/launch.mjs` | Local launcher (clears `ELECTRON_RUN_AS_NODE` inherited from VS Code shells) |
+
+Build output: `dist/` (main + preload → `app.asar`), `build/` (api, web, migrations, postgres → `resources/runtime`, outside asar so the binaries can run). Both, plus `release/`, are git-ignored.
+
+User data: `%APPDATA%\<productName>\` (installed) or `%APPDATA%\<productName> (dev)\` (unpackaged) → `database/`, `logs/{main,api,postgres,postgres-ctl}.log`, `settings.json`.
+
+## Hard rules
+
+1. **Never force-kill PostgreSQL.** Stop it only with `pg_ctl stop -m fast`. Do not use `embedded-postgres`' runtime API (it `taskkill /f`s on Windows); the package is only the source of the binaries.
+2. **Single instance.** Keep `app.requestSingleInstanceLock()`: two app instances must never share one data directory.
+3. **Localhost only.** Postgres (`listen_addresses=127.0.0.1`) and the API (`HOST=127.0.0.1`) never bind to other interfaces.
+4. **Secrets stay in main + backend.** DB password and JWT secrets come from `settings.json` → API env. Never pass them to the renderer, preload, or `window.desktop`, and never log them.
+5. **Renderer is untrusted web content.** Keep `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`; deny permission requests; block navigation to other origins; open external links with `shell.openExternal`.
+6. **Preload stays tiny.** Expose narrow, typed functions via `contextBridge` — never `ipcRenderer` itself, never Node built-ins (lint enforces `no-restricted-imports` for `node:*`). Data features go through the REST API, not IPC.
+7. **Pass the OS environment to child processes** (`{ ...process.env, ...env }`). Without `SystemRoot` & co. Winsock fails on Windows and the API never accepts connections.
+8. **Dev and installed data never mix.** Keep the `(dev)` userData split for unpackaged runs.
+9. **Startup failures are visible.** Any boot error → log to `main.log`, show `dialog.showErrorBox` with the logs path, stop what was started, exit non-zero.
+10. **No runtime `node_modules` in the package.** Everything the app runs is bundled by esbuild or copied into `build/`; `package.json` → `build.files` excludes `node_modules`. Runtime libraries are `devDependencies` (bundled); platform binaries are `optionalDependencies`.
+
+## Invariants other apps must keep (or the desktop app breaks)
+
+- **Backend:** pure-JS dependencies only — no native addons (`bcrypt` → `bcryptjs`); must bundle with esbuild into one ESM file (avoid runtime `fs` reads of package-relative assets, dynamic `require` of plugins, pino transports/worker threads).
+- **Backend:** must run with `REDIS_URL` unset and no object storage; config only via env through `config/` (`HOST`, `STATIC_DIR`, `PORT`, …).
+- **Migrations:** each `migration.sql` must succeed inside a transaction (no `CREATE INDEX CONCURRENTLY`, `ALTER TYPE … ADD VALUE` used in the same migration, `VACUUM`, …). Never edit an applied migration — add a new one.
+- **Frontend:** no CDN/remote assets (fonts, scripts, images) — the app must work offline; API base stays relative (`/api/v1` via `frontend/.env.desktop`); no Node/Electron APIs — only `window.desktop` when needed.
+
+## Workflow
+
+| Task | Command (repo root) |
+| --- | --- |
+| Day-to-day UI/API work | browser flow (Docker Postgres + `backend` + `frontend` dev servers) |
+| Build + launch the real app | `npm run desktop:dev` |
+| Windows installer | `npm run desktop:dist` → `desktop/release/` |
+| Lint / typecheck / tests | `npm run lint --prefix desktop`, `typecheck`, `test` |
+
+- Tests in `desktop/tests/`: unit (`settings`, `ports`) and integration (`postgres-migrate`, real Postgres binaries; skipped if not installed for the platform). Add a test when changing `postgres.ts` or `migrate.ts`.
+- Changing startup/shutdown? Verify with a real launch: check `logs/main.log`, `GET /api/v1/health/db`, and that `postgres.log` ends with `database system is shut down` after closing the window.
+
+## Still open (do not invent as locked)
+
+Backups (`pg_dump` — mandatory before real use), first-run admin setup, app icon/branding, code signing, auto-update, multi-PC (central server) mode. Ask before adding Electron dependencies or new IPC channels.

@@ -21,3 +21,13 @@ src/
 - Zod for UX; backend is the security boundary
 - Zustand for client/UI state only
 - Shared UI in `components/`; feature UI stays in the feature
+
+## Desktop compatibility
+
+The same build runs inside the Electron window, served by the local API on one origin (see `desktop.mdc`).
+
+- **Offline**: no CDN or remote assets (fonts, icons, scripts, images, analytics) — bundle them (e.g. `@fontsource`, `lucide-react`).
+- **API base**: always via `services/api.ts` + `VITE_API_BASE_URL`; the desktop build uses `/api/v1` (`.env.desktop`, `vite build --mode desktop`). No hard-coded hosts.
+- **No Node/Electron in the UI**: only `window.desktop` (from `desktop/src/preload.ts`) for desktop-only features — feature-detect it and keep the web build working without it. Data always goes through the REST API.
+- **Routing**: `BrowserRouter` is fine (the API falls back to `index.html`); keep routes client-side.
+- **Persistence**: `localStorage` is per origin and the desktop origin includes the port — treat it as a cache that can be lost; real data lives in the API.

@@ -1,0 +1,36 @@
+# CLAUDE.md
+
+Mostawsef Dentist — an offline **Windows desktop app** (Electron) with a local PostgreSQL, built from a React frontend and an Express API that also run as a normal web stack in development.
+
+**The project rules live in `.cursor/rules/` and are shared with Cursor — they are the single source of truth.** Edit them there, never duplicate them here.
+
+## Always-on rules
+
+@.cursor/rules/project-core.mdc
+
+## Area rules — read the matching file before editing that area
+
+| Editing                                            | Read first                  |
+| -------------------------------------------------- | --------------------------- |
+| `desktop/**` (Electron, local Postgres, packaging) | `.cursor/rules/desktop.mdc` |
+| `backend/**`                                       | `.cursor/rules/backend.mdc` |
+| `frontend/**`                                      | `.cursor/rules/web.mdc`     |
+| Dockerfiles, Compose, Nginx                        | `.cursor/rules/docker.mdc`  |
+
+Decisions already taken: `Docs/` (e.g. `Docs/1-tech-stack-decision.md`). Setup and scripts: `README.md`.
+
+## Commands (repo root)
+
+| Task                      | Command                                                                                  |
+| ------------------------- | ---------------------------------------------------------------------------------------- |
+| Lint / typecheck all apps | `npm run lint` · `npm run typecheck`                                                     |
+| Tests                     | `npm test --prefix backend` · `npm test --prefix frontend` · `npm test --prefix desktop` |
+| Web dev flow              | `npm run db:up`, then `npm run dev` in `backend/` and `frontend/`                        |
+| Real desktop app          | `npm run desktop:dev` (build + launch) · `npm run desktop:dist` (installer)              |
+
+## Working notes for Claude Code
+
+- Run lint, typecheck and the tests of every app you touched before calling work done; report failures with their output.
+- On Windows, run `vitest` from PowerShell (or a normal terminal): under the Git Bash tool it can crash with `Cannot read properties of undefined (reading 'config')` before any test runs.
+- Shells spawned from VS Code may carry `ELECTRON_RUN_AS_NODE=1`; always start Electron through `npm run desktop:dev` / `npm start --prefix desktop` (the launcher clears it).
+- Desktop runtime logs: `%APPDATA%\MyApp (dev)\logs\` (`main.log`, `api.log`, `postgres.log`).

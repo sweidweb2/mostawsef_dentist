@@ -57,9 +57,7 @@ export function RegisterPage() {
         <Form onSubmit={onSubmit} className="w-full max-w-sm gap-4" noValidate>
           <div className="space-y-1">
             <h1 className="text-2xl font-semibold tracking-tight">Create account</h1>
-            <p className="text-sm text-muted-foreground">
-              New accounts start with the USER role.
-            </p>
+            <p className="text-sm text-muted-foreground">New accounts start with the USER role.</p>
           </div>
 
           <FieldGroup>

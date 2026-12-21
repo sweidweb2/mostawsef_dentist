@@ -8,12 +8,7 @@ export const cacheKeys = {
   },
 
   /** Versioned list page — bump `version` on writes that change the list. */
-  listPage(
-    resource: string,
-    version: number | string,
-    page: number,
-    limit: number,
-  ): string {
+  listPage(resource: string, version: number | string, page: number, limit: number): string {
     return `${PREFIX}:${resource}:list:v${version}:p${page}:l${limit}`
   },
 

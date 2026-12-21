@@ -48,39 +48,39 @@ Root `npm install` sets up Husky + lint-staged (Prettier + ESLint on staged file
 
 ### Root
 
-| Script                 | What it does                              |
-| ---------------------- | ----------------------------------------- |
-| `npm run db:up`        | Start the Postgres container and wait     |
-| `npm run db:down`      | Stop it (data is kept in a Docker volume) |
-| `npm run lint`         | ESLint in frontend + backend              |
-| `npm run typecheck`    | TypeScript in frontend + backend          |
-| `npm run format[:check]` | Prettier                                |
+| Script                   | What it does                              |
+| ------------------------ | ----------------------------------------- |
+| `npm run db:up`          | Start the Postgres container and wait     |
+| `npm run db:down`        | Stop it (data is kept in a Docker volume) |
+| `npm run lint`           | ESLint in frontend + backend              |
+| `npm run typecheck`      | TypeScript in frontend + backend          |
+| `npm run format[:check]` | Prettier                                  |
 
 ### Backend (`backend/`)
 
-| Script                          | What it does                                     |
-| ------------------------------- | ------------------------------------------------ |
-| `npm run dev`                   | Start API with reload (tsx watch)                |
-| `npm run build` / `npm start`   | Prisma generate + compile to `dist/` / run it    |
-| `npm run lint` / `typecheck`    | ESLint / TypeScript                              |
-| `npm test`                      | Unit + integration tests (Vitest + Supertest)    |
-| `npm run test:unit`             | Unit tests only (no DB needed)                   |
+| Script                          | What it does                                                 |
+| ------------------------------- | ------------------------------------------------------------ |
+| `npm run dev`                   | Start API with reload (tsx watch)                            |
+| `npm run build` / `npm start`   | Prisma generate + compile to `dist/` / run it                |
+| `npm run lint` / `typecheck`    | ESLint / TypeScript                                          |
+| `npm test`                      | Unit + integration tests (Vitest + Supertest)                |
+| `npm run test:unit`             | Unit tests only (no DB needed)                               |
 | `npm run test:integration`      | Integration tests (use `my_app_test`; skipped if DB is down) |
-| `npm run test:e2e`              | E2E against a real Postgres (Docker or embedded) |
-| `npm run prisma:migrate:dev`    | Create a new migration from `schema.prisma`      |
-| `npm run prisma:migrate:deploy` | Apply migrations                                 |
-| `npm run prisma:seed`           | Seed example SUPER + ADMIN users                 |
-| `npm run prisma:studio`         | Prisma Studio                                    |
+| `npm run test:e2e`              | E2E against a real Postgres (Docker or embedded)             |
+| `npm run prisma:migrate:dev`    | Create a new migration from `schema.prisma`                  |
+| `npm run prisma:migrate:deploy` | Apply migrations                                             |
+| `npm run prisma:seed`           | Seed example SUPER + ADMIN users                             |
+| `npm run prisma:studio`         | Prisma Studio                                                |
 
 ### Frontend (`frontend/`)
 
-| Script              | What it does                      |
-| ------------------- | --------------------------------- |
-| `npm run dev`       | Vite dev server                   |
-| `npm run build`     | Type-check + production build     |
-| `npm run lint` / `typecheck` | ESLint / TypeScript      |
-| `npm test`          | Vitest unit tests                 |
-| `npm run test:e2e`  | Playwright smoke tests            |
+| Script                       | What it does                  |
+| ---------------------------- | ----------------------------- |
+| `npm run dev`                | Vite dev server               |
+| `npm run build`              | Type-check + production build |
+| `npm run lint` / `typecheck` | ESLint / TypeScript           |
+| `npm test`                   | Vitest unit tests             |
+| `npm run test:e2e`           | Playwright smoke tests        |
 
 ## Environment variables
 
@@ -88,30 +88,30 @@ Each app has a committed `.env.example` with placeholders. Copy it to `.env` (gi
 
 ### Backend (`backend/.env`)
 
-| Variable                                     | Required | Description                                            |
-| -------------------------------------------- | -------- | ------------------------------------------------------ |
-| `NODE_ENV`                                   | –        | `development` \| `test` \| `staging` \| `production`   |
-| `PORT`                                       | –        | API port (default `3000`)                              |
-| `APP_NAME`                                   | –        | Service name in logs (default `my-app-api`)            |
-| `DATABASE_URL`                               | yes      | PostgreSQL connection string                           |
-| `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET`   | yes (auth) | Long random strings                                  |
-| `JWT_ACCESS_EXPIRES_IN` / `JWT_REFRESH_EXPIRES_IN` | –  | Defaults `15m` / `7d`                                  |
-| `CORS_ORIGINS`                               | staging/prod | Comma-separated allowlist (never `*`)              |
-| `TRUST_PROXY`                                | –        | `true` behind a reverse proxy                          |
-| `LOG_LEVEL`                                  | –        | Pino level (default `info`)                            |
-| `JSON_BODY_LIMIT`                            | –        | Default `100kb`                                        |
-| `RATE_LIMIT_*`, `AUTH_RATE_LIMIT_*`          | –        | Window (ms) and max requests                           |
-| `REDIS_URL`                                  | –        | Optional; without it cache helpers are no-ops          |
-| `STORAGE_*`                                  | –        | Optional S3-compatible storage for `/api/v1/files`     |
-| `EXPO_ACCESS_TOKEN`                          | –        | Optional; Expo push notifications (`/api/v1/devices`)  |
+| Variable                                           | Required     | Description                                           |
+| -------------------------------------------------- | ------------ | ----------------------------------------------------- |
+| `NODE_ENV`                                         | –            | `development` \| `test` \| `staging` \| `production`  |
+| `PORT`                                             | –            | API port (default `3000`)                             |
+| `APP_NAME`                                         | –            | Service name in logs (default `my-app-api`)           |
+| `DATABASE_URL`                                     | yes          | PostgreSQL connection string                          |
+| `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET`         | yes (auth)   | Long random strings                                   |
+| `JWT_ACCESS_EXPIRES_IN` / `JWT_REFRESH_EXPIRES_IN` | –            | Defaults `15m` / `7d`                                 |
+| `CORS_ORIGINS`                                     | staging/prod | Comma-separated allowlist (never `*`)                 |
+| `TRUST_PROXY`                                      | –            | `true` behind a reverse proxy                         |
+| `LOG_LEVEL`                                        | –            | Pino level (default `info`)                           |
+| `JSON_BODY_LIMIT`                                  | –            | Default `100kb`                                       |
+| `RATE_LIMIT_*`, `AUTH_RATE_LIMIT_*`                | –            | Window (ms) and max requests                          |
+| `REDIS_URL`                                        | –            | Optional; without it cache helpers are no-ops         |
+| `STORAGE_*`                                        | –            | Optional S3-compatible storage for `/api/v1/files`    |
+| `EXPO_ACCESS_TOKEN`                                | –            | Optional; Expo push notifications (`/api/v1/devices`) |
 
 ### Frontend (`frontend/.env`) — public, shipped to the browser
 
-| Variable            | Description                                      |
-| ------------------- | ------------------------------------------------ |
-| `VITE_APP_NAME`     | Display name (titles, header) — default `MyApp`  |
-| `VITE_APP_ENV`      | Environment label                                |
-| `VITE_API_BASE_URL` | API base, e.g. `http://localhost:3000/api/v1`    |
+| Variable            | Description                                     |
+| ------------------- | ----------------------------------------------- |
+| `VITE_APP_NAME`     | Display name (titles, header) — default `MyApp` |
+| `VITE_APP_ENV`      | Environment label                               |
+| `VITE_API_BASE_URL` | API base, e.g. `http://localhost:3000/api/v1`   |
 
 ### Docker (`docker-compose.yml`, optional root `.env`)
 

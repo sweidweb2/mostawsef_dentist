@@ -3,11 +3,7 @@ import { serviceUnavailable } from '../../errors/app-error.js'
 import { ErrorCodes } from '../../errors/error-codes.js'
 import { pingRedis } from '../../redis/index.js'
 import type { HealthRepository } from './health.repository.js'
-import type {
-  HealthDbStatus,
-  HealthRedisStatus,
-  HealthStatus,
-} from './health.types.js'
+import type { HealthDbStatus, HealthRedisStatus, HealthStatus } from './health.types.js'
 
 export type HealthService = {
   getHealth: () => HealthStatus
@@ -34,10 +30,7 @@ export function createHealthService(
 
     async getRedisHealth() {
       if (!config.redisUrl) {
-        throw serviceUnavailable(
-          ErrorCodes.DB_UNAVAILABLE,
-          'Redis is not configured (REDIS_URL)',
-        )
+        throw serviceUnavailable(ErrorCodes.DB_UNAVAILABLE, 'Redis is not configured (REDIS_URL)')
       }
       const ok = await pingRedis(config)
       if (!ok) {

@@ -51,9 +51,7 @@ describe('authz ownership', () => {
   })
 
   it('assertOwnerOrAdmin still requires ownership for non-admins', () => {
-    expect(() =>
-      assertOwnerOrAdmin({ id: 'u1', roles: ['USER'] }, 'u1'),
-    ).not.toThrow()
+    expect(() => assertOwnerOrAdmin({ id: 'u1', roles: ['USER'] }, 'u1')).not.toThrow()
     try {
       assertOwnerOrAdmin({ id: 'u1', roles: ['USER'] }, 'u2')
       expect.unreachable()
@@ -63,11 +61,7 @@ describe('authz ownership', () => {
   })
 
   it('assertSelfOrAdmin follows the same admin bypass', () => {
-    expect(() =>
-      assertSelfOrAdmin({ id: 'u1', roles: ['USER'] }, 'u1'),
-    ).not.toThrow()
-    expect(() =>
-      assertSelfOrAdmin({ id: 'a1', roles: ['ADMIN'] }, 'u9'),
-    ).not.toThrow()
+    expect(() => assertSelfOrAdmin({ id: 'u1', roles: ['USER'] }, 'u1')).not.toThrow()
+    expect(() => assertSelfOrAdmin({ id: 'a1', roles: ['ADMIN'] }, 'u9')).not.toThrow()
   })
 })

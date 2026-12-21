@@ -1,12 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 import type { AppConfig } from '../../config/index.js'
-import {
-  forbidden,
-  notFound,
-  unauthorized,
-  validationError,
-} from '../../errors/app-error.js'
+import { forbidden, notFound, unauthorized, validationError } from '../../errors/app-error.js'
 import { buildObjectKey } from '../../storage/object-key.js'
 import type { StorageService } from '../../storage/storage.service.js'
 import { assertCanAttachToEntity, assertCanCompleteUpload } from './files.authz.js'
@@ -15,9 +10,15 @@ import type { PresignFileBody } from './files.schema.js'
 import type { DownloadUrlResult, FileRecord, PresignFileResult } from './files.types.js'
 
 export type FilesService = {
-  presign: (actor: { id: string; roles: string[] }, input: PresignFileBody) => Promise<PresignFileResult>
+  presign: (
+    actor: { id: string; roles: string[] },
+    input: PresignFileBody,
+  ) => Promise<PresignFileResult>
   complete: (actor: { id: string; roles: string[] }, fileId: string) => Promise<FileRecord>
-  downloadUrl: (actor: { id: string; roles: string[] }, fileId: string) => Promise<DownloadUrlResult>
+  downloadUrl: (
+    actor: { id: string; roles: string[] },
+    fileId: string,
+  ) => Promise<DownloadUrlResult>
   softDelete: (actor: { id: string; roles: string[] }, fileId: string) => Promise<FileRecord>
 }
 

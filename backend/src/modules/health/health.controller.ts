@@ -5,11 +5,7 @@ import type { HealthService } from './health.service.js'
 export type HealthController = {
   getHealth: (req: Request, res: Response, next: NextFunction) => void
   getDbHealth: (req: Request, res: Response, next: NextFunction) => Promise<void>
-  getRedisHealth: (
-    req: Request,
-    res: Response,
-    next: NextFunction,
-  ) => Promise<void>
+  getRedisHealth: (req: Request, res: Response, next: NextFunction) => Promise<void>
 }
 
 export function createHealthController(service: HealthService): HealthController {

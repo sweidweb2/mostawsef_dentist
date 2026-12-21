@@ -22,9 +22,7 @@ const baseEnvSchema = z.object({
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(20),
   EXPO_ACCESS_TOKEN: z.string().min(1).optional(),
   REDIS_URL: z.string().min(1).optional(),
-  LOG_LEVEL: z
-    .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
-    .default('info'),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   STORAGE_PROVIDER: z.enum(['r2']).optional(),
   STORAGE_ENDPOINT: z.string().min(1).optional(),
   STORAGE_BUCKET: z.string().min(1).optional(),

@@ -57,8 +57,7 @@ export function HomePage() {
           <>
             <h1 className="text-2xl font-semibold tracking-tight">Welcome, {name}</h1>
             <p className="text-muted-foreground">
-              You are signed in as <span className="font-medium text-foreground">{user.role}</span>
-              .
+              You are signed in as <span className="font-medium text-foreground">{user.role}</span>.
             </p>
           </>
         ) : (

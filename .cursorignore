@@ -1,0 +1,79 @@
+# Cursor: files the AI must not index or read (gitignore syntax).
+# Keep only real source of truth visible: app code, tests, prisma schema + migrations,
+# configs, rules (.cursor/rules), CLAUDE.md, README and Docs/.
+# Claude Code equivalent: permissions.deny in .claude/settings.json.
+
+# ── Dependencies ────────────────────────────────────────────
+node_modules/
+**/node_modules/
+
+# ── Build output ────────────────────────────────────────────
+dist/
+dist-ssr/
+build/
+out/
+web-build/
+.next/
+.expo/
+*.tsbuildinfo
+
+# Desktop (Electron): bundles, copied runtime (incl. PostgreSQL binaries), installers
+desktop/dist/
+desktop/build/
+desktop/release/
+
+# ── Generated code (source of truth: backend/prisma/schema.prisma) ──
+backend/src/generated/
+
+# ── Caches ──────────────────────────────────────────────────
+.cache/
+.vite/
+.turbo/
+.eslintcache
+.husky/_/
+
+# ── Tests: reports & artifacts (test code itself stays visible) ──
+coverage/
+test-results/
+playwright-report/
+blob-report/
+frontend/playwright/.cache/
+backend/tests/e2e/.embedded-pg/
+
+# ── Logs, temp, local data ──────────────────────────────────
+logs/
+*.log
+tmp/
+temp/
+docker-data/
+postgres-data/
+redis-data/
+*.sql.gz
+*.dump
+
+# ── Binaries, archives, media dumps ─────────────────────────
+*.exe
+*.dll
+*.blockmap
+*.zip
+*.7z
+*.tar
+*.tar.gz
+*.mp4
+*.mov
+*.psd
+
+# ── Secrets & local env (examples/templates stay visible) ───
+.env
+.env.*
+!.env.example
+!frontend/.env.desktop
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+
+# ── Lockfiles (huge, generated; package.json is the source) ─
+package-lock.json
+**/package-lock.json

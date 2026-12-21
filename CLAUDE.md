@@ -34,3 +34,4 @@ Decisions already taken: `Docs/` (e.g. `Docs/1-tech-stack-decision.md`). Setup a
 - On Windows, run `vitest` from PowerShell (or a normal terminal): under the Git Bash tool it can crash with `Cannot read properties of undefined (reading 'config')` before any test runs.
 - Shells spawned from VS Code may carry `ELECTRON_RUN_AS_NODE=1`; always start Electron through `npm run desktop:dev` / `npm start --prefix desktop` (the launcher clears it).
 - Desktop runtime logs: `%APPDATA%\MyApp (dev)\logs\` (`main.log`, `api.log`, `postgres.log`).
+- Secrets (`.env*` except templates), build output, generated Prisma client, test reports and logs are read-denied in `.claude/settings.json` (Cursor: `.cursorignore`). Work from sources: `prisma/schema.prisma`, `src/`, `.env.example`. Keep both lists in sync when adding a new output folder.

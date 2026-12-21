@@ -28,7 +28,8 @@ jobs:
       web: ${{ steps.filter.outputs.web }}
       backend: ${{ steps.filter.outputs.backend }}
       desktop: ${{ steps.filter.outputs.desktop }}
-      shared: ${{ steps.filter.outputs.shared }}
+      # Manual runs ("Run workflow") always run every job, regardless of changed paths.
+      shared: ${{ github.event_name == 'workflow_dispatch' && 'true' || steps.filter.outputs.shared }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4

@@ -3,12 +3,12 @@ import type { DomainDefinition } from '../_shared/domain-definition.js'
 export const filesDomain = {
   name: 'files',
   responsibility:
-    'Owns file metadata and presigned upload/download lifecycle. Blobs live in Cloudflare R2; does not proxy bytes through Express.',
+    'Owns file metadata and presigned upload/download lifecycle. Blobs live in S3-compatible object storage (e.g. Cloudflare R2); does not proxy bytes through Express.',
   entities: [
     {
       name: 'File',
       description:
-        'Metadata row: key, bucket, mime, size, status, entity link, uploader. Blob in R2.',
+        'Metadata row: key, bucket, mime, size, status, entity link, uploader. Blob in object storage.',
     },
   ],
   valueObjects: [
@@ -18,7 +18,7 @@ export const filesDomain = {
     },
     {
       name: 'FileEntityType',
-      description: 'PROJECT | USER | EXPENSE | MATERIAL | WORKER',
+      description: 'USER (extend per attachable entity)',
     },
   ],
   useCases: ['presignUpload', 'completeUpload', 'getDownloadUrl', 'softDeleteFile'],

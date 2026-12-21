@@ -1,12 +1,7 @@
 import { z } from 'zod'
 
-export const fileEntityTypeSchema = z.enum([
-  'PROJECT',
-  'USER',
-  'EXPENSE',
-  'MATERIAL',
-  'WORKER',
-])
+/** Entities a file can be attached to. Extend together with Prisma `FileEntityType`. */
+export const fileEntityTypeSchema = z.enum(['USER'])
 
 export const ALLOWED_FILE_MIMES = [
   'image/jpeg',

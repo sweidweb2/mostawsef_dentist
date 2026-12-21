@@ -9,11 +9,7 @@ const ENV_SEGMENT: Record<AppConfig['env'], string> = {
 
 /** Plural path segment for object keys (never a bare user id alone). */
 export const ENTITY_KEY_SEGMENT: Record<string, string> = {
-  PROJECT: 'projects',
   USER: 'users',
-  EXPENSE: 'expenses',
-  MATERIAL: 'materials',
-  WORKER: 'workers',
 }
 
 export function storageEnvSegment(env: AppConfig['env']): string {

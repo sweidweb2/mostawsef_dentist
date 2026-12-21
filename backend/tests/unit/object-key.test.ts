@@ -12,13 +12,13 @@ describe('object-key', () => {
   it('builds the locked key convention', () => {
     const key = buildObjectKey({
       env: 'development',
-      entityType: 'PROJECT',
+      entityType: 'USER',
       entityId: 'clxyz',
       fileId: 'cuid123',
       originalName: 'Site Plan.pdf',
       at: new Date(Date.UTC(2026, 8, 20)),
     })
-    expect(key).toBe('dev/projects/clxyz/2026/09/cuid123-site-plan.pdf')
+    expect(key).toBe('dev/users/clxyz/2026/09/cuid123-site-plan.pdf')
   })
 
   it('maps NODE_ENV segments', () => {

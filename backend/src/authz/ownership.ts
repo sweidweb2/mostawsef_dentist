@@ -22,7 +22,7 @@ export function assertOwner(
 
 /**
  * Owner may access; ADMIN / SUPER may bypass ownership (admin rule).
- * Prefer this for user-owned domain resources (e.g. projects).
+ * Prefer this for user-owned domain resources.
  */
 export function assertOwnerOrAdmin(
   actor: AuthActor,

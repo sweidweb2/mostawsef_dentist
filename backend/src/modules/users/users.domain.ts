@@ -3,7 +3,7 @@ import type { DomainDefinition } from '../_shared/domain-definition.js'
 export const usersDomain = {
   name: 'users',
   responsibility:
-    'Owns user identity profile and role membership used across the app. Does not issue tokens (auth) or project business data.',
+    'Owns user identity profile and role membership used across the app. Does not issue tokens (auth).',
   entities: [
     {
       name: 'User',
@@ -27,7 +27,7 @@ export const usersDomain = {
   ],
   useCases: ['listUsers', 'getUserById', 'createUser', 'updateUser', 'deactivateUser'],
   relationships: [
-    'Referenced by auth (userId), projects (ownerId), workers (optional link), expenses (createdBy).',
+    'Referenced by auth (userId), files (uploadedById), logging (userId).',
   ],
   externalAccessRules: [
     'Other modules read users only via public users service (e.g. getById), never user.repository.',

@@ -1,7 +1,6 @@
 import type { AuthActor } from '../../authz/index.js'
 import { assertSelfOrAdmin, isAdmin } from '../../authz/index.js'
-import { forbidden, notImplemented } from '../../errors/app-error.js'
-import type { ProjectsService } from '../projects/projects.service.js'
+import { forbidden } from '../../errors/app-error.js'
 import type { FileEntityTypeName } from './files.schema.js'
 
 /**
@@ -11,19 +10,12 @@ export async function assertCanAttachToEntity(
   actor: AuthActor,
   entityType: FileEntityTypeName,
   entityId: string,
-  projectsService: ProjectsService,
 ): Promise<void> {
+  // Add a case per new attachable entity type (load the entity, then check ownership/role).
   switch (entityType) {
     case 'USER':
       assertSelfOrAdmin(actor, entityId)
       return
-    case 'PROJECT':
-      await projectsService.assertAccessible(entityId, actor)
-      return
-    case 'EXPENSE':
-    case 'MATERIAL':
-    case 'WORKER':
-      throw notImplemented(`files.entityAuthz.${entityType}`)
     default:
       throw forbidden('Unknown file entity type')
   }

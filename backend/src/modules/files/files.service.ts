@@ -9,7 +9,6 @@ import {
 } from '../../errors/app-error.js'
 import { buildObjectKey } from '../../storage/object-key.js'
 import type { StorageService } from '../../storage/storage.service.js'
-import type { ProjectsService } from '../projects/projects.service.js'
 import { assertCanAttachToEntity, assertCanCompleteUpload } from './files.authz.js'
 import type { FilesRepository } from './files.repository.js'
 import type { PresignFileBody } from './files.schema.js'
@@ -25,13 +24,12 @@ export type FilesService = {
 export type FilesServiceDeps = {
   repository: FilesRepository
   storage: StorageService
-  projectsService: ProjectsService
   config: AppConfig
   enqueueDelete: (payload: { fileId: string; key: string }) => Promise<void>
 }
 
 export function createFilesService(deps: FilesServiceDeps): FilesService {
-  const { repository, storage, projectsService, config, enqueueDelete } = deps
+  const { repository, storage, config, enqueueDelete } = deps
   const maxBytes = config.storage?.maxBytes ?? config.storageMaxBytes
   const uploadTtl = config.storage?.uploadUrlTtlSec ?? config.storageUploadUrlTtlSec
   const downloadTtl = config.storage?.downloadUrlTtlSec ?? config.storageDownloadUrlTtlSec
@@ -53,7 +51,7 @@ export function createFilesService(deps: FilesServiceDeps): FilesService {
         throw validationError(`File exceeds max size of ${maxBytes} bytes`)
       }
 
-      await assertCanAttachToEntity(actor, input.entityType, input.entityId, projectsService)
+      await assertCanAttachToEntity(actor, input.entityType, input.entityId)
 
       const fileId = randomUUID().replace(/-/g, '')
       const key = buildObjectKey({
@@ -130,7 +128,7 @@ export function createFilesService(deps: FilesServiceDeps): FilesService {
         throw notFound('File not ready', 'FILE_NOT_READY')
       }
 
-      await assertCanAttachToEntity(actor, file.entityType, file.entityId, projectsService)
+      await assertCanAttachToEntity(actor, file.entityType, file.entityId)
 
       const downloadUrl = await storage.presignGet({
         key: file.key,
@@ -146,7 +144,7 @@ export function createFilesService(deps: FilesServiceDeps): FilesService {
 
     async softDelete(actor, fileId) {
       const file = await loadOrThrow(fileId)
-      await assertCanAttachToEntity(actor, file.entityType, file.entityId, projectsService)
+      await assertCanAttachToEntity(actor, file.entityType, file.entityId)
 
       const deleted = await repository.markDeleted(file.id)
       await enqueueDelete({ fileId: deleted.id, key: deleted.key })

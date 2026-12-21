@@ -23,6 +23,7 @@ lerna-debug.log*
 .env
 .env.*
 !.env.example
+!frontend/.env.desktop
 *.pem
 *.p8
 *.p12
@@ -51,6 +52,11 @@ backend/coverage/
 frontend/dist/
 frontend/dist-ssr/
 frontend/*.local
+
+# Desktop (Electron)
+desktop/dist/
+desktop/build/
+desktop/release/
 
 # Docker / local data (if used)
 *.sql.gz

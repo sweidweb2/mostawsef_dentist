@@ -1,4 +1,4 @@
-import bcrypt from 'bcrypt'
+import bcrypt from 'bcryptjs'
 import type { SignOptions } from 'jsonwebtoken'
 import jwt from 'jsonwebtoken'
 

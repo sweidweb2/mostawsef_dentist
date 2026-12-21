@@ -1,0 +1,268 @@
+/**
+ * Desktop entry (Electron main process).
+ *
+ * Startup:  local PostgreSQL (initdb on first run) → migrations → API (utility process,
+ *           also serves the built frontend) → main window on http://127.0.0.1:<port>/
+ * Shutdown: API process → `pg_ctl stop -m fast` → exit
+ *
+ * Runtime files (api bundle, web build, migrations, postgres binaries) live in `build/` during
+ * development and in `<resources>/runtime` once packaged. User data (database, secrets, logs)
+ * lives in Electron's userData folder, e.g. %APPDATA%\MyApp on Windows.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  Menu,
+  session,
+  shell,
+  type UtilityProcess,
+  utilityProcess,
+} from 'electron'
+
+import { applyMigrations } from './migrate.js'
+import { pickPort } from './ports.js'
+import { LocalPostgres } from './postgres.js'
+import { loadOrCreateSettings } from './settings.js'
+
+const PREFERRED_API_PORT = 47_831
+const PREFERRED_DB_PORT = 54_329
+const DB_NAME = 'my_app'
+const DB_USER = 'postgres'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const runtimeDir = app.isPackaged
+  ? path.join(process.resourcesPath, 'runtime')
+  : path.join(here, '..', 'build')
+
+const userData = app.getPath('userData')
+const logsDir = path.join(userData, 'logs')
+const mainLogFile = path.join(logsDir, 'main.log')
+
+let postgres: LocalPostgres | null = null
+let api: UtilityProcess | null = null
+let mainWindow: BrowserWindow | null = null
+let splash: BrowserWindow | null = null
+let quitting = false
+
+function log(message: string) {
+  const line = `${new Date().toISOString()} ${message}\n`
+  fs.appendFileSync(mainLogFile, line)
+  if (!app.isPackaged) process.stdout.write(line)
+}
+
+function showSplash() {
+  splash = new BrowserWindow({
+    width: 360,
+    height: 200,
+    frame: false,
+    resizable: false,
+    show: true,
+    webPreferences: { sandbox: true, contextIsolation: true },
+  })
+  const html = `<html><body style="margin:0;display:grid;place-items:center;height:100vh;
+    font-family:system-ui,sans-serif;background:#fff;color:#222">
+    <div style="text-align:center"><div style="font-size:18px;font-weight:600">${app.getName()}</div>
+    <div style="margin-top:8px;font-size:13px;color:#666">Starting…</div></div></body></html>`
+  void splash.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+}
+
+function startApi(env: Record<string, string>): Promise<UtilityProcess> {
+  const logFile = fs.createWriteStream(path.join(logsDir, 'api.log'), { flags: 'a' })
+  const child = utilityProcess.fork(path.join(runtimeDir, 'api', 'server.mjs'), [], {
+    env: { ...env, PATH: process.env.PATH ?? '' },
+    cwd: path.join(runtimeDir, 'api'),
+    stdio: 'pipe',
+    serviceName: 'api',
+  })
+  child.stdout?.pipe(logFile)
+  child.stderr?.pipe(logFile)
+
+  return new Promise((resolve, reject) => {
+    const healthUrl = `http://127.0.0.1:${env.PORT}/api/v1/health`
+    const deadline = Date.now() + 30_000
+    let exited = false
+
+    child.once('exit', (code) => {
+      exited = true
+      if (!quitting) {
+        log(`api exited with code ${code}`)
+        reject(new Error(`API process exited with code ${code}`))
+      }
+    })
+
+    const poll = async () => {
+      if (exited) return
+      try {
+        const response = await fetch(healthUrl)
+        if (response.ok) {
+          resolve(child)
+          return
+        }
+      } catch {
+        // not listening yet
+      }
+      if (Date.now() > deadline) {
+        child.kill()
+        reject(new Error('API did not become healthy within 30s'))
+        return
+      }
+      setTimeout(() => void poll(), 250)
+    }
+    void poll()
+  })
+}
+
+function createMainWindow(origin: string) {
+  const window = new BrowserWindow({
+    width: 1280,
+    height: 800,
+    minWidth: 960,
+    minHeight: 600,
+    show: false,
+    title: app.getName(),
+    webPreferences: {
+      preload: path.join(here, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  })
+
+  // Only our own origin may load in the app window; everything else opens in the browser.
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url) && !url.startsWith(origin)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  window.webContents.on('will-navigate', (event, url) => {
+    if (!url.startsWith(origin)) {
+      event.preventDefault()
+      if (/^https?:\/\//.test(url)) void shell.openExternal(url)
+    }
+  })
+
+  window.once('ready-to-show', () => {
+    splash?.destroy()
+    splash = null
+    window.show()
+  })
+  window.on('closed', () => {
+    mainWindow = null
+  })
+
+  void window.loadURL(`${origin}/`)
+  return window
+}
+
+async function boot() {
+  fs.mkdirSync(logsDir, { recursive: true })
+  log(`starting ${app.getName()} ${app.getVersion()} (packaged=${app.isPackaged})`)
+
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) =>
+    callback(false),
+  )
+  if (app.isPackaged) Menu.setApplicationMenu(null)
+
+  showSplash()
+
+  const settings = loadOrCreateSettings(path.join(userData, 'settings.json'))
+  const [dbPort, apiPort] = await Promise.all([
+    pickPort(PREFERRED_DB_PORT),
+    pickPort(PREFERRED_API_PORT),
+  ])
+
+  postgres = new LocalPostgres({
+    binDir: path.join(runtimeDir, 'postgres'),
+    dataDir: path.join(userData, 'database'),
+    logFile: path.join(logsDir, 'postgres.log'),
+    port: dbPort,
+    user: DB_USER,
+    password: settings.dbPassword,
+    database: DB_NAME,
+  })
+
+  if (!postgres.isInitialised()) {
+    log('initialising database cluster (first run)')
+    await postgres.initialise()
+  }
+  log(`starting postgres on 127.0.0.1:${dbPort}`)
+  await postgres.start()
+  await postgres.ensureDatabase()
+  await applyMigrations(postgres.connectionString, path.join(runtimeDir, 'migrations'), log)
+
+  const origin = `http://127.0.0.1:${apiPort}`
+  log(`starting api on ${origin}`)
+  api = await startApi({
+    NODE_ENV: 'production',
+    APP_NAME: 'my-app-desktop-api',
+    HOST: '127.0.0.1',
+    PORT: String(apiPort),
+    DATABASE_URL: postgres.connectionString,
+    JWT_ACCESS_SECRET: settings.jwtAccessSecret,
+    JWT_REFRESH_SECRET: settings.jwtRefreshSecret,
+    CORS_ORIGINS: origin,
+    STATIC_DIR: path.join(runtimeDir, 'web'),
+    LOG_LEVEL: 'info',
+    // Single local user — keep the brute-force limit on /auth, relax the general one.
+    RATE_LIMIT_MAX: '100000',
+  })
+
+  mainWindow = createMainWindow(origin)
+}
+
+async function shutdown() {
+  if (api) {
+    log('stopping api')
+    api.kill()
+    api = null
+  }
+  if (postgres) {
+    log('stopping postgres')
+    try {
+      await postgres.stop()
+    } catch (error) {
+      log(`postgres stop failed: ${(error as Error).message}`)
+    }
+    postgres = null
+  }
+}
+
+// One instance only — two copies must never run against the same database folder.
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.focus()
+    }
+  })
+
+  app.on('before-quit', (event) => {
+    if (quitting) return
+    quitting = true
+    event.preventDefault()
+    void shutdown().finally(() => app.exit(0))
+  })
+
+  app.on('window-all-closed', () => app.quit())
+
+  app
+    .whenReady()
+    .then(boot)
+    .catch(async (error: Error) => {
+      log(`startup failed: ${error.stack ?? error.message}`)
+      splash?.destroy()
+      dialog.showErrorBox(
+        `${app.getName()} could not start`,
+        `${error.message}\n\nLogs: ${logsDir}`,
+      )
+      quitting = true
+      await shutdown()
+      app.exit(1)
+    })
+}

@@ -1,0 +1,158 @@
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+
+import pg from 'pg'
+
+export type LocalPostgresOptions = {
+  /** Folder holding `bin/`, `lib/`, `share/` (copied from @embedded-postgres/<platform>). */
+  binDir: string
+  /** PGDATA — lives in the user's app-data folder and survives app updates. */
+  dataDir: string
+  logFile: string
+  port: number
+  user: string
+  password: string
+  database: string
+}
+
+const exe = (name: string) => (process.platform === 'win32' ? `${name}.exe` : name)
+
+function run(command: string, args: string[], logFile: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const log = fs.openSync(logFile, 'a')
+    const child = spawn(command, args, {
+      stdio: ['ignore', log, log],
+      windowsHide: true,
+    })
+    child.on('error', (error) => {
+      fs.closeSync(log)
+      reject(error)
+    })
+    child.on('exit', (code) => {
+      fs.closeSync(log)
+      if (code === 0) resolve()
+      else reject(new Error(`${path.basename(command)} exited with code ${code} (see ${logFile})`))
+    })
+  })
+}
+
+/**
+ * A private PostgreSQL server owned by the desktop app.
+ *
+ * Drives the real binaries through `pg_ctl` (not embedded-postgres' runtime, which force-kills
+ * the server on Windows) so shutdown is always clean: `pg_ctl stop -m fast`.
+ */
+export class LocalPostgres {
+  constructor(private readonly options: LocalPostgresOptions) {}
+
+  private bin(name: string) {
+    return path.join(this.options.binDir, 'bin', exe(name))
+  }
+
+  get connectionString(): string {
+    const { user, password, port, database } = this.options
+    return `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@127.0.0.1:${port}/${database}`
+  }
+
+  isInitialised(): boolean {
+    return fs.existsSync(path.join(this.options.dataDir, 'PG_VERSION'))
+  }
+
+  /** One-time `initdb` on first launch. */
+  async initialise(): Promise<void> {
+    const { dataDir, user, password, logFile } = this.options
+    fs.mkdirSync(path.dirname(dataDir), { recursive: true })
+
+    const pwFile = path.join(path.dirname(dataDir), `.pwfile-${process.pid}`)
+    fs.writeFileSync(pwFile, password, { mode: 0o600 })
+    try {
+      await run(
+        this.bin('initdb'),
+        [
+          '--pgdata',
+          dataDir,
+          '--username',
+          user,
+          '--pwfile',
+          pwFile,
+          '--auth',
+          'scram-sha-256',
+          '--encoding',
+          'UTF8',
+          // Deterministic, OS-independent collation (PG 17+), fine for Arabic + English text.
+          '--locale-provider',
+          'builtin',
+          '--builtin-locale',
+          'C.UTF-8',
+        ],
+        logFile,
+      )
+    } catch (error) {
+      // A half-written cluster would block the next launch — start clean next time.
+      fs.rmSync(dataDir, { recursive: true, force: true })
+      throw error
+    } finally {
+      fs.rmSync(pwFile, { force: true })
+    }
+  }
+
+  private async isRunning(): Promise<boolean> {
+    try {
+      await run(this.bin('pg_ctl'), ['status', '--pgdata', this.options.dataDir], this.options.logFile)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  async start(): Promise<void> {
+    const { dataDir, port, logFile } = this.options
+
+    // A previous session that crashed may have left the server running — stop it cleanly first.
+    if (await this.isRunning()) {
+      await this.stop()
+    }
+
+    await run(
+      this.bin('pg_ctl'),
+      [
+        'start',
+        '--pgdata',
+        dataDir,
+        '--log',
+        logFile,
+        '--wait',
+        '--timeout',
+        '60',
+        '-o',
+        `-p ${port} -c listen_addresses=127.0.0.1`,
+      ],
+      logFile,
+    )
+  }
+
+  async stop(): Promise<void> {
+    await run(
+      this.bin('pg_ctl'),
+      ['stop', '--pgdata', this.options.dataDir, '--mode', 'fast', '--wait', '--timeout', '30'],
+      this.options.logFile,
+    )
+  }
+
+  async ensureDatabase(): Promise<void> {
+    const { user, password, port, database } = this.options
+    const client = new pg.Client({ host: '127.0.0.1', port, user, password, database: 'postgres' })
+    await client.connect()
+    try {
+      const { rowCount } = await client.query('SELECT 1 FROM pg_database WHERE datname = $1', [
+        database,
+      ])
+      if (!rowCount) {
+        await client.query(`CREATE DATABASE "${database.replaceAll('"', '""')}"`)
+      }
+    } finally {
+      await client.end()
+    }
+  }
+}

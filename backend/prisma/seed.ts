@@ -5,7 +5,7 @@
 import 'dotenv/config'
 
 import { PrismaPg } from '@prisma/adapter-pg'
-import bcrypt from 'bcrypt'
+import bcrypt from 'bcryptjs'
 
 import { PrismaClient, type Role } from '../src/generated/prisma/client.js'
 

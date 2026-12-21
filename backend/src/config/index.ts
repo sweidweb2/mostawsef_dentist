@@ -6,6 +6,7 @@ const baseEnvSchema = z.object({
   NODE_ENV: nodeEnvSchema.default('development'),
   APP_NAME: z.string().trim().min(1).default('my-app-api'),
   PORT: z.coerce.number().int().positive().default(3000),
+  HOST: z.string().trim().min(1).optional(),
   TRUST_PROXY: z
     .enum(['true', 'false'])
     .default('false')
@@ -23,6 +24,7 @@ const baseEnvSchema = z.object({
   EXPO_ACCESS_TOKEN: z.string().min(1).optional(),
   REDIS_URL: z.string().min(1).optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  STATIC_DIR: z.string().trim().min(1).optional(),
 })
 
 export type AppConfig = {
@@ -30,6 +32,8 @@ export type AppConfig = {
   /** Service name used in logs (APP_NAME). */
   appName: string
   port: number
+  /** Bind address (HOST). Unset = all interfaces; the desktop app uses 127.0.0.1. */
+  host?: string
   corsOrigins: string[]
   trustProxy: boolean
   databaseUrl?: string
@@ -45,6 +49,8 @@ export type AppConfig = {
   authRateLimitMax: number
   expoAccessToken?: string
   logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent'
+  /** Optional built frontend to serve (SPA fallback) — used by the desktop app. */
+  staticDir?: string
 }
 
 function parseCorsOrigins(raw: string | undefined, env: AppConfig['env']): string[] {
@@ -91,6 +97,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     env: data.NODE_ENV,
     appName: data.APP_NAME,
     port: data.PORT,
+    host: data.HOST,
     corsOrigins: parseCorsOrigins(env.CORS_ORIGINS, data.NODE_ENV),
     trustProxy: data.TRUST_PROXY,
     databaseUrl: data.DATABASE_URL,
@@ -106,6 +113,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     authRateLimitMax: data.AUTH_RATE_LIMIT_MAX,
     expoAccessToken: data.EXPO_ACCESS_TOKEN,
     logLevel: data.LOG_LEVEL,
+    staticDir: data.STATIC_DIR,
   }
 }
 

@@ -15,9 +15,12 @@ const pool = config.databaseUrl
   : undefined
 const app = createApp({ config, pool })
 
-const server = app.listen(config.port, () => {
-  logger.info({ port: config.port }, 'API listening')
-})
+const onListening = () => {
+  logger.info({ host: config.host ?? '0.0.0.0', port: config.port }, 'API listening')
+}
+const server = config.host
+  ? app.listen(config.port, config.host, onListening)
+  : app.listen(config.port, onListening)
 
 function shutdown(signal: string) {
   logger.info({ signal }, 'shutting down')

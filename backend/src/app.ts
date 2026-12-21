@@ -1,5 +1,6 @@
+import path from 'node:path'
 import cors from 'cors'
-import express from 'express'
+import express, { type Express } from 'express'
 import helmet from 'helmet'
 import type { Pool } from 'pg'
 
@@ -37,8 +38,28 @@ export function createApp(deps: AppDeps = {}) {
 
   app.use('/api/v1', createV1Router({ pool: deps.pool, config }))
 
+  if (config.staticDir) {
+    serveFrontend(app, config.staticDir)
+  }
+
   app.use(notFoundHandler)
   app.use(errorHandler)
 
   return app
+}
+
+/**
+ * Serve a built SPA (e.g. `frontend/dist`) from the same origin as the API.
+ * Unknown GET routes outside `/api` fall back to `index.html` for client-side routing.
+ */
+function serveFrontend(app: Express, staticDir: string) {
+  const root = path.resolve(staticDir)
+  app.use(express.static(root, { index: 'index.html' }))
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' || req.path.startsWith('/api/') || !req.accepts('html')) {
+      next()
+      return
+    }
+    res.sendFile(path.join(root, 'index.html'))
+  })
 }

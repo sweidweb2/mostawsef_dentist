@@ -18,7 +18,7 @@ export const usersDomain = {
     {
       name: 'UserRole',
       description:
-        'SUPER | ADMIN | PROVIDER | WORKER | MANAGER | CLIENT — public register defaults to CLIENT.',
+        'SUPER | ADMIN | USER — public register defaults to USER.',
     },
     {
       name: 'EmailAddress',

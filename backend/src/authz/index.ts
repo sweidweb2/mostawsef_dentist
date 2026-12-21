@@ -12,11 +12,4 @@ export {
   assertSelfOrAdmin,
   type AuthActor,
 } from './ownership.js'
-export {
-  ADMIN_ROLES,
-  STAFF_ROLES,
-  hasAnyRole,
-  isAdmin,
-  isStaff,
-  isSuper,
-} from './roles.js'
+export { ADMIN_ROLES, hasAnyRole, isAdmin, isSuper } from './roles.js'

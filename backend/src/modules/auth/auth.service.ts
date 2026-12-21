@@ -60,7 +60,7 @@ export function createAuthService(
       const user = await repository.createUserWithProfile({
         email: input.email,
         passwordHash,
-        role: 'CLIENT',
+        role: 'USER',
         firstName: input.firstName,
         lastName: input.lastName,
       })

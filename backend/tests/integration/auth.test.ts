@@ -43,7 +43,7 @@ describe.skipIf(!hasDb)('auth API (integration)', () => {
     expect(register.status).toBe(201)
     expect(register.body.user).toMatchObject({
       email: 'ada@example.com',
-      role: 'CLIENT',
+      role: 'USER',
       profile: {
         firstName: 'Ada',
         lastName: 'Lovelace',

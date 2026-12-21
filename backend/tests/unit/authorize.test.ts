@@ -31,7 +31,7 @@ describe('authorize middleware', () => {
   })
 
   it('forbids authenticated users without an allowed role', async () => {
-    const access = signAccessToken(config, 'user-1', 'CLIENT')
+    const access = signAccessToken(config, 'user-1', 'USER')
     const res = await request(gatedApp('ADMIN', 'SUPER'))
       .get('/admin')
       .set('Authorization', `Bearer ${access}`)

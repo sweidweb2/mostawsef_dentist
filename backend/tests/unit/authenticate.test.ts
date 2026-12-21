@@ -38,7 +38,7 @@ describe('authenticate middleware', () => {
   })
 
   it('rejects refresh token used as access token', async () => {
-    const refresh = signRefreshToken(config, 'user-1', 'CLIENT')
+    const refresh = signRefreshToken(config, 'user-1', 'USER')
     const res = await request(protectedApp())
       .get('/protected')
       .set('Authorization', `Bearer ${refresh}`)

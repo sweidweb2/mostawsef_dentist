@@ -1,4 +1,4 @@
-// Civil Engineering API — PostgreSQL schema (Prisma ORM v7)
+// API — PostgreSQL schema (Prisma ORM v7)
 //
 // Generator output: src/generated/prisma (imported from src/database only)
 
@@ -18,10 +18,7 @@ datasource db {
 enum Role {
   SUPER
   ADMIN
-  PROVIDER
-  WORKER
-  MANAGER
-  CLIENT
+  USER
 }
 
 enum UserStatus {
@@ -33,7 +30,7 @@ model User {
   id           String        @id @default(cuid())
   email        String        @unique
   passwordHash String
-  role         Role          @default(CLIENT)
+  role         Role          @default(USER)
   status       UserStatus    @default(ACTIVE)
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
@@ -125,7 +122,7 @@ model ErrorLog {
 }
 
 // =============================================================================
-// files — object metadata (blob in Cloudflare R2)
+// files — object metadata (blob in S3-compatible storage, e.g. Cloudflare R2)
 // =============================================================================
 
 enum FileStatus {
@@ -134,12 +131,9 @@ enum FileStatus {
   DELETED
 }
 
+// Add a value per attachable entity (and matching authz in files.authz.ts)
 enum FileEntityType {
-  PROJECT
   USER
-  EXPENSE
-  MATERIAL
-  WORKER
 }
 
 model File {
@@ -162,19 +156,3 @@ model File {
   @@index([status])
   @@map("files")
 }
-
-// =============================================================================
-// projects — Project (TBD)
-// =============================================================================
-
-// =============================================================================
-// workers — Worker, ProjectAssignment (TBD)
-// =============================================================================
-
-// =============================================================================
-// materials — Material, StockMovement (TBD)
-// =============================================================================
-
-// =============================================================================
-// expenses — Expense (TBD)
-// =============================================================================

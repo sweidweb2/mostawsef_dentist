@@ -32,7 +32,7 @@ describe.skipIf(!hasDb)('logging API (integration)', () => {
     await disconnectPrisma()
   })
 
-  async function createUser(role: 'SUPER' | 'ADMIN' | 'CLIENT', email: string) {
+  async function createUser(role: 'SUPER' | 'ADMIN' | 'USER', email: string) {
     const prisma = getPrisma()
     return prisma.user.create({
       data: {

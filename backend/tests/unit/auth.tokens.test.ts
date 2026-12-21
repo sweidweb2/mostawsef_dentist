@@ -21,11 +21,11 @@ describe('auth.tokens', () => {
   })
 
   it('signs and verifies access tokens', () => {
-    const token = signAccessToken(config, 'user-1', 'CLIENT')
+    const token = signAccessToken(config, 'user-1', 'USER')
     const payload = verifyAccessToken(config, token)
     expect(payload).toMatchObject({
       sub: 'user-1',
-      role: 'CLIENT',
+      role: 'USER',
       typ: 'access',
     })
   })
@@ -41,7 +41,7 @@ describe('auth.tokens', () => {
   })
 
   it('rejects access token verified as refresh', () => {
-    const access = signAccessToken(config, 'user-1', 'CLIENT')
+    const access = signAccessToken(config, 'user-1', 'USER')
     expect(() => verifyRefreshToken(config, access)).toThrow()
   })
 })

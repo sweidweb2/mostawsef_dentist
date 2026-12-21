@@ -7,7 +7,7 @@ import type { FileRecord } from '../../src/modules/files/files.types.js'
 import type { StorageService } from '../../src/storage/storage.service.js'
 import { loadTestConfig } from '../helpers/test-config.js'
 
-const actor = { id: 'user-1', roles: ['CLIENT'] }
+const actor = { id: 'user-1', roles: ['USER'] }
 
 function pendingFile(overrides: Partial<FileRecord> = {}): FileRecord {
   return {

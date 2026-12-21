@@ -68,7 +68,7 @@ describe.skipIf(!hasDb)('files API (integration)', () => {
       data: {
         email,
         passwordHash: await hashPassword('password1'),
-        role: 'CLIENT',
+        role: 'USER',
         status: 'ACTIVE',
         profile: {
           create: { firstName: 'File', lastName: 'User', displayName: 'File User' },

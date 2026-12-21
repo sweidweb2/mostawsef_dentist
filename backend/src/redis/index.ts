@@ -1,9 +1,9 @@
-export { getRedis, pingRedis, closeRedis } from './redis.client.js'
-export { cacheKeys } from './redis.keys.js'
 export {
+  bumpListVersion,
+  cacheDel,
   cacheGetJson,
   cacheSetJson,
-  cacheDel,
-  bumpListVersion,
   getListVersion,
 } from './redis.cache.js'
+export { closeRedis,getRedis, pingRedis } from './redis.client.js'
+export { cacheKeys } from './redis.keys.js'

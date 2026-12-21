@@ -1,13 +1,15 @@
 {
-  "name": "civil-engineering",
+  "name": "my-app",
   "private": true,
   "version": "0.0.0",
-  "description": "Civil Engineering monorepo — web, mobile, backend",
+  "description": "MyApp monorepo \u2014 frontend + backend",
   "scripts": {
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "lint": "npm run lint --prefix civil-web && npm run lint --prefix civil-mobile && npm run lint --prefix backend",
-    "typecheck": "npm run typecheck --prefix civil-web && npm run typecheck --prefix civil-mobile && npm run typecheck --prefix backend",
+    "lint": "npm run lint --prefix frontend && npm run lint --prefix backend",
+    "typecheck": "npm run typecheck --prefix frontend && npm run typecheck --prefix backend",
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
     "prepare": "husky"
   },
   "devDependencies": {

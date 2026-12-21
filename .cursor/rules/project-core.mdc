@@ -1,26 +1,24 @@
 ---
-description: Locked stack, monorepo boundaries, and responsibility split for Civil Engineering apps
+description: Locked stack, monorepo boundaries, and responsibility split for this app
 alwaysApply: true
 ---
 
 # Project Core — LOCKED
 
-Source of truth: `Docs/[01] Main App/Tech Stack.md`. Do not invent alternate stacks or architectures.
+Source of truth: this file + the root README. Do not invent alternate stacks or architectures.
 
 ## Monorepo
 
 | App | Path | Role |
 | --- | --- | --- |
 | Backend | `backend/` | Single API + business logic + data access |
-| Web | `civil-web/` | React + TypeScript browser client |
-| Mobile | `civil-mobile/` | React Native + TypeScript client |
+| Frontend | `frontend/` | React + TypeScript browser client |
 
-Both clients talk to the same versioned REST API only. Never let web/mobile touch PostgreSQL, Redis, or Prisma directly.
+The frontend talks to the versioned REST API only. Never let the client touch PostgreSQL, Redis, or Prisma directly.
 
 ## Locked stack
 
 - Web: React + TypeScript
-- Mobile: React Native + TypeScript
 - Backend: Express + TypeScript (monolith, layered, DDD modules)
 - DB: PostgreSQL + Prisma
 - Cache/queue: Redis
@@ -28,15 +26,15 @@ Both clients talk to the same versioned REST API only. Never let web/mobile touc
 - Auth: JWT access + refresh tokens
 - Clients: feature-based folders + Zustand (UI/client state only)
 - Validation: Zod on clients (UX) and backend (security) — frontend Zod is not a security boundary
-- Deploy: Docker + Nginx reverse proxy (Hostinger VPS)
-- Docker layout: app Dockerfiles in `civil-web/` + `backend/`; Compose at repo root; no mobile production Dockerfile; `infrastructure/` only when Nginx/config is real — see `Docs/[3] Decisions/[4] Docker & Infrastructure.md`
+- Deploy: Docker (+ reverse proxy in front in production)
+- Docker layout: app Dockerfiles in `frontend/` + `backend/`; Compose at repo root; local dev uses a single Postgres container
 
 Still open (do not invent as locked): exact domain boundaries, exact production Docker topology / monitoring.  
-Storage provider locked: Cloudflare R2 — see `Docs/[3] Decisions/[10] Storage (Cloudflare R2).md`.
+Object storage: S3-compatible (e.g. Cloudflare R2), optional via `STORAGE_*` env.
 
 ## Project architecture & principles
 
-- **Overall architecture**: monolith Express API + separate web/mobile clients over versioned REST
+- **Overall architecture**: monolith Express API + separate web client over versioned REST
 - **Monolith boundaries**: one deployable backend; no premature microservices; clients stay outside the monolith
 - **Separation of concerns**: HTTP, business rules, persistence, and UI each stay in their layer/app
 - **Simplicity / avoid overengineering**: prefer the existing layout; no parallel frameworks or “shared god” layers
@@ -45,7 +43,7 @@ Storage provider locked: Cloudflare R2 — see `Docs/[3] Decisions/[10] Storage 
 
 ## Responsibility split (clean / simple / fast / secure)
 
-**Clients (`civil-web`, `civil-mobile`)**
+**Client (`frontend`)**
 - UI, navigation, feature screens, local UX validation
 - Call REST only; hold tokens securely; keep Zustand for client/UI state — not every API response
 - No business rules that authorize data or enforce server invariants
@@ -68,7 +66,7 @@ Storage provider locked: Cloudflare R2 — see `Docs/[3] Decisions/[10] Storage 
 3. Validate and authorize on the backend for every mutating or sensitive read.
 4. Version APIs as `/api/v1/...`; do not break the contract casually.
 5. Optimize with clear boundaries first (correct queries, Redis where justified) — not premature microservices.
-6. If a decision is marked open in Tech Stack.md, ask or leave a clear TBD — do not silently lock it.
+6. If a decision is still open, ask or leave a clear TBD — do not silently lock it.
 
 ## Working principles
 
@@ -115,7 +113,7 @@ Storage provider locked: Cloudflare R2 — see `Docs/[3] Decisions/[10] Storage 
 - **Strict typing**: enable/keep strict mode; type public functions and API boundaries
 - **Avoid `any`**: use `unknown` + narrowing; `any` only with a one-line justification
 - **Shared types**: put cross-layer types in `*.types.ts` next to the module/feature; keep DTOs/schemas colocated — do not create a dumping-ground `types/` for everything
-- **Type naming**: `PascalCase` for types/interfaces; suffix DTOs clearly (`CreateProjectDto`, `ProjectResponse`)
+- **Type naming**: `PascalCase` for types/interfaces; suffix DTOs clearly (`CreateItemDto`, `ItemResponse`)
 - **Interfaces vs types**: prefer `type` for unions/intersections/aliases; `interface` for extendable object shapes — stay consistent within a module
 - **Type-safe API boundaries**: validate with Zod at edges (API handlers, forms); infer types from schemas where practical; never trust untyped `req.body`
 - Prefer `async/await` over raw promise chains; never swallow errors in empty `catch`
@@ -124,12 +122,12 @@ Storage provider locked: Cloudflare R2 — see `Docs/[3] Decisions/[10] Storage 
 
 ## Naming conventions
 
-- **Files**: backend `project.routes.ts`, `project.controller.ts`, `project.service.ts`, `project.repository.ts`, `project.schema.ts`, `project.types.ts`; clients use feature folders + clear component file names
+- **Files**: backend `item.routes.ts`, `item.controller.ts`, `item.service.ts`, `item.repository.ts`, `item.schema.ts`, `item.types.ts`; clients use feature folders + clear component file names
 - **Folders**: backend `modules/<domain>/`; clients `features/<feature>/`; shared `components/`, `hooks/`, `services/`, `middleware/`, `config/`
 - **Variables**: `camelCase`; booleans prefixed `is`/`has`/`can`
-- **Functions**: `camelCase`; verbs for actions (`getProject`, `createExpense`)
+- **Functions**: `camelCase`; verbs for actions (`getItem`, `createItem`)
 - **Classes**: `PascalCase` (use sparingly; prefer functions/modules unless a class already fits)
-- **Components**: `PascalCase` files/components (`ProjectList.tsx`)
+- **Components**: `PascalCase` files/components (`ItemList.tsx`)
 - **API endpoints**: `/api/v1/<resource>` plural nouns; path params for ids
 - **Database entities**: Prisma models `PascalCase` singular; tables mapped consistently; fields `camelCase` in Prisma schema unless an existing convention differs
 
@@ -160,7 +158,7 @@ Storage provider locked: Cloudflare R2 — see `Docs/[3] Decisions/[10] Storage 
 - **SQL injection prevention**: Prisma only — no raw SQL unless parameterized and justified
 - **XSS protection**: encode/escape output; do not `dangerouslySetInnerHTML` without sanitization
 - **File security**: validate type/size; store outside public roots; signed/limited access when storage is chosen
-- **Secure authentication**: JWT access + refresh; httpOnly/secure cookie or secure mobile storage as established; short-lived access tokens; revoke/rotate refresh on logout where applicable
+- **Secure authentication**: JWT access + refresh; httpOnly/secure cookie or secure client storage as established; short-lived access tokens; revoke/rotate refresh on logout where applicable
 
 ## Logging & monitoring
 
@@ -184,7 +182,7 @@ Storage provider locked: Cloudflare R2 — see `Docs/[3] Decisions/[10] Storage 
 ## API design
 
 - **REST conventions**: resource-oriented URLs; consistent plural nouns; JSON request/response bodies
-- **Endpoint naming**: `/api/v1/projects`, `/api/v1/projects/:id`, nested only when ownership is clear (`/api/v1/projects/:id/expenses`)
+- **Endpoint naming**: `/api/v1/items`, `/api/v1/items/:id`, nested only when ownership is clear (`/api/v1/items/:id/comments`)
 - **HTTP methods**: `GET` read, `POST` create, `PUT`/`PATCH` update (prefer `PATCH` for partial), `DELETE` remove
 - **Status codes**: `200`/`201` success, `204` no content, `400` validation, `401` unauthenticated, `403` forbidden, `404` missing, `409` conflict, `429` rate limit, `500` unexpected
 - **Request/response structure**: stable DTO shapes; wrap lists with `{ data, meta }` when paginated; keep field names consistent with Prisma/client types where practical
@@ -195,7 +193,7 @@ Storage provider locked: Cloudflare R2 — see `Docs/[3] Decisions/[10] Storage 
 
 - **Centralized error handling**: Express error middleware maps domain errors to HTTP; controllers/services throw typed errors — do not `res.status` ad hoc everywhere
 - **Error types**: distinguish validation, auth, forbidden, not-found, conflict, and internal errors
-- **Error codes**: stable machine-readable codes (e.g. `PROJECT_NOT_FOUND`) alongside HTTP status
+- **Error codes**: stable machine-readable codes (e.g. `USER_NOT_FOUND`) alongside HTTP status
 - **HTTP error mapping**: one place maps error type → status + body
 - **User-safe messages**: clients show safe messages only; never return stack traces or internal details to clients
 - **Logging vs returned errors**: log full context server-side; return sanitized payload to the client
@@ -211,7 +209,7 @@ Storage provider locked: Cloudflare R2 — see `Docs/[3] Decisions/[10] Storage 
 ## Database & Prisma
 
 - **Schema organization**: single Prisma schema (split with Prisma multi-file only if already adopted); models grouped by domain comments
-- **Naming conventions**: models `PascalCase` singular; relations explicit; ids clear (`id`, foreign keys `projectId`)
+- **Naming conventions**: models `PascalCase` singular; relations explicit; ids clear (`id`, foreign keys `userId`)
 - **Relations**: declare in schema; load via repository `include`/`select` — avoid implicit over-fetch
 - **Migrations**: Prisma Migrate only; never hand-edit production DB as the source of truth; review migrations in PRs
 - **Repository-only DB access**: only repositories import Prisma Client; services never query Prisma directly
@@ -226,7 +224,7 @@ Storage provider locked: Cloudflare R2 — see `Docs/[3] Decisions/[10] Storage 
 - **Authentication middleware**: attach `req.user` (or equivalent) after JWT verify; fail closed
 - **Authorization/RBAC**: roles/permissions checked in service or dedicated authz helpers — not only in the UI
 - **Permission checks**: enforce on every sensitive action; default deny
-- **Resource ownership**: verify the caller may access the specific resource id (project/expense/etc.), not just “is authenticated”
+- **Resource ownership**: verify the caller may access the specific resource id (e.g. a file or record), not just “is authenticated”
 
 ## Redis / cache / queue
 
@@ -240,7 +238,7 @@ Storage provider locked: Cloudflare R2 — see `Docs/[3] Decisions/[10] Storage 
 
 ## Storage / file handling
 
-- **Storage abstraction**: access files behind a storage interface/service — Cloudflare R2 via S3 client; do not import AWS SDK in controllers
+- **Storage abstraction**: access files behind a storage interface/service — S3-compatible client (e.g. Cloudflare R2); do not import AWS SDK in controllers
 - **Upload/download flow**: client → API (authz + validation) → storage; downloads via controlled URL or proxy — never open DB/filesystem from the client
 - **Presigned URLs**: prefer short-lived signed upload/download URLs when using object storage; scope path and content type
 - **File metadata**: persist metadata in Postgres (owner, mime, size, key, entity link); blob stays in storage
@@ -265,7 +263,7 @@ Flow: **Route → Controller → Service → Repository → Prisma (models/entit
 
 ## DDD / domain rules
 
-- **Bounded contexts/modules**: each `modules/<domain>/` owns one business area (`auth`, `users`, `projects`, …). Exact context map may still evolve — do not invent new top-level domains without asking.
+- **Bounded contexts/modules**: each `modules/<domain>/` owns one business area (`auth`, `users`, `files`, …). Exact context map may still evolve — do not invent new top-level domains without asking.
 - **Domain ownership**: the owning module defines its schemas, services, repositories, and public operations; other modules must not reach into its private files.
 - **Cross-module communication**: call another module only through its explicit public service/API surface (or a thin shared kernel); no deep imports into `*.repository.ts` / internals across modules.
 - **Domain logic placement**: invariants, policies, and use-case rules live in the owning module’s **service** (or pure domain helpers used by that service) — not in routes, controllers, repositories, or clients.
@@ -279,14 +277,14 @@ Flow: **Route → Controller → Service → Repository → Prisma (models/entit
 - **Secrets**: never commit `.env`, keys, or tokens; inject at runtime (Docker/host); rotate when leaked.
 - **Environment-specific behavior**: feature flags/URLs/log levels via config — avoid `if (production)` branches deep in domain logic; keep differences at edges (config, logging, CORS origins).
 
-## Frontend architecture (`civil-web`)
+## Frontend architecture (`frontend`)
 
 Feature-based React + TypeScript. Folder structure:
 
 ```
-civil-web/src/
+frontend/src/
   features/
-    <feature>/          # auth, projects, expenses, workers, ...
+    <feature>/          # auth, home, errors, panels, ...
       components/       # feature-only UI
       hooks/            # feature hooks
       <FeaturePage>.tsx # routes/screens for the feature
@@ -302,29 +300,4 @@ civil-web/src/
 - **Services/API layer**: all HTTP through `services/`; features do not reinvent clients
 - **UI vs business logic**: UI in components; domain/authz rules stay on the backend — client may mirror for UX only
 - **Shared components**: truly reusable UI in `components/`; do not dump feature-specific widgets there
-- **Responsibility boundaries**: web never touches Postgres/Redis/Prisma; talk to `/api/v1` only
-
-## Mobile architecture (`civil-mobile`)
-
-Feature-based React Native + TypeScript. Same API contract as web. Folder structure:
-
-```
-civil-mobile/src/
-  features/
-    <feature>/          # auth, projects, expenses, workers, ...
-      components/       # feature-only UI
-      screens/          # feature screens
-      hooks/
-  components/           # shared UI
-  navigation/           # navigators and route config
-  services/             # centralized REST API client + resource calls
-  stores/               # Zustand (client/UI state only) when needed
-```
-
-- **Feature-based structure**: mirror web feature domains where practical
-- **Screens**: route-level UI under `features/<feature>/screens/`
-- **Components**: shared in `components/`; feature-local beside screens
-- **API services**: same centralized `services/` pattern as web
-- **Navigation**: all navigators/routes owned by `navigation/`
-- **Local state**: component state first; Zustand only for real cross-screen client state
-- **Business logic boundaries**: no DB access; no bypassing API authz; secure token storage on device
+- **Responsibility boundaries**: the frontend never touches Postgres/Redis/Prisma; talk to `/api/v1` only

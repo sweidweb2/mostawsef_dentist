@@ -1,10 +1,10 @@
 ---
 description: React web client — feature-based structure and Zustand usage
-globs: civil-web/**/*
+globs: frontend/**/*
 alwaysApply: false
 ---
 
-# Web (`civil-web`)
+# Frontend (`frontend`)
 
 React + TypeScript. Follow `project-core` frontend architecture.
 

@@ -6,20 +6,17 @@ alwaysApply: false
 
 # Docker & Deployment
 
-Target: Hostinger VPS via Docker. Nginx is the only public entry when deployed.
-Align with `Docs/[1] Main App/[1] Tech Stack.md` and locked decision
-`Docs/[3] Decisions/[4] Docker & Infrastructure.md`.
+Target: a VPS via Docker. A reverse proxy (e.g. Nginx) is the only public entry when deployed.
 
 ## Locked layout
 
 | Artifact | Location |
 | --- | --- |
-| Web Dockerfile + `.dockerignore` | `civil-web/` |
+| Frontend Dockerfile + `.dockerignore` | `frontend/` |
 | Backend Dockerfile + `.dockerignore` | `backend/` |
-| Mobile production Dockerfile | **none** (Play / App Store) |
-| Local Compose | root `docker-compose.yml` |
+| Local Compose (single Postgres container) | root `docker-compose.yml` |
 | Production Compose | root `docker-compose.production.yml` |
-| Test Postgres Compose | `backend/docker-compose.test.yml` |
+| Test database | `my_app_test` in the same local Postgres container |
 | `infrastructure/nginx/` | create when Nginx config is real — not empty scaffolding |
 | `infrastructure/docker/` | only if Compose alone is not enough |
 
@@ -35,7 +32,6 @@ Align with `Docs/[1] Main App/[1] Tech Stack.md` and locked decision
 | Other | Only when justified (e.g. workers); ask before adding |
 
 - One concern per container. Do not put Postgres or Redis inside the API image.
-- Mobile is not deployed as a Docker service on the VPS.
 - Keep Docker consistent with the modular monolith — do not invent microservices.
 
 ## Dockerfile rules
@@ -45,7 +41,7 @@ Align with `Docs/[1] Main App/[1] Tech Stack.md` and locked decision
 - Copy dependency manifests first; leverage layer cache.
 - Never bake secrets, `.env`, or private keys into images — inject at runtime.
 - Production image: build artifacts + runtime deps only (no devDependencies, no source maps unless needed).
-- Application Dockerfiles live with their apps (`civil-web/`, `backend/`).
+- Application Dockerfiles live with their apps (`frontend/`, `backend/`).
 - Use `.dockerignore` per build context.
 
 ## Docker Compose structure
@@ -82,6 +78,6 @@ Align with `Docs/[1] Main App/[1] Tech Stack.md` and locked decision
 - Restart policy: `unless-stopped` (or equivalent) for core services.
 - Resource limits where the VPS is constrained; log to stdout/stderr for Docker logging.
 - TLS at Nginx; HTTP→HTTPS redirect.
-- Separate secrets from Compose committed to git (Hostinger env, Docker secrets, or untracked `.env`).
+- Separate secrets from Compose committed to git (host env, Docker secrets, or untracked `.env`).
 - Migrations run as an explicit release step (one-off container/job), not silently on every API start unless that pattern is already established.
 - Ask before changing the public proxy layout, exposed ports, or adding new long-running services.

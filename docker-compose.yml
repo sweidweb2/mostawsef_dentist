@@ -1,87 +1,34 @@
-# Local development Compose — monorepo root.
-# Decision: Docs/[3] Decisions/[4] Docker & Infrastructure.md
-# Do not commit secrets; override via env_file / host environment.
+# Local development — a single PostgreSQL container.
+# Run the API and frontend on your machine with npm (see README).
 #
-# For day-to-day coding: start Postgres + Redis, run API + web with npm on your machine.
-# Containerized API / web are optional later (commented below).
+#   docker compose up -d       # start Postgres
+#   docker compose down        # stop (data kept in the named volume)
+#   docker compose down -v     # stop and DELETE all local data
+#
+# Override defaults with a root `.env` (POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB, POSTGRES_PORT).
 
-name: civil-engineering
+name: my-app
 
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: civil-postgres
+    container_name: my-app-postgres
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      POSTGRES_DB: ${POSTGRES_DB:-civil}
+      POSTGRES_DB: ${POSTGRES_DB:-my_app}
     ports:
       - '${POSTGRES_PORT:-5432}:5432'
     volumes:
-      - civil_postgres_data:/var/lib/postgresql/data
+      - my_app_postgres_data:/var/lib/postgresql/data
+      # Creates the `my_app_test` database on first start (used by backend tests)
+      - ./infrastructure/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-civil}']
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-my_app}']
       interval: 5s
       timeout: 5s
       retries: 10
-    networks:
-      - civil_net
-
-  # Redis — cache / queue for the API only (not web/mobile clients)
-  redis:
-    image: redis:7-alpine
-    container_name: civil-redis
-    ports:
-      - '${REDIS_PORT:-6379}:6379'
-    healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
-      interval: 5s
-      timeout: 3s
-      retries: 10
-    networks:
-      - civil_net
-
-  # --- Optional later (uncomment when needed) ---
-  #
-  # api:   # usually run with: cd backend && npm run dev
-  #   build:
-  #     context: ./backend
-  #     dockerfile: Dockerfile
-  #   container_name: civil-api
-  #   environment:
-  #     NODE_ENV: development
-  #     PORT: 3000
-  #     TRUST_PROXY: 'false'
-  #     CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:8080}
-  #     DATABASE_URL: ${DATABASE_URL:-postgresql://postgres:postgres@postgres:5432/civil}
-  #     REDIS_URL: ${REDIS_URL:-redis://redis:6379}
-  #   ports:
-  #     - '${API_PORT:-3000}:3000'
-  #   depends_on:
-  #     postgres:
-  #       condition: service_healthy
-  #     redis:
-  #       condition: service_healthy
-  #   networks:
-  #     - civil_net
-  #
-  # web:   # usually run with: cd civil-web && npm run dev
-  #   build:
-  #     context: ./civil-web
-  #     dockerfile: Dockerfile
-  #     args:
-  #       VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:3000/api/v1}
-  #   container_name: civil-web
-  #   ports:
-  #     - '${WEB_PORT:-8080}:80'
-  #   depends_on:
-  #     - api
-  #   networks:
-  #     - civil_net
 
 volumes:
-  civil_postgres_data:
-
-networks:
-  civil_net:
-    driver: bridge
+  my_app_postgres_data:

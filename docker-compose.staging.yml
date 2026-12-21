@@ -1,82 +1,70 @@
-# Staging stack (Hostinger / staging host).
+# Staging stack: Postgres + API + frontend.
 # Usage:
 #   docker compose -f docker-compose.staging.yml up -d --build
 #
-# Loads secrets/config from backend/.env.staging (replace CHANGE_ME values first).
-# Nginx edge config still TBD (infrastructure/nginx/).
+# Loads config from backend/.env.staging (replace CHANGE_ME values first; never commit real secrets).
+# Put a TLS-terminating reverse proxy in front of the web container for public traffic.
+# Run `prisma migrate deploy` against the database as an explicit release step.
+# The web image serves static files only — route /api to the api service at your edge proxy.
 
-name: civil-engineering-staging
+name: my-app-staging
 
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: civil-staging-postgres
+    container_name: my-app-staging-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      POSTGRES_DB: ${POSTGRES_DB:-civil}
+      POSTGRES_DB: ${POSTGRES_DB:-my_app}
     volumes:
-      - civil_staging_postgres_data:/var/lib/postgresql/data
+      - my_app_staging_postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-civil}']
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-my_app}']
       interval: 5s
       timeout: 5s
       retries: 10
     networks:
-      - civil_staging_net
-
-  redis:
-    image: redis:7-alpine
-    container_name: civil-staging-redis
-    restart: unless-stopped
-    healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
-      interval: 5s
-      timeout: 3s
-      retries: 10
-    networks:
-      - civil_staging_net
+      - my_app_staging_net
 
   api:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: civil-staging-api
+    container_name: my-app-staging-api
     restart: unless-stopped
     env_file:
       - ./backend/.env.staging
     environment:
-      # Inside Docker, DB/Redis hosts are Compose service names — not localhost
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-civil}
-      REDIS_URL: redis://redis:6379
+      # Inside Docker, the DB host is the Compose service name — not localhost
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-my_app}
       TRUST_PROXY: 'true'
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
-        condition: service_healthy
     networks:
-      - civil_staging_net
+      - my_app_staging_net
 
   web:
     build:
-      context: ./civil-web
+      context: ./frontend
       dockerfile: Dockerfile
       args:
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api/v1}
-    container_name: civil-staging-web
+        VITE_APP_NAME: ${VITE_APP_NAME:-MyApp}
+    container_name: my-app-staging-web
     restart: unless-stopped
     ports:
       - '${WEB_PUBLISH_PORT:-8080}:80'
     depends_on:
       - api
     networks:
-      - civil_staging_net
+      - my_app_staging_net
 
 volumes:
-  civil_staging_postgres_data:
+  my_app_staging_postgres_data:
 
 networks:
-  civil_staging_net:
+  my_app_staging_net:
     driver: bridge

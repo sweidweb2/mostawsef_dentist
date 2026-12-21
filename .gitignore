@@ -27,13 +27,7 @@ lerna-debug.log*
 *.p8
 *.p12
 *.key
-*.mobileprovision
-*.jks
 
-# Local credential notes under Docs (README only may be committed)
-Docs/[1] Main App/[5] Credentials/**
-!Docs/[1] Main App/[5] Credentials/README.md
-!Docs/[1] Main App/[5] Credentials/.gitignore
 
 # OS
 .DS_Store
@@ -53,21 +47,10 @@ Thumbs.db
 backend/dist/
 backend/coverage/
 
-# Web (Vite)
-civil-web/dist/
-civil-web/dist-ssr/
-civil-web/*.local
-
-# Mobile (Expo / React Native)
-civil-mobile/.expo/
-civil-mobile/dist/
-civil-mobile/web-build/
-civil-mobile/expo-env.d.ts
-civil-mobile/.kotlin/
-civil-mobile/ios/
-civil-mobile/android/
-civil-mobile/*.orig.*
-.metro-health-check*
+# Frontend (Vite)
+frontend/dist/
+frontend/dist-ssr/
+frontend/*.local
 
 # Docker / local data (if used)
 *.sql.gz
@@ -77,10 +60,10 @@ redis-data/
 backend/tests/e2e/.embedded-pg/
 
 # Playwright
-civil-web/test-results/
-civil-web/playwright-report/
-civil-web/blob-report/
-civil-web/playwright/.cache/
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/playwright/.cache/
 
 # Misc
 example

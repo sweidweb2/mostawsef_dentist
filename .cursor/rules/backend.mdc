@@ -6,7 +6,7 @@ alwaysApply: false
 
 # Backend
 
-Monolith Express + TypeScript under `backend/`. Organize by domain modules (`auth`, `users`, `projects`, …).
+Monolith Express + TypeScript under `backend/`. Organize by domain modules (`auth`, `users`, `files`, …).
 
 ## Request flow
 

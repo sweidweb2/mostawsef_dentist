@@ -9,15 +9,10 @@ function relativeTo(app, files) {
 
 export default {
   '*.{js,jsx,ts,tsx,cjs,mjs,json,md,yml,yaml,css}': ['prettier --write'],
-  'civil-web/**/*.{ts,tsx}': (files) => {
-    const paths = relativeTo('civil-web', files)
+  'frontend/**/*.{ts,tsx}': (files) => {
+    const paths = relativeTo('frontend', files)
     if (paths.length === 0) return []
-    return [`npm exec --prefix civil-web -- eslint --fix --max-warnings=0 ${paths.join(' ')}`]
-  },
-  'civil-mobile/**/*.{ts,tsx}': (files) => {
-    const paths = relativeTo('civil-mobile', files)
-    if (paths.length === 0) return []
-    return [`npm exec --prefix civil-mobile -- eslint --fix --max-warnings=0 ${paths.join(' ')}`]
+    return [`npm exec --prefix frontend -- eslint --fix --max-warnings=0 ${paths.join(' ')}`]
   },
   'backend/**/*.{ts,js}': (files) => {
     const paths = relativeTo('backend', files).filter(

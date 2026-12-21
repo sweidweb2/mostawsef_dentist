@@ -1,5 +1,6 @@
-import { apiRequest } from './api'
 import { optimizeIfImage } from '@/lib/optimizeImage'
+
+import { apiRequest } from './api'
 
 /** Mirror of backend `FileEntityType` — extend together. */
 export type FileEntityType = 'USER'

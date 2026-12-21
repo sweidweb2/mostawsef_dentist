@@ -13,7 +13,7 @@ type ErrorBoundaryState = {
 
 /**
  * Catches render errors in the web tree and shows the unexpected-error page.
- * Full-page error routes are civil-web only — mobile uses inline/toast/navigate.
+ * Full-page error routes (404 / 500) live in features/errors.
  */
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   state: ErrorBoundaryState = { hasError: false }

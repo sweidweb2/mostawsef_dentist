@@ -7,6 +7,7 @@ import { Field, FieldError, FieldGroup, FieldLabel, Form } from '@/components/fo
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
+import { APP_NAME } from '@/lib/appConfig'
 import { type FieldErrors, parseForm } from '@/lib/form'
 import { toastApiError } from '@/services/toast'
 import { useAuthStore } from '@/stores/authStore'
@@ -49,7 +50,7 @@ export function LoginPage() {
         <Form onSubmit={onSubmit} className="w-full max-w-sm gap-4" noValidate>
           <div className="space-y-1">
             <h1 className="text-2xl font-semibold tracking-tight">Sign in</h1>
-            <p className="text-sm text-muted-foreground">Use your Civil Engineering account.</p>
+            <p className="text-sm text-muted-foreground">Use your {APP_NAME} account.</p>
           </div>
 
           <FieldGroup>

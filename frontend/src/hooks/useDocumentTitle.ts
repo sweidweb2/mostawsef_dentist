@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 
-const APP_NAME = 'Civil Engineering'
+import { APP_NAME } from '@/lib/appConfig'
 
 export function useDocumentTitle(title?: string) {
   useEffect(() => {

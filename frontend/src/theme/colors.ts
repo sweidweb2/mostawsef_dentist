@@ -1,21 +1,19 @@
 /**
- * colors.ts — semantic palette for light mode.
- * Source of truth for brand tokens. Wired into:
- * - web: `civil-web/src/index.css` (:root)
- * - mobile: `civil-mobile/global.css` (Uniwind light theme)
+ * colors.ts — semantic palette for light mode (neutral placeholder — set your brand here).
+ * Source of truth for brand tokens. Keep in sync with `src/index.css` (:root).
  * Dark mode remains TBD.
  */
 
 export const colors = {
   light: {
-    primary: '#2FA084',
-    secondary: '#6FCF97',
-    background: '#EEEEEE',
+    primary: '#171717',
+    secondary: '#F5F5F5',
+    background: '#FFFFFF',
     surface: '#FFFFFF',
-    text: '#1F6F5F',
-    textMuted: '#5A7A72',
-    border: '#B7D4CC',
-    success: '#2F9E71',
+    text: '#0A0A0A',
+    textMuted: '#737373',
+    border: '#E5E5E5',
+    success: '#16A34A',
     warning: '#D97706',
     error: '#DC2626',
     info: '#2563EB',

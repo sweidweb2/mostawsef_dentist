@@ -1,4 +1,4 @@
-import { HardHat } from 'lucide-react'
+import { Box } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
@@ -16,7 +16,7 @@ export function ErrorPageShell({ title, description, code, actions }: ErrorPageS
   return (
     <div className="flex min-h-svh flex-col items-center justify-center gap-6 bg-background px-4 text-center">
       <div className="flex size-14 items-center justify-center rounded-2xl border border-border bg-muted/40">
-        <HardHat className="size-7 text-foreground" aria-hidden />
+        <Box className="size-7 text-foreground" aria-hidden />
       </div>
       {code ? (
         <p className="text-sm font-medium tracking-wide text-muted-foreground">{code}</p>

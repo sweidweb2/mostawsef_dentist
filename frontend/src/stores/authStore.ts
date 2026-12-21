@@ -24,7 +24,7 @@ type AuthState = {
 
 /**
  * Client auth session only — not an API cache.
- * Persist key + partialize: Docs/[3] Decisions/[5] Client State (Zustand).md
+ * Persists only user + tokens (see `partialize`).
  */
 export const useAuthStore = create<AuthState>()(
   persist(
@@ -55,7 +55,7 @@ export const useAuthStore = create<AuthState>()(
       },
     }),
     {
-      name: 'civil-web-auth',
+      name: 'my-app-auth',
       partialize: (state) => ({
         user: state.user,
         tokens: state.tokens,

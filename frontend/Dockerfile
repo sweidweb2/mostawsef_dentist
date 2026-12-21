@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # Build React + Vite static assets, serve with Nginx in the web image.
-# On the VPS, edge Nginx (infrastructure/nginx when added) remains the sole public entry.
+# In production, put an edge reverse proxy (TLS) in front of this container.
 
 FROM node:22-alpine AS build
 WORKDIR /app
@@ -11,7 +11,9 @@ COPY index.html vite.config.ts tsconfig.json tsconfig.app.json tsconfig.node.jso
 COPY public ./public
 COPY src ./src
 ARG VITE_API_BASE_URL=/api/v1
+ARG VITE_APP_NAME=MyApp
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
+ENV VITE_APP_NAME=$VITE_APP_NAME
 RUN npm run build
 
 FROM nginx:1.27-alpine AS runtime

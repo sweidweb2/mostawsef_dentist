@@ -1,3 +1,4 @@
+import type { AppConfig } from '../../config/index.js'
 import { createLoggingController } from './logging.controller.js'
 import { createLoggingRepository } from './logging.repository.js'
 import { createLoggingRoutes } from './logging.routes.js'
@@ -12,10 +13,10 @@ export function getLoggingService(): LoggingService {
   return sharedService
 }
 
-export function createLoggingModule() {
+export function createLoggingModule(config: AppConfig) {
   const service = getLoggingService()
   const controller = createLoggingController(service)
-  return createLoggingRoutes(controller)
+  return createLoggingRoutes(controller, config)
 }
 
 export type { LoggingService }

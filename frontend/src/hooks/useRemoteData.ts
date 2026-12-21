@@ -26,20 +26,33 @@ export function useRemoteData<T>(load: () => Promise<T>, options: UseRemoteDataO
     loadRef.current = load
   }, [load])
 
+  // Each fetch takes a ticket; only the latest one may write state. Paging quickly (or the
+  // component unmounting) must never let an older, slower response overwrite newer data.
+  const latestRequest = useRef(0)
+
   const refetch = useCallback(async () => {
+    const ticket = ++latestRequest.current
     setState({ status: 'loading' })
     try {
       const data = await loadRef.current()
-      setState({ status: 'success', data })
+      if (ticket === latestRequest.current) setState({ status: 'success', data })
     } catch (error) {
-      setState({ status: 'error', error })
+      if (ticket === latestRequest.current) setState({ status: 'error', error })
     }
   }, [])
 
   useEffect(() => {
     if (!enabled) return
     void refetch()
-  }, [enabled, refetch])
+  }, [enabled, refetch, load])
+
+  // Invalidate in-flight requests on unmount.
+  useEffect(
+    () => () => {
+      latestRequest.current += 1
+    },
+    [],
+  )
 
   return {
     ...state,

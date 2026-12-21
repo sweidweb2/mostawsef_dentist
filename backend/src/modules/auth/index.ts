@@ -4,11 +4,18 @@ import { getLoggingService } from '../logging/index.js'
 import { createAuthController } from './auth.controller.js'
 import { createAuthRepository } from './auth.repository.js'
 import { createAuthRoutes } from './auth.routes.js'
-import { createAuthService } from './auth.service.js'
+import { type AuthService, createAuthService } from './auth.service.js'
+
+function buildAuthService(config: AppConfig): AuthService {
+  return createAuthService(createAuthRepository(), config, getLoggingService())
+}
 
 export function createAuthModule(config: AppConfig = loadConfig()) {
-  const repository = createAuthRepository()
-  const service = createAuthService(repository, config, getLoggingService())
-  const controller = createAuthController(service)
+  const controller = createAuthController(buildAuthService(config))
   return createAuthRoutes(controller, config)
+}
+
+/** Public housekeeping entry (daily maintenance): delete refresh tokens that expired before `before`. */
+export function pruneExpiredRefreshTokens(config: AppConfig, before: Date): Promise<number> {
+  return buildAuthService(config).pruneExpiredRefreshTokens(before)
 }

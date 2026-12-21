@@ -65,6 +65,8 @@ export type LoggingRepository = {
     items: ErrorLogRecord[]
     total: number
   }>
+  /** Retention: delete activity + error rows created before `before`. */
+  deleteOlderThan: (before: Date) => Promise<{ activity: number; errors: number }>
 }
 
 export function createLoggingRepository(): LoggingRepository {
@@ -125,6 +127,15 @@ export function createLoggingRepository(): LoggingRepository {
         prisma.errorLog.count(),
       ])
       return { items, total }
+    },
+
+    async deleteOlderThan(before) {
+      const where = { createdAt: { lt: before } }
+      const [activity, errors] = await Promise.all([
+        prisma.activityLog.deleteMany({ where }),
+        prisma.errorLog.deleteMany({ where }),
+      ])
+      return { activity: activity.count, errors: errors.count }
     },
   }
 }

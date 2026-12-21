@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 
 import { createApp } from '../../src/app.js'
 import { errorHandler } from '../../src/errors/error.middleware.js'
-import { authenticate } from '../../src/middleware/authenticate.js'
+import { createAuthenticate } from '../../src/middleware/authenticate.js'
 import { signAccessToken, signRefreshToken } from '../../src/modules/auth/auth.tokens.js'
 import { ensureTestJwtEnv, loadTestConfig } from '../helpers/test-config.js'
 
@@ -17,7 +17,7 @@ describe('authenticate middleware', () => {
 
   function protectedApp() {
     const app = express()
-    app.get('/protected', authenticate, (req, res) => {
+    app.get('/protected', createAuthenticate(config), (req, res) => {
       res.status(200).json({ user: req.user })
     })
     app.use(errorHandler)

@@ -27,6 +27,10 @@ function resolvePinoHttp(mod: unknown): PinoHttpFn {
 
 const HEALTH_PATH_PREFIX = '/api/v1/health'
 
+function pathOnly(url: string | undefined): string {
+  return (url ?? '').split('?')[0] ?? ''
+}
+
 function isHealthPath(url: string | undefined): boolean {
   if (!url) return false
   const path = url.split('?')[0] ?? url
@@ -47,14 +51,14 @@ export function createRequestLogger(): RequestHandler {
       requestId: (req as { requestId?: string }).requestId,
       userId: (req as { user?: { id?: string } }).user?.id,
     }),
-    customSuccessMessage: (req, res) => `${req.method} ${req.url} ${res.statusCode}`,
-    customErrorMessage: (req, res, err) =>
-      `${req.method} ${req.url} ${res.statusCode} — ${err.message}`,
+    customSuccessMessage: (req, res) => `${req.method} ${pathOnly(req.url)} ${res.statusCode}`,
+    customErrorMessage: (req, res) => `${req.method} ${pathOnly(req.url)} ${res.statusCode}`,
     serializers: {
       req(req) {
         return {
           method: req.method,
-          url: req.url,
+          // Path only: query strings can carry search terms (patient names) — never log them.
+          url: pathOnly(req.url),
         }
       },
       res(res) {

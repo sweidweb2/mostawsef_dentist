@@ -23,7 +23,9 @@ import {
   utilityProcess,
 } from 'electron'
 
+import { rotateLog } from './logs.js'
 import { applyMigrations } from './migrate.js'
+import { isExternalWebUrl, isSameOrigin } from './navigation.js'
 import { pickPort } from './ports.js'
 import { LocalPostgres } from './postgres.js'
 import { loadOrCreateSettings } from './settings.js'
@@ -140,13 +142,13 @@ function createMainWindow(origin: string) {
 
   // Only our own origin may load in the app window; everything else opens in the browser.
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url) && !url.startsWith(origin)) void shell.openExternal(url)
+    if (isExternalWebUrl(url) && !isSameOrigin(url, origin)) void shell.openExternal(url)
     return { action: 'deny' }
   })
   window.webContents.on('will-navigate', (event, url) => {
-    if (!url.startsWith(origin)) {
+    if (!isSameOrigin(url, origin)) {
       event.preventDefault()
-      if (/^https?:\/\//.test(url)) void shell.openExternal(url)
+      if (isExternalWebUrl(url)) void shell.openExternal(url)
     }
   })
 
@@ -165,6 +167,9 @@ function createMainWindow(origin: string) {
 
 async function boot() {
   fs.mkdirSync(logsDir, { recursive: true })
+  for (const name of ['main.log', 'api.log', 'postgres.log', 'postgres-ctl.log']) {
+    rotateLog(path.join(logsDir, name))
+  }
   log(`starting ${app.getName()} ${app.getVersion()} (packaged=${app.isPackaged})`)
 
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) =>
@@ -210,6 +215,8 @@ async function boot() {
     JWT_ACCESS_SECRET: settings.jwtAccessSecret,
     JWT_REFRESH_SECRET: settings.jwtRefreshSecret,
     CORS_ORIGINS: origin,
+    // DNS-rebinding guard: only requests addressed to our own loopback origin are served.
+    ALLOWED_HOSTS: `127.0.0.1:${apiPort},localhost:${apiPort}`,
     STATIC_DIR: path.join(runtimeDir, 'web'),
     LOG_LEVEL: 'info',
     // Single local user — keep the brute-force limit on /auth, relax the general one.

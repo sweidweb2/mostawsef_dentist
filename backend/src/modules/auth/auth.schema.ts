@@ -23,7 +23,7 @@ export const loginBodySchema = z.object({
 })
 
 export const refreshBodySchema = z.object({
-  refreshToken: z.string().min(1),
+  refreshToken: z.string().min(1).max(2048),
 })
 
 export type RegisterBody = z.infer<typeof registerBodySchema>

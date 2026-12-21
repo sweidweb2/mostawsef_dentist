@@ -6,6 +6,7 @@ import type { Pool } from 'pg'
 
 import { type AppConfig, loadConfig } from './config/index.js'
 import { errorHandler, notFoundHandler } from './errors/error.middleware.js'
+import { createHostAllowlist } from './middleware/host-allowlist.js'
 import { createApiRateLimiter } from './middleware/rate-limit.js'
 import { requestContext } from './middleware/request-context.js'
 import { createRequestLogger } from './middleware/request-logger.js'
@@ -24,6 +25,7 @@ export function createApp(deps: AppDeps = {}) {
     app.set('trust proxy', 1)
   }
 
+  app.use(createHostAllowlist(config.allowedHosts))
   app.use(requestContext)
   app.use(createRequestLogger())
   app.use(helmet())
@@ -33,8 +35,9 @@ export function createApp(deps: AppDeps = {}) {
       credentials: true,
     }),
   )
-  app.use(express.json({ limit: config.jsonBodyLimit }))
+  // Rate-limit before parsing: a request that fails JSON parsing must still count.
   app.use(createApiRateLimiter(config))
+  app.use(express.json({ limit: config.jsonBodyLimit }))
 
   app.use('/api/v1', createV1Router({ pool: deps.pool, config }))
 

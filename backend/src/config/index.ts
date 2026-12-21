@@ -21,6 +21,13 @@ const baseEnvSchema = z.object({
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(200),
   AUTH_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(900_000),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(20),
+  AUTH_REFRESH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(300),
+  ALLOW_PUBLIC_REGISTRATION: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  ALLOWED_HOSTS: z.string().trim().optional(),
+  LOG_RETENTION_DAYS: z.coerce.number().int().positive().default(90),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   STATIC_DIR: z.string().trim().min(1).optional(),
 })
@@ -44,6 +51,17 @@ export type AppConfig = {
   rateLimitMax: number
   authRateLimitWindowMs: number
   authRateLimitMax: number
+  /** Limit for /auth/refresh + /auth/logout (same window) — separate so routine refreshes never lock out logins. */
+  authRefreshRateLimitMax: number
+  /**
+   * false (default): /auth/register only works while there are no users and creates the first
+   * SUPER account (first-run setup). true: anyone may self-register as USER.
+   */
+  allowPublicRegistration: boolean
+  /** Host header allowlist (`host:port`, lowercase). Empty = no check. Desktop sets it (DNS-rebinding guard). */
+  allowedHosts: string[]
+  /** Activity/error logs and expired refresh tokens older than this are deleted daily. */
+  logRetentionDays: number
   logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent'
   /** Optional built frontend to serve (SPA fallback) — used by the desktop app. */
   staticDir?: string
@@ -74,6 +92,40 @@ function parseCorsOrigins(raw: string | undefined, env: AppConfig['env']): strin
   return value
 }
 
+function parseAllowedHosts(raw: string | undefined): string[] {
+  if (!raw) return []
+  return raw
+    .split(',')
+    .map((host) => host.trim().toLowerCase())
+    .filter(Boolean)
+}
+
+const MIN_SECRET_LENGTH = 32
+
+/** Staging/production must never boot with missing, short, placeholder, or shared JWT secrets. */
+function assertStrongJwtSecrets(
+  env: AppConfig['env'],
+  accessSecret: string | undefined,
+  refreshSecret: string | undefined,
+): void {
+  if (env !== 'production' && env !== 'staging') return
+
+  for (const [name, value] of [
+    ['JWT_ACCESS_SECRET', accessSecret],
+    ['JWT_REFRESH_SECRET', refreshSecret],
+  ] as const) {
+    if (!value || value.length < MIN_SECRET_LENGTH) {
+      throw new Error(`${name} must be set to at least ${MIN_SECRET_LENGTH} characters in ${env}`)
+    }
+    if (/change_?me/i.test(value)) {
+      throw new Error(`${name} still holds a placeholder value`)
+    }
+  }
+  if (accessSecret === refreshSecret) {
+    throw new Error('JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be different')
+  }
+}
+
 /**
  * Load and validate env once. Call from server entry / createApp — not from domain code.
  */
@@ -88,6 +140,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
 
   const data = parsed.data
+  assertStrongJwtSecrets(data.NODE_ENV, data.JWT_ACCESS_SECRET, data.JWT_REFRESH_SECRET)
 
   return {
     env: data.NODE_ENV,
@@ -106,6 +159,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     rateLimitMax: data.RATE_LIMIT_MAX,
     authRateLimitWindowMs: data.AUTH_RATE_LIMIT_WINDOW_MS,
     authRateLimitMax: data.AUTH_RATE_LIMIT_MAX,
+    authRefreshRateLimitMax: data.AUTH_REFRESH_RATE_LIMIT_MAX,
+    allowPublicRegistration: data.ALLOW_PUBLIC_REGISTRATION,
+    allowedHosts: parseAllowedHosts(data.ALLOWED_HOSTS),
+    logRetentionDays: data.LOG_RETENTION_DAYS,
     logLevel: data.LOG_LEVEL,
     staticDir: data.STATIC_DIR,
   }

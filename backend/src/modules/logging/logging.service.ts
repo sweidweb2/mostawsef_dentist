@@ -17,6 +17,8 @@ export type LoggingService = {
   recordErrorSafe: (input: CreateErrorInput) => void
   listActivity: (query: PaginationQuery) => Promise<PaginatedLogs<ActivityLogDto>>
   listErrors: (query: PaginationQuery) => Promise<PaginatedLogs<ErrorLogDto>>
+  /** Retention: logs grow forever otherwise (and every list page runs a COUNT over them). */
+  pruneOlderThan: (days: number) => Promise<{ activity: number; errors: number }>
 }
 
 export function createLoggingService(repository: LoggingRepository): LoggingService {
@@ -47,6 +49,11 @@ export function createLoggingService(repository: LoggingRepository): LoggingServ
       void repository.createError({ ...input, stack: stack ?? null }).catch((error) => {
         getLogger().error({ err: error }, 'failed to write error log')
       })
+    },
+
+    async pruneOlderThan(days) {
+      const before = new Date(Date.now() - days * 24 * 60 * 60 * 1000)
+      return repository.deleteOlderThan(before)
     },
 
     async listActivity(query) {

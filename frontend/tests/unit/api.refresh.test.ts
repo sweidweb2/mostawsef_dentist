@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { ApiError, apiRequest, type AuthTokens, bindAuthSession } from '@/services/api'
+import {
+  ApiError,
+  apiRequest,
+  type AuthTokens,
+  bindAuthSession,
+  REQUEST_TIMEOUT_MS,
+} from '@/services/api'
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -42,7 +48,7 @@ describe('apiRequest refresh', () => {
   it('refreshes once on 401 and retries with the new access token', async () => {
     const fetchMock = vi.mocked(fetch)
     fetchMock
-      .mockResolvedValueOnce(jsonResponse({ error: { message: 'expired' } }, 401))
+      .mockResolvedValueOnce(jsonResponse({ code: 'UNAUTHORIZED', message: 'expired' }, 401))
       .mockResolvedValueOnce(
         jsonResponse({
           accessToken: 'access-new',
@@ -67,8 +73,8 @@ describe('apiRequest refresh', () => {
   it('clears the session when refresh fails', async () => {
     const fetchMock = vi.mocked(fetch)
     fetchMock
-      .mockResolvedValueOnce(jsonResponse({ error: { message: 'expired' } }, 401))
-      .mockResolvedValueOnce(jsonResponse({ error: { message: 'bad refresh' } }, 401))
+      .mockResolvedValueOnce(jsonResponse({ code: 'UNAUTHORIZED', message: 'expired' }, 401))
+      .mockResolvedValueOnce(jsonResponse({ code: 'UNAUTHORIZED', message: 'bad refresh' }, 401))
 
     await expect(apiRequest('/activity-logs')).rejects.toBeInstanceOf(ApiError)
     expect(clearSession).toHaveBeenCalled()
@@ -76,7 +82,7 @@ describe('apiRequest refresh', () => {
 
   it('does not refresh auth endpoints', async () => {
     const fetchMock = vi.mocked(fetch)
-    fetchMock.mockResolvedValueOnce(jsonResponse({ error: { message: 'nope' } }, 401))
+    fetchMock.mockResolvedValueOnce(jsonResponse({ code: 'UNAUTHORIZED', message: 'nope' }, 401))
 
     await expect(
       apiRequest('/auth/login', {
@@ -88,5 +94,35 @@ describe('apiRequest refresh', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(setTokens).not.toHaveBeenCalled()
+  })
+
+  it('maps the backend { code, message } error body onto ApiError', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      jsonResponse({ code: 'REGISTRATION_CLOSED', message: 'Registration is closed.' }, 403),
+    )
+
+    await expect(apiRequest('/auth/register', { method: 'POST' })).rejects.toMatchObject({
+      status: 403,
+      code: 'REGISTRATION_CLOSED',
+      message: 'Registration is closed.',
+    })
+  })
+
+  it('aborts a request that exceeds the timeout', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.mocked(fetch).mockImplementationOnce(
+        (_input, init) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+          }),
+      )
+      const pending = apiRequest('/activity-logs')
+      const assertion = expect(pending).rejects.toMatchObject({ name: 'TimeoutError' })
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS)
+      await assertion
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

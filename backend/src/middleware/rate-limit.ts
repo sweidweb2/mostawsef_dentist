@@ -11,26 +11,41 @@ const rateLimitHandler: RequestHandler = (_req, res) => {
   })
 }
 
-/** General API limiter. Skipped in test so suites stay stable. */
+/**
+ * General API limiter. Skipped in test so suites stay stable.
+ * Only the cheap liveness probe is exempt — `/health/db` hits the database and stays limited.
+ */
 export function createApiRateLimiter(config: AppConfig) {
   return rateLimit({
     windowMs: config.rateLimitWindowMs,
     limit: config.rateLimitMax,
     standardHeaders: true,
     legacyHeaders: false,
-    skip: (req) =>
-      config.env === 'test' ||
-      req.path === '/api/v1/health' ||
-      req.path.startsWith('/api/v1/health/'),
+    skip: (req) => config.env === 'test' || req.path === '/api/v1/health',
     handler: rateLimitHandler,
   })
 }
 
-/** Stricter limiter for auth endpoints (brute-force resistance). */
+/** Strict limiter for credential endpoints (login, register) — brute-force resistance. */
 export function createAuthRateLimiter(config: AppConfig) {
   return rateLimit({
     windowMs: config.authRateLimitWindowMs,
     limit: config.authRateLimitMax,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: () => config.env === 'test',
+    handler: rateLimitHandler,
+  })
+}
+
+/**
+ * Looser limiter for token refresh / logout. These carry no password, and every signed-in user
+ * refreshes routinely — sharing the strict bucket would lock out a whole clinic behind one IP.
+ */
+export function createAuthRefreshRateLimiter(config: AppConfig) {
+  return rateLimit({
+    windowMs: config.authRateLimitWindowMs,
+    limit: config.authRefreshRateLimitMax,
     standardHeaders: true,
     legacyHeaders: false,
     skip: () => config.env === 'test',

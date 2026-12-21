@@ -90,19 +90,23 @@ Each app has a committed `.env.example` with placeholders. Copy it to `.env` (gi
 
 ### Backend (`backend/.env`)
 
-| Variable                                           | Required     | Description                                          |
-| -------------------------------------------------- | ------------ | ---------------------------------------------------- |
-| `NODE_ENV`                                         | –            | `development` \| `test` \| `staging` \| `production` |
-| `PORT`                                             | –            | API port (default `3000`)                            |
-| `APP_NAME`                                         | –            | Service name in logs (default `my-app-api`)          |
-| `DATABASE_URL`                                     | yes          | PostgreSQL connection string                         |
-| `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET`         | yes (auth)   | Long random strings                                  |
-| `JWT_ACCESS_EXPIRES_IN` / `JWT_REFRESH_EXPIRES_IN` | –            | Defaults `15m` / `7d`                                |
-| `CORS_ORIGINS`                                     | staging/prod | Comma-separated allowlist (never `*`)                |
-| `TRUST_PROXY`                                      | –            | `true` behind a reverse proxy                        |
-| `LOG_LEVEL`                                        | –            | Pino level (default `info`)                          |
-| `JSON_BODY_LIMIT`                                  | –            | Default `100kb`                                      |
-| `RATE_LIMIT_*`, `AUTH_RATE_LIMIT_*`                | –            | Window (ms) and max requests                         |
+| Variable                                           | Required     | Description                                                                                                                          |
+| -------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `NODE_ENV`                                         | –            | `development` \| `test` \| `staging` \| `production`                                                                                 |
+| `PORT`                                             | –            | API port (default `3000`)                                                                                                            |
+| `APP_NAME`                                         | –            | Service name in logs (default `my-app-api`)                                                                                          |
+| `DATABASE_URL`                                     | yes          | PostgreSQL connection string                                                                                                         |
+| `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET`         | yes (auth)   | Long random strings — staging/prod refuse to start unless both are ≥ 32 chars, different, and not the `change_me` placeholders       |
+| `JWT_ACCESS_EXPIRES_IN` / `JWT_REFRESH_EXPIRES_IN` | –            | Defaults `15m` / `7d`                                                                                                                |
+| `CORS_ORIGINS`                                     | staging/prod | Comma-separated allowlist (never `*`)                                                                                                |
+| `TRUST_PROXY`                                      | –            | `true` behind a reverse proxy                                                                                                        |
+| `LOG_LEVEL`                                        | –            | Pino level (default `info`)                                                                                                          |
+| `JSON_BODY_LIMIT`                                  | –            | Default `100kb`                                                                                                                      |
+| `RATE_LIMIT_*`, `AUTH_RATE_LIMIT_*`                | –            | Window (ms) and max requests (`AUTH_*` = login/register)                                                                             |
+| `AUTH_REFRESH_RATE_LIMIT_MAX`                      | –            | Max refresh/logout calls per auth window (default `300`)                                                                             |
+| `ALLOW_PUBLIC_REGISTRATION`                        | –            | `false` (default): `/auth/register` only works on an empty database and creates the owner as `SUPER`. `true`: open sign-up as `USER` |
+| `ALLOWED_HOSTS`                                    | –            | Comma-separated `host:port` allowlist for the `Host` header (DNS-rebinding guard; the desktop app sets it)                           |
+| `LOG_RETENTION_DAYS`                               | –            | Activity/error logs older than this are deleted daily (default `90`)                                                                 |
 
 ### Frontend (`frontend/.env`) — public, shipped to the browser
 
@@ -153,7 +157,13 @@ then mount it in `src/routes/v1.ts`. Add Prisma models in `prisma/schema.prisma`
 
 ## Roles
 
-`SUPER`, `ADMIN`, `USER` (public registration creates `USER`). Frontend panels: `/super` (activity + error logs), `/admin`.
+`SUPER`, `ADMIN`, `USER`. By default registration is closed: the first account registered on a
+new install becomes the clinic owner (`SUPER`) and later registrations are refused. Set
+`ALLOW_PUBLIC_REGISTRATION=true` for open sign-up (new accounts are `USER`). Frontend panels:
+`/super` (activity + error logs), `/admin`.
+
+Refresh tokens are stored in the `refresh_tokens` table: every refresh rotates the token, logout
+revokes it, and replaying an already-used token revokes all of that user's sessions.
 
 ## Desktop app
 
@@ -180,7 +190,13 @@ npm run lint --prefix desktop  # also: typecheck, test (unit + real-PostgreSQL i
 - **User data** (Windows): `%APPDATA%\MyApp\` (installed app) or `%APPDATA%\MyApp (dev)\`
   (`desktop:dev`) → `database/` (PGDATA), `logs/` (`main.log`, `api.log`, `postgres.log`),
   `settings.json` (per-install DB password + JWT secrets, generated on first launch).
-  Uninstalling the app does not delete it.
+  Uninstalling the app does not delete it. Logs rotate at startup once they pass 10 MB
+  (3 old copies kept). The database folder is not encrypted by the app — clinics should turn on
+  **BitLocker** (or equivalent full-disk encryption) on the PC that holds patient data.
+- **Security**: the API only answers requests whose `Host` is its own `127.0.0.1:<port>`
+  (`ALLOWED_HOSTS`), and the installer ships with Electron fuses that disable
+  `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS`, `--inspect` and non-asar app loading. The installer
+  is not code-signed yet (needs a certificate; Windows SmartScreen will warn until it is).
 - **Migrations** are applied automatically at startup — add them the usual way
   (`npm run prisma:migrate:dev`) and they ship with the next build.
 - **Frontend** is built with `--mode desktop` (`frontend/.env.desktop`, API at `/api/v1`).

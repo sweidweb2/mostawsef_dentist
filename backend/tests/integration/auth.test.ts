@@ -115,4 +115,80 @@ describe.skipIf(!hasDb)('auth API (integration)', () => {
     expect(res.status).toBe(401)
     expect(res.body.code).toBe('UNAUTHORIZED')
   })
+
+  async function registerAndLogin(app: ReturnType<typeof createApp>, email: string) {
+    await request(app).post('/api/v1/auth/register').send({ email, password: 'password1' })
+    const login = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email, password: 'password1' })
+    expect(login.status).toBe(200)
+    return login.body.tokens.refreshToken as string
+  }
+
+  it('rotates refresh tokens: a used token cannot be replayed', async () => {
+    const app = createApp({ config })
+    const first = await registerAndLogin(app, 'rotate@example.com')
+
+    const rotated = await request(app).post('/api/v1/auth/refresh').send({ refreshToken: first })
+    expect(rotated.status).toBe(200)
+    expect(rotated.body.refreshToken).not.toBe(first)
+
+    const replay = await request(app).post('/api/v1/auth/refresh').send({ refreshToken: first })
+    expect(replay.status).toBe(401)
+
+    // Reuse revoked the whole family — the newest token is dead too.
+    const afterReuse = await request(app)
+      .post('/api/v1/auth/refresh')
+      .send({ refreshToken: rotated.body.refreshToken })
+    expect(afterReuse.status).toBe(401)
+  })
+
+  it('logout revokes the refresh token server-side', async () => {
+    const app = createApp({ config })
+    const token = await registerAndLogin(app, 'logout@example.com')
+
+    const logout = await request(app).post('/api/v1/auth/logout').send({ refreshToken: token })
+    expect(logout.status).toBe(204)
+
+    const refresh = await request(app).post('/api/v1/auth/refresh').send({ refreshToken: token })
+    expect(refresh.status).toBe(401)
+  })
+
+  describe('with public registration closed (default)', () => {
+    const closedConfig = loadTestConfig({
+      DATABASE_URL: process.env.DATABASE_URL,
+      ALLOW_PUBLIC_REGISTRATION: 'false',
+    })
+
+    it('first registration creates the SUPER owner; later ones are refused', async () => {
+      const app = createApp({ config: closedConfig })
+
+      const owner = await request(app)
+        .post('/api/v1/auth/register')
+        .send({ email: 'owner@example.com', password: 'password1' })
+      expect(owner.status).toBe(201)
+      expect(owner.body.user.role).toBe('SUPER')
+
+      const second = await request(app)
+        .post('/api/v1/auth/register')
+        .send({ email: 'intruder@example.com', password: 'password1' })
+      expect(second.status).toBe(403)
+      expect(second.body.code).toBe('REGISTRATION_CLOSED')
+    })
+
+    it('concurrent first-run registrations create exactly one account', async () => {
+      const app = createApp({ config: closedConfig })
+
+      const results = await Promise.all(
+        ['a', 'b', 'c'].map((name) =>
+          request(app)
+            .post('/api/v1/auth/register')
+            .send({ email: `${name}@example.com`, password: 'password1' }),
+        ),
+      )
+
+      expect(results.filter((res) => res.status === 201)).toHaveLength(1)
+      expect(results.filter((res) => res.status === 403)).toHaveLength(2)
+    })
+  })
 })

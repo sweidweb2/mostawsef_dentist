@@ -19,8 +19,8 @@ export function createV1Router(deps: V1Deps = {}): Router {
 
   router.use('/health', createHealthRoutes(deps.pool))
   router.use('/auth', createAuthModule(config))
-  router.use(createLoggingModule())
-  router.use('/users', createUsersModule())
+  router.use(createLoggingModule(config))
+  router.use('/users', createUsersModule(config))
 
   return router
 }

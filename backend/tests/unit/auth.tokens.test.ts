@@ -1,3 +1,4 @@
+import jwt from 'jsonwebtoken'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -31,13 +32,37 @@ describe('auth.tokens', () => {
   })
 
   it('signs and verifies refresh tokens', () => {
-    const token = signRefreshToken(config, 'user-1', 'ADMIN')
-    const payload = verifyRefreshToken(config, token)
+    const signed = signRefreshToken(config, 'user-1', 'ADMIN')
+    const payload = verifyRefreshToken(config, signed.token)
     expect(payload).toMatchObject({
       sub: 'user-1',
       role: 'ADMIN',
       typ: 'refresh',
+      jti: signed.jti,
     })
+    expect(signed.expiresAt.getTime()).toBe(payload.exp * 1000)
+  })
+
+  it('gives every refresh token a unique jti', () => {
+    const a = signRefreshToken(config, 'user-1', 'USER')
+    const b = signRefreshToken(config, 'user-1', 'USER')
+    expect(a.jti).not.toBe(b.jti)
+  })
+
+  it('rejects tokens signed with an algorithm other than HS256', () => {
+    const forged = jwt.sign(
+      { sub: 'user-1', role: 'SUPER', typ: 'access' },
+      config.jwtAccessSecret as string,
+      { algorithm: 'HS512' },
+    )
+    expect(() => verifyAccessToken(config, forged)).toThrow()
+  })
+
+  it('rejects unsigned (alg: none) tokens', () => {
+    const unsigned = jwt.sign({ sub: 'user-1', role: 'SUPER', typ: 'access' }, '', {
+      algorithm: 'none',
+    })
+    expect(() => verifyAccessToken(config, unsigned)).toThrow()
   })
 
   it('rejects access token verified as refresh', () => {

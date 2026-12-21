@@ -1,12 +1,47 @@
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '') || 'http://localhost:3000/api/v1'
 
+/** Backend error shape: `{ code, message, details? }` (see backend errors/error.middleware.ts). */
 export type ApiErrorBody = {
-  error?: {
-    code?: string
-    message?: string
-  }
+  code?: string
   message?: string
+  details?: unknown
+}
+
+/** A request that hangs (API stuck, network gone) fails instead of spinning forever. */
+export const REQUEST_TIMEOUT_MS = 30_000
+
+/** Abort after `timeoutMs`, or earlier if the caller's own signal aborts. */
+function withTimeout(callerSignal: AbortSignal | null | undefined, timeoutMs = REQUEST_TIMEOUT_MS) {
+  const controller = new AbortController()
+  const timer = setTimeout(
+    () => controller.abort(new DOMException('Request timed out', 'TimeoutError')),
+    timeoutMs,
+  )
+  const onCallerAbort = () => controller.abort(callerSignal?.reason)
+  if (callerSignal?.aborted) onCallerAbort()
+  else callerSignal?.addEventListener('abort', onCallerAbort, { once: true })
+
+  return {
+    signal: controller.signal,
+    done: () => {
+      clearTimeout(timer)
+      callerSignal?.removeEventListener('abort', onCallerAbort)
+    },
+  }
+}
+
+async function fetchWithTimeout(input: string, init: RequestInit = {}): Promise<Response> {
+  const timeout = withTimeout(init.signal)
+  try {
+    return await fetch(input, { ...init, signal: timeout.signal })
+  } finally {
+    timeout.done()
+  }
+}
+
+function toApiError(status: number, data: ApiErrorBody): ApiError {
+  return new ApiError(status, data.message || `Request failed (${status})`, data.code)
 }
 
 export class ApiError extends Error {
@@ -54,7 +89,7 @@ function shouldSkipRefresh(path: string): boolean {
 }
 
 async function exchangeRefreshToken(refreshToken: string): Promise<AuthTokens> {
-  const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+  const response = await fetchWithTimeout(`${API_BASE_URL}/auth/refresh`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ refreshToken }),
@@ -63,8 +98,7 @@ async function exchangeRefreshToken(refreshToken: string): Promise<AuthTokens> {
   const data = (await response.json().catch(() => ({}))) as ApiErrorBody & AuthTokens
 
   if (!response.ok) {
-    const message = data.error?.message || data.message || `Request failed (${response.status})`
-    throw new ApiError(response.status, message, data.error?.code)
+    throw toApiError(response.status, data)
   }
 
   if (!data.accessToken || !data.refreshToken) {
@@ -115,7 +149,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   }
 
   const execute = async (token: string | null) => {
-    const response = await fetch(`${API_BASE_URL}${path}`, {
+    const response = await fetchWithTimeout(`${API_BASE_URL}${path}`, {
       ...rest,
       headers: {
         'Content-Type': 'application/json',
@@ -150,8 +184,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   const data = (await response.json().catch(() => ({}))) as ApiErrorBody & T
 
   if (!response.ok) {
-    const message = data.error?.message || data.message || `Request failed (${response.status})`
-    throw new ApiError(response.status, message, data.error?.code)
+    throw toApiError(response.status, data)
   }
 
   return data as T

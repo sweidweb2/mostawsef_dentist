@@ -3,7 +3,7 @@ import request from 'supertest'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 import { errorHandler } from '../../src/errors/error.middleware.js'
-import { authenticate } from '../../src/middleware/authenticate.js'
+import { createAuthenticate } from '../../src/middleware/authenticate.js'
 import { authorize } from '../../src/middleware/authorize.js'
 import type { RoleName } from '../../src/modules/auth/auth.schema.js'
 import { signAccessToken } from '../../src/modules/auth/auth.tokens.js'
@@ -18,7 +18,7 @@ describe('authorize middleware', () => {
 
   function gatedApp(...roles: RoleName[]) {
     const app = express()
-    app.get('/admin', authenticate, authorize(...roles), (req, res) => {
+    app.get('/admin', createAuthenticate(config), authorize(...roles), (req, res) => {
       res.status(200).json({ user: req.user })
     })
     app.use(errorHandler)

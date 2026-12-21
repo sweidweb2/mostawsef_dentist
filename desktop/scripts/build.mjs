@@ -14,7 +14,6 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-
 import esbuild from 'esbuild'
 
 const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -25,7 +24,8 @@ const distDir = path.join(desktopDir, 'dist')
 const buildDir = path.join(desktopDir, 'build')
 
 // Lets bundled CommonJS deps (pg, express, …) call `require` inside an ESM bundle.
-const requireShim = "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);"
+const requireShim =
+  "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);"
 
 function step(title) {
   console.log(`\n▸ ${title}`)
@@ -40,7 +40,9 @@ function postgresPackageDir() {
   const os = { win32: 'windows', darwin: 'darwin', linux: 'linux' }[process.platform]
   const dir = path.join(desktopDir, 'node_modules', '@embedded-postgres', `${os}-${process.arch}`)
   if (!fs.existsSync(dir)) {
-    throw new Error(`PostgreSQL binaries not installed for ${process.platform}-${process.arch}: ${dir}`)
+    throw new Error(
+      `PostgreSQL binaries not installed for ${process.platform}-${process.arch}: ${dir}`,
+    )
   }
   return path.join(dir, 'native')
 }
@@ -88,7 +90,16 @@ await esbuild.build({
 
 step('Frontend → build/web')
 npm(
-  ['run', 'build', '--', '--mode', 'desktop', '--outDir', path.join(buildDir, 'web'), '--emptyOutDir'],
+  [
+    'run',
+    'build',
+    '--',
+    '--mode',
+    'desktop',
+    '--outDir',
+    path.join(buildDir, 'web'),
+    '--emptyOutDir',
+  ],
   frontendDir,
 )
 

@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-
 import pg from 'pg'
 
 export type LocalPostgresOptions = {
@@ -9,6 +8,7 @@ export type LocalPostgresOptions = {
   binDir: string
   /** PGDATA — lives in the user's app-data folder and survives app updates. */
   dataDir: string
+  /** Server log (pg_ctl --log). Tool output (initdb/pg_ctl) goes to a sibling `*-ctl.log`. */
   logFile: string
   port: number
   user: string
@@ -46,6 +46,14 @@ function run(command: string, args: string[], logFile: string): Promise<void> {
 export class LocalPostgres {
   constructor(private readonly options: LocalPostgresOptions) {}
 
+  /**
+   * On Windows pg_ctl redirects the server's output into `--log` itself, so that file must not
+   * also be held open as pg_ctl's stdout — the tools get their own log.
+   */
+  private get toolLog() {
+    return this.options.logFile.replace(/(\.log)?$/, '-ctl.log')
+  }
+
   private bin(name: string) {
     return path.join(this.options.binDir, 'bin', exe(name))
   }
@@ -61,7 +69,7 @@ export class LocalPostgres {
 
   /** One-time `initdb` on first launch. */
   async initialise(): Promise<void> {
-    const { dataDir, user, password, logFile } = this.options
+    const { dataDir, user, password } = this.options
     fs.mkdirSync(path.dirname(dataDir), { recursive: true })
 
     const pwFile = path.join(path.dirname(dataDir), `.pwfile-${process.pid}`)
@@ -86,7 +94,7 @@ export class LocalPostgres {
           '--builtin-locale',
           'C.UTF-8',
         ],
-        logFile,
+        this.toolLog,
       )
     } catch (error) {
       // A half-written cluster would block the next launch — start clean next time.
@@ -99,7 +107,7 @@ export class LocalPostgres {
 
   private async isRunning(): Promise<boolean> {
     try {
-      await run(this.bin('pg_ctl'), ['status', '--pgdata', this.options.dataDir], this.options.logFile)
+      await run(this.bin('pg_ctl'), ['status', '--pgdata', this.options.dataDir], this.toolLog)
       return true
     } catch {
       return false
@@ -128,7 +136,7 @@ export class LocalPostgres {
         '-o',
         `-p ${port} -c listen_addresses=127.0.0.1`,
       ],
-      logFile,
+      this.toolLog,
     )
   }
 
@@ -136,7 +144,7 @@ export class LocalPostgres {
     await run(
       this.bin('pg_ctl'),
       ['stop', '--pgdata', this.options.dataDir, '--mode', 'fast', '--wait', '--timeout', '30'],
-      this.options.logFile,
+      this.toolLog,
     )
   }
 

@@ -6,8 +6,10 @@
   "scripts": {
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "lint": "npm run lint --prefix frontend && npm run lint --prefix backend",
-    "typecheck": "npm run typecheck --prefix frontend && npm run typecheck --prefix backend",
+    "lint": "npm run lint --prefix frontend && npm run lint --prefix backend && npm run lint --prefix desktop",
+    "typecheck": "npm run typecheck --prefix frontend && npm run typecheck --prefix backend && npm run typecheck --prefix desktop",
+    "desktop:dev": "npm run dev --prefix desktop",
+    "desktop:dist": "npm run dist --prefix desktop",
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
     "prepare": "husky"

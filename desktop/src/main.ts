@@ -12,7 +12,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-
 import {
   app,
   BrowserWindow,
@@ -39,6 +38,10 @@ const runtimeDir = app.isPackaged
   ? path.join(process.resourcesPath, 'runtime')
   : path.join(here, '..', 'build')
 
+// Dev runs (`npm run desktop:dev`) get their own database so they never touch an installed copy.
+if (!app.isPackaged) {
+  app.setPath('userData', path.join(app.getPath('appData'), `${app.getName()} (dev)`))
+}
 const userData = app.getPath('userData')
 const logsDir = path.join(userData, 'logs')
 const mainLogFile = path.join(logsDir, 'main.log')
@@ -74,7 +77,9 @@ function showSplash() {
 function startApi(env: Record<string, string>): Promise<UtilityProcess> {
   const logFile = fs.createWriteStream(path.join(logsDir, 'api.log'), { flags: 'a' })
   const child = utilityProcess.fork(path.join(runtimeDir, 'api', 'server.mjs'), [], {
-    env: { ...env, PATH: process.env.PATH ?? '' },
+    // Inherit the OS environment: on Windows, a process without SystemRoot & co. cannot
+    // initialise Winsock and its server never accepts connections.
+    env: { ...process.env, ...env },
     cwd: path.join(runtimeDir, 'api'),
     stdio: 'pipe',
     serviceName: 'api',

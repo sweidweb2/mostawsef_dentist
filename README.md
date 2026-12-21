@@ -12,6 +12,8 @@ React (Vite) ── REST /api/v1 ──► Express ──► PostgreSQL (Prisma)
                                     └── Redis (optional cache / queue)
 ```
 
+Also ships as a **Windows desktop app** (`desktop/`, Electron) with its own local PostgreSQL — see [Desktop app](#desktop-app).
+
 ## Prerequisites
 
 - Node.js 22+ and npm
@@ -54,6 +56,8 @@ Root `npm install` sets up Husky + lint-staged (Prettier + ESLint on staged file
 | `npm run lint`           | ESLint in frontend + backend              |
 | `npm run typecheck`      | TypeScript in frontend + backend          |
 | `npm run format[:check]` | Prettier                                  |
+| `npm run desktop:dev`    | Build and launch the desktop app          |
+| `npm run desktop:dist`   | Build the Windows installer (`.exe`)      |
 
 ### Backend (`backend/`)
 
@@ -156,6 +160,39 @@ then mount it in `src/routes/v1.ts`. Add Prisma models in `prisma/schema.prisma`
 ## Roles
 
 `SUPER`, `ADMIN`, `USER` (public registration creates `USER`). Frontend panels: `/super` (activity + error logs), `/admin`.
+
+## Desktop app
+
+`desktop/` wraps the same backend + frontend into an Electron app that needs **no Docker, no
+Postgres install and no internet**. Everything runs on `127.0.0.1` on the user's PC.
+
+```
+Electron main ── pg_ctl ──► PostgreSQL 18 (private, data in the user's app-data folder)
+     │        ── migrations (backend/prisma/migrations, Prisma-compatible)
+     └── utility process ──► API bundle (Express) ── serves API + built frontend on one origin
+                                   ▲
+                    BrowserWindow ─┘  http://127.0.0.1:47831/
+```
+
+```bash
+cd desktop && npm install      # once (also installs PostgreSQL binaries for your platform)
+npm run desktop:dev            # from the repo root: build everything + launch
+npm run desktop:dist           # Windows installer → desktop/release/
+npm run lint --prefix desktop  # also: typecheck, test (unit + real-PostgreSQL integration)
+```
+
+- **Day-to-day UI/API work stays in the browser flow** (Quick start above); use the desktop
+  build to check the packaged behaviour.
+- **User data** (Windows): `%APPDATA%\MyApp\` (installed app) or `%APPDATA%\MyApp (dev)\`
+  (`desktop:dev`) → `database/` (PGDATA), `logs/` (`main.log`, `api.log`, `postgres.log`),
+  `settings.json` (per-install DB password + JWT secrets, generated on first launch).
+  Uninstalling the app does not delete it.
+- **Migrations** are applied automatically at startup — add them the usual way
+  (`npm run prisma:migrate:dev`) and they ship with the next build.
+- **Frontend** is built with `--mode desktop` (`frontend/.env.desktop`, API at `/api/v1`).
+  `window.desktop` (from `desktop/src/preload.ts`) is the only bridge to Electron.
+- The backend options used by the desktop app also work elsewhere: `HOST` (bind address) and
+  `STATIC_DIR` (serve a built SPA from the API).
 
 ## Deployment
 

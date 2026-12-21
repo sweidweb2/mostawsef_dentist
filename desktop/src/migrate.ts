@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-
 import pg from 'pg'
 
 /**
@@ -44,9 +43,7 @@ export async function applyMigrations(
       checksum: string
       finished_at: Date | null
       rolled_back_at: Date | null
-    }>(
-      'SELECT migration_name, checksum, finished_at, rolled_back_at FROM "_prisma_migrations"',
-    )
+    }>('SELECT migration_name, checksum, finished_at, rolled_back_at FROM "_prisma_migrations"')
 
     const failed = rows.find((row) => !row.finished_at && !row.rolled_back_at)
     if (failed) {
@@ -81,7 +78,7 @@ export async function applyMigrations(
         await client.query('COMMIT')
       } catch (error) {
         await client.query('ROLLBACK')
-        throw new Error(`Migration ${name} failed: ${(error as Error).message}`)
+        throw new Error(`Migration ${name} failed: ${(error as Error).message}`, { cause: error })
       }
     }
   } finally {

@@ -21,4 +21,11 @@ export default {
     if (paths.length === 0) return []
     return [`npm exec --prefix backend -- eslint --fix --max-warnings=0 ${paths.join(' ')}`]
   },
+  'desktop/**/*.{ts,js,mjs}': (files) => {
+    const paths = relativeTo('desktop', files).filter(
+      (p) => !p.startsWith('dist/') && !p.startsWith('build/') && !p.startsWith('release/'),
+    )
+    if (paths.length === 0) return []
+    return [`npm exec --prefix desktop -- eslint --fix --max-warnings=0 ${paths.join(' ')}`]
+  },
 }

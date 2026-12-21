@@ -1,5 +1,6 @@
 {
   "name": "my-app-desktop",
+  "productName": "MyApp",
   "private": true,
   "version": "0.1.0",
   "description": "MyApp desktop shell — Electron + local PostgreSQL + bundled API",
@@ -7,10 +8,12 @@
   "main": "dist/main.js",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "start": "electron .",
-    "dev": "node scripts/build.mjs && electron .",
+    "start": "node scripts/launch.mjs",
+    "dev": "node scripts/build.mjs && node scripts/launch.mjs",
     "dist": "node scripts/build.mjs && electron-builder --publish never",
-    "typecheck": "tsc -p tsconfig.json --noEmit --pretty false"
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit --pretty false",
+    "test": "vitest run"
   },
   "build": {
     "appId": "com.myapp.desktop",
@@ -20,7 +23,8 @@
     },
     "files": [
       "dist/**",
-      "package.json"
+      "package.json",
+      "!node_modules/**"
     ],
     "extraResources": [
       {
@@ -38,13 +42,19 @@
     }
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/node": "^24.19.5",
     "@types/pg": "^8.23.1",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "eslint-plugin-simple-import-sort": "^14.0.0",
+    "globals": "^17.15.1",
     "pg": "^8.23.1",
-    "typescript": "~6.0.2"
+    "typescript": "~6.0.2",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2"
   },
   "optionalDependencies": {
     "@embedded-postgres/windows-x64": "^18.4.0-beta.17"

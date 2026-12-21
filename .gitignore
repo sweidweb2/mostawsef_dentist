@@ -71,6 +71,9 @@ frontend/playwright-report/
 frontend/blob-report/
 frontend/playwright/.cache/
 
+# Local docs (not tracked)
+/Docs/
+
 # Misc
 example
 .cache/

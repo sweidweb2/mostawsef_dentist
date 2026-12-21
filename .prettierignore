@@ -11,3 +11,4 @@ package-lock.json
 *.min.css
 frontend/dist
 backend/dist
+**/release

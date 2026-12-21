@@ -9,8 +9,7 @@ Monorepo starter with a **React frontend** and an **Express API** backed by **Po
 
 ```
 React (Vite) ── REST /api/v1 ──► Express ──► PostgreSQL (Prisma)
-                                    ├── Redis (optional cache / queue)
-                                    └── S3-compatible storage (optional, e.g. Cloudflare R2)
+                                    └── Redis (optional cache / queue)
 ```
 
 ## Prerequisites
@@ -102,7 +101,6 @@ Each app has a committed `.env.example` with placeholders. Copy it to `.env` (gi
 | `JSON_BODY_LIMIT`                                  | –            | Default `100kb`                                       |
 | `RATE_LIMIT_*`, `AUTH_RATE_LIMIT_*`                | –            | Window (ms) and max requests                          |
 | `REDIS_URL`                                        | –            | Optional; without it cache helpers are no-ops         |
-| `STORAGE_*`                                        | –            | Optional S3-compatible storage for `/api/v1/files`    |
 | `EXPO_ACCESS_TOKEN`                                | –            | Optional; Expo push notifications (`/api/v1/devices`) |
 
 ### Frontend (`frontend/.env`) — public, shipped to the browser
@@ -132,9 +130,8 @@ Each app has a committed `.env.example` with placeholders. Copy it to `.env` (gi
 │   │   ├── authz/              # role + ownership helpers
 │   │   ├── logging/            # Pino logger
 │   │   ├── redis/              # optional Redis client + cache helpers
-│   │   ├── storage/            # S3-compatible storage service
 │   │   ├── jobs/               # background job seams
-│   │   ├── modules/            # auth, users, files, devices, logging, health
+│   │   ├── modules/            # auth, users, devices, logging, health
 │   │   └── routes/v1.ts        # /api/v1 router
 │   └── tests/                  # unit / integration / e2e
 ├── frontend/

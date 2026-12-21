@@ -30,7 +30,7 @@ The frontend talks to the versioned REST API only. Never let the client touch Po
 - Docker layout: app Dockerfiles in `frontend/` + `backend/`; Compose at repo root; local dev uses a single Postgres container
 
 Still open (do not invent as locked): exact domain boundaries, exact production Docker topology / monitoring.  
-Object storage: S3-compatible (e.g. Cloudflare R2), optional via `STORAGE_*` env.
+Object storage: none configured yet — add an S3-compatible storage service when needed.
 
 ## Project architecture & principles
 
@@ -263,7 +263,7 @@ Flow: **Route → Controller → Service → Repository → Prisma (models/entit
 
 ## DDD / domain rules
 
-- **Bounded contexts/modules**: each `modules/<domain>/` owns one business area (`auth`, `users`, `files`, …). Exact context map may still evolve — do not invent new top-level domains without asking.
+- **Bounded contexts/modules**: each `modules/<domain>/` owns one business area (`auth`, `users`, …). Exact context map may still evolve — do not invent new top-level domains without asking.
 - **Domain ownership**: the owning module defines its schemas, services, repositories, and public operations; other modules must not reach into its private files.
 - **Cross-module communication**: call another module only through its explicit public service/API surface (or a thin shared kernel); no deep imports into `*.repository.ts` / internals across modules.
 - **Domain logic placement**: invariants, policies, and use-case rules live in the owning module’s **service** (or pure domain helpers used by that service) — not in routes, controllers, repositories, or clients.

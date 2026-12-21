@@ -10,8 +10,6 @@ const REDACT_PATHS = [
   'refreshToken',
   'accessToken',
   'token',
-  'STORAGE_SECRET_KEY',
-  'STORAGE_ACCESS_KEY',
   'JWT_ACCESS_SECRET',
   'JWT_REFRESH_SECRET',
   '*.password',

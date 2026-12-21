@@ -10,12 +10,6 @@ CREATE TYPE "UserStatus" AS ENUM ('ACTIVE', 'INACTIVE');
 -- CreateEnum
 CREATE TYPE "DevicePlatform" AS ENUM ('IOS', 'ANDROID', 'UNKNOWN');
 
--- CreateEnum
-CREATE TYPE "FileStatus" AS ENUM ('PENDING', 'READY', 'DELETED');
-
--- CreateEnum
-CREATE TYPE "FileEntityType" AS ENUM ('USER');
-
 -- CreateTable
 CREATE TABLE "users" (
     "id" TEXT NOT NULL,
@@ -87,24 +81,6 @@ CREATE TABLE "error_logs" (
     CONSTRAINT "error_logs_pkey" PRIMARY KEY ("id")
 );
 
--- CreateTable
-CREATE TABLE "files" (
-    "id" TEXT NOT NULL,
-    "key" TEXT NOT NULL,
-    "bucket" TEXT NOT NULL,
-    "mime" TEXT NOT NULL,
-    "size" INTEGER,
-    "originalName" TEXT NOT NULL,
-    "status" "FileStatus" NOT NULL DEFAULT 'PENDING',
-    "uploadedById" TEXT NOT NULL,
-    "entityType" "FileEntityType" NOT NULL,
-    "entityId" TEXT NOT NULL,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
-
-    CONSTRAINT "files_pkey" PRIMARY KEY ("id")
-);
-
 -- CreateIndex
 CREATE UNIQUE INDEX "users_email_key" ON "users"("email");
 
@@ -126,18 +102,6 @@ CREATE INDEX "activity_logs_userId_createdAt_idx" ON "activity_logs"("userId", "
 -- CreateIndex
 CREATE INDEX "error_logs_createdAt_idx" ON "error_logs"("createdAt");
 
--- CreateIndex
-CREATE UNIQUE INDEX "files_key_key" ON "files"("key");
-
--- CreateIndex
-CREATE INDEX "files_entityType_entityId_idx" ON "files"("entityType", "entityId");
-
--- CreateIndex
-CREATE INDEX "files_uploadedById_idx" ON "files"("uploadedById");
-
--- CreateIndex
-CREATE INDEX "files_status_idx" ON "files"("status");
-
 -- AddForeignKey
 ALTER TABLE "profiles" ADD CONSTRAINT "profiles_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
@@ -147,5 +111,3 @@ ALTER TABLE "device_tokens" ADD CONSTRAINT "device_tokens_userId_fkey" FOREIGN K
 -- AddForeignKey
 ALTER TABLE "activity_logs" ADD CONSTRAINT "activity_logs_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
--- AddForeignKey
-ALTER TABLE "files" ADD CONSTRAINT "files_uploadedById_fkey" FOREIGN KEY ("uploadedById") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;

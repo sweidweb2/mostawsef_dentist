@@ -25,7 +25,7 @@ export const usersDomain = {
     },
   ],
   useCases: ['listUsers', 'getUserById', 'createUser', 'updateUser', 'deactivateUser'],
-  relationships: ['Referenced by auth (userId), files (uploadedById), logging (userId).'],
+  relationships: ['Referenced by auth (userId), logging (userId).'],
   externalAccessRules: [
     'Other modules read users only via public users service (e.g. getById), never user.repository.',
     'Role changes are authorized in users service — UI checks are not enough.',

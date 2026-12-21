@@ -5,16 +5,12 @@
  * - Layout: enqueue wrappers here; workers in jobs/workers/ when wired
  * - Retry / failed-job defaults: jobs/workers/job.defaults.ts
  * - Today: push notify may still run sync via enqueueNotifyUser
- * - Storage object delete runs sync until BullMQ is introduced
  */
 
-import { loadConfig } from '../config/index.js'
-import { getLogger } from '../logging/index.js'
 import type { NotifyUserPayload } from '../modules/devices/devices.types.js'
 import { notifyUser } from '../modules/devices/index.js'
-import { getStorageService } from '../storage/index.js'
 
-export type JobName = 'notify-user' | 'delete-storage-object'
+export type JobName = 'notify-user'
 
 export type JobEnvelope<TPayload> = {
   name: JobName
@@ -34,34 +30,6 @@ export async function enqueueNotifyUser(
 ): Promise<void> {
   // TODO(BullMQ): push onto queue with retries / dead-letter instead of sync await
   await notifyUser(userId, payload)
-}
-
-/**
- * Hard-delete a storage object after soft-delete in Postgres.
- * Sync stub until BullMQ — idempotent if the object is already gone.
- */
-export async function enqueueDeleteStorageObject(
-  payload: { fileId: string; key: string },
-  _options?: { idempotencyKey?: string },
-): Promise<void> {
-  // TODO(BullMQ): queue delete-storage-object with retries
-  try {
-    const config = loadConfig()
-    if (!config.storage) {
-      return
-    }
-    const storage = getStorageService(config)
-    await storage.deleteObject(payload.key)
-  } catch (error) {
-    getLogger().error(
-      {
-        fileId: payload.fileId,
-        key: payload.key,
-        message: error instanceof Error ? error.message : String(error),
-      },
-      'jobs.deleteStorageObject failed',
-    )
-  }
 }
 
 export { notifyUser }

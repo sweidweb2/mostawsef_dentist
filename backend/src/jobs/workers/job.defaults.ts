@@ -1,5 +1,5 @@
 /**
- * Shared BullMQ job defaults — locked in Docs/[3] Decisions/[8] Redis.md.
+ * Shared BullMQ job defaults.
  * Import these when the first durable worker is wired; do not invent per-job
  * retry policy unless a use case documents a deliberate override.
  */
@@ -26,7 +26,7 @@ export const JOB_REMOVE_ON_FAIL = false as const
 
 /**
  * Default `defaultJobOptions` for BullMQ Queue constructors.
- * Workers must log when a job exhausts attempts (see Redis.md).
+ * Workers must log when a job exhausts attempts.
  */
 export const defaultJobOptions = {
   attempts: JOB_ATTEMPTS,

@@ -1,12 +1,11 @@
 /**
  * Background jobs / workers.
  *
- * Decision: Docs/[3] Decisions/[8] Redis.md
- * - Queue library when needed: BullMQ
+ * - Queue library when needed: BullMQ (Redis-backed)
  * - Layout: enqueue wrappers here; workers in jobs/workers/ when wired
  * - Retry / failed-job defaults: jobs/workers/job.defaults.ts
  * - Today: push notify may still run sync via enqueueNotifyUser
- * - Storage object delete runs sync until BullMQ (Docs/[3] Decisions/[10] Storage)
+ * - Storage object delete runs sync until BullMQ is introduced
  */
 
 import { getLogger } from '../logging/index.js'
@@ -38,7 +37,7 @@ export async function enqueueNotifyUser(
 }
 
 /**
- * Hard-delete an R2 object after soft-delete in Postgres.
+ * Hard-delete a storage object after soft-delete in Postgres.
  * Sync stub until BullMQ — idempotent if the object is already gone.
  */
 export async function enqueueDeleteStorageObject(

@@ -3,7 +3,7 @@
  * Keep API process thin — heavy work runs in a worker entry (or same process initially).
  *
  * Package `bullmq` is not installed yet — sync seams in `jobs/index.ts` stay
- * until a real async job needs the queue (Docs/[3] Decisions/[8] Redis.md).
+ * until a real async job needs the queue.
  *
  * Retry / backoff (locked — see `job.defaults.ts`):
  * - 5 attempts, exponential backoff starting at 2s

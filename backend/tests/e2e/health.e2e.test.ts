@@ -7,12 +7,12 @@ import { loadConfig } from '../../src/config/index.js'
 
 /**
  * Backend E2E against real Test PostgreSQL.
- * Start DB: npm run test:db:up
- * Default URL: postgresql://postgres:postgres@127.0.0.1:55432/civil_test (embedded)
- * Docker compose URL: postgresql://postgres:postgres@127.0.0.1:5433/civil_test
+ * Start DB: npm run db:up (or rely on the embedded Postgres fallback)
+ * Default URL: postgresql://postgres:postgres@127.0.0.1:55432/my_app_test (embedded)
+ * Docker compose URL: postgresql://postgres:postgres@127.0.0.1:5432/my_app_test
  */
 const DATABASE_URL =
-  process.env.DATABASE_URL ?? 'postgresql://postgres:postgres@127.0.0.1:55432/civil_test'
+  process.env.DATABASE_URL ?? 'postgresql://postgres:postgres@127.0.0.1:55432/my_app_test'
 
 const config = loadConfig({
   NODE_ENV: 'test',

@@ -14,7 +14,6 @@ const REDACT_PATHS = [
   'STORAGE_ACCESS_KEY',
   'JWT_ACCESS_SECRET',
   'JWT_REFRESH_SECRET',
-  'CLOUDFLARE_API_TOKEN',
   '*.password',
   '*.refreshToken',
   '*.accessToken',
@@ -31,7 +30,7 @@ export function getLogger(): Logger {
     const config = loadConfig()
     rootLogger = pino({
       level: config.logLevel,
-      base: { service: 'civil-api' },
+      base: { service: config.appName },
       redact: {
         paths: REDACT_PATHS,
         remove: true,

@@ -1,6 +1,6 @@
-/** Cache / Redis key builders. Prefix locked: `civil:` */
+/** Cache / Redis key builders. All keys share one app prefix. */
 
-const PREFIX = 'civil'
+const PREFIX = 'my-app'
 
 export const cacheKeys = {
   entity(resource: string, id: string): string {

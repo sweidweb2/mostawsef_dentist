@@ -6,8 +6,11 @@ import { getPrisma } from '../../src/database/prisma.js'
 
 const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
-/** Default matches `docker-compose.test.yml` (host 5433). CI uses 5432 via env. */
-export const DEFAULT_TEST_DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:5433/civil_test'
+/**
+ * Default: separate `my_app_test` database inside the single local Postgres container
+ * (root `docker-compose.yml` creates it on first start). CI overrides via DATABASE_URL.
+ */
+export const DEFAULT_TEST_DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:5432/my_app_test'
 
 export function ensureTestDatabaseUrl(): string {
   if (!process.env.DATABASE_URL) {

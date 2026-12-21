@@ -20,7 +20,7 @@ describe.skipIf(!hasDb)('files API (integration)', () => {
     DATABASE_URL: process.env.DATABASE_URL,
     STORAGE_PROVIDER: 'r2',
     STORAGE_ENDPOINT: 'https://example.r2.cloudflarestorage.com',
-    STORAGE_BUCKET: 'civil-bucket',
+    STORAGE_BUCKET: 'my-app-bucket',
     STORAGE_ACCESS_KEY: 'test-access',
     STORAGE_SECRET_KEY: 'test-secret',
   })
@@ -28,7 +28,7 @@ describe.skipIf(!hasDb)('files API (integration)', () => {
   const objects = new Map<string, { size: number; contentType: string }>()
 
   const storage: StorageService = {
-    bucket: 'civil-bucket',
+    bucket: 'my-app-bucket',
     async presignPut({ key, contentType }) {
       objects.set(key, { size: 0, contentType })
       return `https://mock-r2.local/put?key=${encodeURIComponent(key)}`

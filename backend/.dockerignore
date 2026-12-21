@@ -6,7 +6,6 @@ coverage
 .env.*
 !.env.example
 tests
-docker-compose.test.yml
 *.md
 .git
 .gitignore

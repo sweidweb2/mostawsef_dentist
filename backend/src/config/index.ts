@@ -4,6 +4,7 @@ const nodeEnvSchema = z.enum(['development', 'test', 'staging', 'production'])
 
 const baseEnvSchema = z.object({
   NODE_ENV: nodeEnvSchema.default('development'),
+  APP_NAME: z.string().trim().min(1).default('my-app-api'),
   PORT: z.coerce.number().int().positive().default(3000),
   TRUST_PROXY: z
     .enum(['true', 'false'])
@@ -51,6 +52,8 @@ export type StorageConfig = {
 
 export type AppConfig = {
   env: z.infer<typeof nodeEnvSchema>
+  /** Service name used in logs (APP_NAME). */
+  appName: string
   port: number
   corsOrigins: string[]
   trustProxy: boolean
@@ -75,7 +78,7 @@ export type AppConfig = {
 }
 
 function parseCorsOrigins(raw: string | undefined, env: AppConfig['env']): string[] {
-  const fallback = 'http://localhost:5173,http://localhost:8081'
+  const fallback = 'http://localhost:5173'
 
   if (env === 'production' || env === 'staging') {
     if (!raw || raw.trim().length === 0) {
@@ -154,6 +157,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   return {
     env: data.NODE_ENV,
+    appName: data.APP_NAME,
     port: data.PORT,
     corsOrigins: parseCorsOrigins(env.CORS_ORIGINS, data.NODE_ENV),
     trustProxy: data.TRUST_PROXY,

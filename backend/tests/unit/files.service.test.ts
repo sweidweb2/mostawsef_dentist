@@ -13,7 +13,7 @@ function pendingFile(overrides: Partial<FileRecord> = {}): FileRecord {
   return {
     id: 'file1',
     key: 'test/users/user-1/2026/09/file1-a.jpg',
-    bucket: 'civil-bucket',
+    bucket: 'my-app-bucket',
     mime: 'image/jpeg',
     size: 1000,
     originalName: 'a.jpg',
@@ -54,7 +54,7 @@ describe('filesService', () => {
     }
 
     const storage: StorageService = {
-      bucket: 'civil-bucket',
+      bucket: 'my-app-bucket',
       presignPut: vi.fn(async () => 'https://r2.example/put'),
       presignGet: vi.fn(async () => 'https://r2.example/get'),
       headObject: vi.fn(async () =>

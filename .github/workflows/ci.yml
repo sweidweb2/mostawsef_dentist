@@ -101,6 +101,11 @@ jobs:
           if [ -f backend/package.json ]; then (cd backend && npm ci); fi
           if [ -f desktop/package.json ]; then (cd desktop && npm ci); fi
 
+      # The backend's Prisma client is generated (git-ignored); typecheck/lint need it.
+      - name: Prisma generate (backend)
+        working-directory: backend
+        run: npm run prisma:generate
+
       - name: Format check
         run: |
           if npm run | grep -q 'format:check'; then

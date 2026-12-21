@@ -58,7 +58,7 @@ export function RegisterPage() {
           <div className="space-y-1">
             <h1 className="text-2xl font-semibold tracking-tight">Create account</h1>
             <p className="text-sm text-muted-foreground">
-              New accounts start with the CLIENT role.
+              New accounts start with the USER role.
             </p>
           </div>
 

@@ -10,20 +10,16 @@ import { HomePage } from '@/features/home/HomePage'
 import { ActivityLogsPage } from '@/features/panels/ActivityLogsPage'
 import { ErrorLogsPage } from '@/features/panels/ErrorLogsPage'
 import { PanelHomePage } from '@/features/panels/PanelHomePage'
-import {
-  AdminPanelLayout,
-  ProviderPanelLayout,
-  SuperPanelLayout,
-} from '@/features/panels/PanelLayouts'
+import { AdminPanelLayout, SuperPanelLayout } from '@/features/panels/PanelLayouts'
 import { homePathForRole } from '@/lib/homePath'
 import type { AuthRole } from '@/services/auth'
 import { useAuthStore } from '@/stores/authStore'
 
 function hasPanel(role: AuthRole | null | undefined): boolean {
-  return role === 'SUPER' || role === 'ADMIN' || role === 'PROVIDER'
+  return role === 'SUPER' || role === 'ADMIN'
 }
 
-/** Signed-in `/` — panel roles go to their shell; others stay on client home. */
+/** `/` — panel roles go to their shell; everyone else (incl. guests) sees Home. */
 function RootHome() {
   const role = useAuthStore((s) => s.user?.role)
   if (hasPanel(role)) {
@@ -37,14 +33,7 @@ function App() {
     <BrowserRouter>
       <ErrorBoundary>
         <Routes>
-          <Route
-            path="/"
-            element={
-              <RequireAuth>
-                <RootHome />
-              </RequireAuth>
-            }
-          />
+          <Route path="/" element={<RootHome />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/500" element={<UnexpectedErrorPage />} />
@@ -86,24 +75,6 @@ function App() {
               index
               element={
                 <PanelHomePage title="Admin home" description="Admin tools will land here." />
-              }
-            />
-          </Route>
-
-          <Route
-            path="/provider"
-            element={
-              <RequireAuth>
-                <RequireRole roles={['PROVIDER']} fallbackTo="/">
-                  <ProviderPanelLayout />
-                </RequireRole>
-              </RequireAuth>
-            }
-          >
-            <Route
-              index
-              element={
-                <PanelHomePage title="Provider home" description="Provider tools will land here." />
               }
             />
           </Route>

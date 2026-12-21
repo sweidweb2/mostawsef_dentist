@@ -1,7 +1,8 @@
 import { apiRequest } from './api'
 import { optimizeIfImage } from '@/lib/optimizeImage'
 
-export type FileEntityType = 'PROJECT' | 'USER' | 'EXPENSE' | 'MATERIAL' | 'WORKER'
+/** Mirror of backend `FileEntityType` — extend together. */
+export type FileEntityType = 'USER'
 
 export type PresignFileResponse = {
   fileId: string
@@ -64,7 +65,7 @@ export function deleteFile(accessToken: string, fileId: string) {
 }
 
 /**
- * Optimize (images) → presign → PUT to R2 → complete.
+ * Optimize (images) → presign → PUT to object storage → complete.
  * Bytes never go through Express.
  */
 export async function uploadFile(

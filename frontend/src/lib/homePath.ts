@@ -7,8 +7,6 @@ export function homePathForRole(role: AuthRole | null | undefined): string {
       return '/super'
     case 'ADMIN':
       return '/admin'
-    case 'PROVIDER':
-      return '/provider'
     default:
       return '/'
   }

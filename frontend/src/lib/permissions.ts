@@ -18,7 +18,4 @@ export function hasAnyRole(role: AuthRole | null | undefined, allowed: AuthRole[
   return hasRole(role, allowed)
 }
 
-/** Elevated ops roles (exact product matrix may grow later). */
-export const STAFF_ROLES: AuthRole[] = ['SUPER', 'ADMIN', 'MANAGER', 'PROVIDER']
-
 export const ADMIN_ROLES: AuthRole[] = ['SUPER', 'ADMIN']

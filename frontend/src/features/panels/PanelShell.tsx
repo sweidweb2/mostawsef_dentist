@@ -20,6 +20,7 @@ import {
   SidebarSeparator,
   SidebarTrigger,
 } from '@/components/ui/sidebar'
+import { APP_NAME } from '@/lib/appConfig'
 import { useAuthStore } from '@/stores/authStore'
 
 export type PanelNavItem = {
@@ -57,7 +58,7 @@ export function PanelShell({ title, nav, children }: PanelShellProps) {
         <SidebarHeader>
           <div className="flex items-center gap-2 px-2 py-1.5">
             <Link to="/" className="truncate text-sm font-semibold text-sidebar-foreground">
-              Civil Engineering
+              {APP_NAME}
             </Link>
           </div>
           <p className="px-2 text-xs text-sidebar-foreground/70">{title}</p>
@@ -116,7 +117,3 @@ export const SUPER_NAV: PanelNavItem[] = [
 ]
 
 export const ADMIN_NAV: PanelNavItem[] = [{ to: '/admin', label: 'Home', icon: Home, end: true }]
-
-export const PROVIDER_NAV: PanelNavItem[] = [
-  { to: '/provider', label: 'Home', icon: Home, end: true },
-]

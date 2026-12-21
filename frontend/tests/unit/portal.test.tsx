@@ -1,0 +1,210 @@
+/**
+ * App-level flow on the real route table: guards, sign-in, portal navbar, sign-out spinner,
+ * and the navigation top loader.
+ */
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { TopLoader } from '@/components/feedback/top-loader'
+import type { AuthResponse, AuthUser } from '@/services/auth'
+import * as authApi from '@/services/auth'
+import { useAuthStore } from '@/stores/authStore'
+
+import { routes } from '../../src/routes'
+
+vi.mock('@/services/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/auth')>()),
+  login: vi.fn(),
+  logout: vi.fn(),
+}))
+
+const owner: AuthUser = {
+  id: 'u1',
+  email: 'owner@clinic.test',
+  role: 'SUPER',
+  profile: { firstName: 'Sara', lastName: 'Haddad', displayName: null },
+}
+const tokens = { accessToken: 'access', refreshToken: 'refresh' }
+
+function renderApp(path: string) {
+  const router = createMemoryRouter(routes, { initialEntries: [path] })
+  render(<RouterProvider router={router} />)
+  return router
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((r) => (resolve = r))
+  return { promise, resolve }
+}
+
+beforeEach(() => {
+  useAuthStore.setState({ user: null, tokens: null })
+})
+
+afterEach(() => {
+  vi.mocked(authApi.login).mockReset()
+  vi.mocked(authApi.logout).mockReset()
+})
+
+describe('routing guards', () => {
+  it('sends anonymous users from the portal to sign-in', async () => {
+    const router = renderApp('/dashboard')
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+    expect(router.state.location.search).toBe(`?next=${encodeURIComponent('/dashboard')}`)
+  })
+
+  it('opens on plain sign-in, with no register link or home page', async () => {
+    const router = renderApp('/')
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/login')
+    expect(router.state.location.search).toBe('')
+    expect(screen.queryByRole('link', { name: /register/i })).not.toBeInTheDocument()
+  })
+
+  it('sends signed-in users from / to the dashboard', async () => {
+    useAuthStore.setState({ user: owner, tokens })
+    const router = renderApp('/')
+
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/dashboard')
+  })
+
+  it('sends signed-in users from sign-in to the dashboard', async () => {
+    useAuthStore.setState({ user: owner, tokens })
+    const router = renderApp('/login')
+
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/dashboard')
+  })
+})
+
+describe('sign in', () => {
+  it('signs in and lands on the dashboard', async () => {
+    vi.mocked(authApi.login).mockResolvedValue({ user: owner, tokens } satisfies AuthResponse)
+    const router = renderApp('/login')
+    const user = userEvent.setup()
+
+    await user.type(await screen.findByLabelText('Email'), 'owner@clinic.test')
+    await user.type(screen.getByLabelText('Password'), 'correct-horse')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/dashboard')
+    expect(authApi.login).toHaveBeenCalledWith('owner@clinic.test', 'correct-horse')
+  })
+})
+
+describe('portal', () => {
+  it('shows the navbar with Dashboard and the user avatar', async () => {
+    useAuthStore.setState({ user: owner, tokens })
+    renderApp('/dashboard')
+
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    expect(nav).toHaveTextContent('Dashboard')
+    expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('button', { name: 'Account menu' })).toHaveTextContent('SH')
+  })
+
+  it('keeps a spinner up while signing out, then returns to sign-in', async () => {
+    useAuthStore.setState({ user: owner, tokens })
+    const server = deferred<void>()
+    vi.mocked(authApi.logout).mockReturnValue(server.promise)
+    const router = renderApp('/dashboard')
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Account menu' }))
+    const menuItems = await screen.findAllByRole('menuitem')
+    expect(menuItems.map((item) => item.textContent)).toEqual(['Sign out'])
+    await user.click(menuItems[0])
+
+    // Server hasn't answered yet: spinner stays, user is still signed in.
+    expect(await screen.findByText('Signing out…')).toBeInTheDocument()
+    expect(useAuthStore.getState().user).not.toBeNull()
+    expect(authApi.logout).toHaveBeenCalledWith('refresh')
+
+    server.resolve()
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+    expect(screen.queryByText('Signing out…')).not.toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/login')
+    expect(useAuthStore.getState().tokens).toBeNull()
+  })
+
+  it('still signs out locally when the server cannot be reached', async () => {
+    useAuthStore.setState({ user: owner, tokens })
+    vi.mocked(authApi.logout).mockRejectedValue(new Error('offline'))
+    renderApp('/dashboard')
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Account menu' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }))
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+    expect(useAuthStore.getState().user).toBeNull()
+  })
+})
+
+describe('TopLoader', () => {
+  it('shows while a slow page loads and disappears when it is done', async () => {
+    const page = deferred<null>()
+    const router = createMemoryRouter(
+      [
+        {
+          element: (
+            <>
+              <TopLoader />
+              <Outlet />
+            </>
+          ),
+          children: [
+            { path: '/', element: <Link to="/slow">Go</Link> },
+            { path: '/slow', loader: () => page.promise, element: <h1>Slow page</h1> },
+          ],
+        },
+      ],
+      { initialEntries: ['/'] },
+    )
+    render(<RouterProvider router={router} />)
+
+    await userEvent.setup().click(screen.getByRole('link', { name: 'Go' }))
+
+    expect(await screen.findByRole('progressbar', { name: 'Loading page' })).toBeInTheDocument()
+
+    page.resolve(null)
+
+    expect(await screen.findByRole('heading', { name: 'Slow page' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('progressbar')).not.toBeInTheDocument())
+  })
+
+  it('stays hidden for instant navigations', async () => {
+    const router = createMemoryRouter(
+      [
+        {
+          element: (
+            <>
+              <TopLoader />
+              <Outlet />
+            </>
+          ),
+          children: [
+            { path: '/', element: <Link to="/fast">Go</Link> },
+            { path: '/fast', element: <h1>Fast page</h1> },
+          ],
+        },
+      ],
+      { initialEntries: ['/'] },
+    )
+    render(<RouterProvider router={router} />)
+
+    await userEvent.setup().click(screen.getByRole('link', { name: 'Go' }))
+
+    expect(await screen.findByRole('heading', { name: 'Fast page' })).toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 250))
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  })
+})

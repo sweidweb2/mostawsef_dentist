@@ -140,7 +140,7 @@ Each app has a committed `.env.example` with placeholders. Copy it to `.env` (gi
 ├── frontend/
 │   └── src/
 │       ├── components/         # ui/ (shadcn), layout, forms, feedback, auth guards, errors
-│       ├── features/           # auth, home, errors (404/500), panels (super/admin)
+│       ├── features/           # auth (sign-in + route guards), portal (navbar layout), dashboard, errors
 │       ├── hooks/ lib/ services/ stores/
 │       └── main.tsx / App.tsx  # providers / routes
 ├── infrastructure/postgres/init/   # SQL run on first DB start (creates test DB)
@@ -159,8 +159,11 @@ then mount it in `src/routes/v1.ts`. Add Prisma models in `prisma/schema.prisma`
 
 `SUPER`, `ADMIN`, `USER`. By default registration is closed: the first account registered on a
 new install becomes the clinic owner (`SUPER`) and later registrations are refused. Set
-`ALLOW_PUBLIC_REGISTRATION=true` for open sign-up (new accounts are `USER`). Frontend panels:
-`/super` (activity + error logs), `/admin`.
+`ALLOW_PUBLIC_REGISTRATION=true` for open sign-up (new accounts are `USER`).
+
+Frontend: `/login` is the only public screen (no register page). Signing in opens the portal
+(`/dashboard`): a navbar with Dashboard and an avatar menu (Sign out). Route loaders guard it
+(`frontend/src/features/auth/guards.ts`); unknown paths show a 404.
 
 Refresh tokens are stored in the `refresh_tokens` table: every refresh rotates the token, logout
 revokes it, and replaying an already-used token revokes all of that user's sessions.

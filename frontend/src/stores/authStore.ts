@@ -60,11 +60,13 @@ export const useAuthStore = create<AuthState>()(
         user: state.user,
         tokens: state.tokens,
       }),
-      onRehydrateStorage: () => (_state, error) => {
+      // Hydration from localStorage runs synchronously inside `create()`, before
+      // `useAuthStore` is assigned — so use the store passed in, not `useAuthStore`.
+      onRehydrateStorage: (store) => (_state, error) => {
         if (error) {
           console.warn('auth rehydrate failed', error)
         }
-        useAuthStore.setState({ isHydrated: true })
+        store.setHydrated(true)
       },
     },
   ),

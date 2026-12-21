@@ -75,7 +75,7 @@ Object storage: none configured yet — add an S3-compatible storage service whe
 5. Optimize with clear boundaries first (correct queries, indexes) — not premature microservices.
 6. If a decision is still open, ask or leave a clear TBD — do not silently lock it.
 7. Keep every change desktop-safe: no native Node addons in `backend/`, no CDN/remote assets in `frontend/`, no dependency on Redis/Docker/internet, and migrations that run inside a transaction (details in `desktop.mdc`).
-8. Before finishing a change, run lint + typecheck + tests for every app you touched (`npm run lint`, `npm run typecheck` at the root).
+8. Before finishing a change, run lint + typecheck for every app you touched (`npm run lint`, `npm run typecheck` at the root) and **only the tests of the feature you built or changed** — never the full e2e suite during development (see Testing → Tests while developing).
 
 ## Working principles
 
@@ -187,6 +187,25 @@ Object storage: none configured yet — add an S3-compatible storage service whe
 - **What should be tested**: business rules, authz boundaries, validation, regressions for bugs fixed
 - **What shouldn't be tested**: trivial passthrough wrappers, third-party library internals, pure styling
 - **Test organization**: colocate `*.test.ts` / `*.spec.ts` near code or mirror tree under `tests/`; name after the behavior under test
+- **E2E organization**: one spec file per feature in `frontend/tests/e2e/` (`auth.spec.ts`, `portal.spec.ts`, …) so a feature's flows can run alone; web e2e fakes the API with `page.route` (shared helpers in `tests/e2e/helpers/`) — no backend or database needed
+
+### Tests while developing — targeted, not the full suite
+
+While building or changing a feature (in a session, by hand or by an AI agent):
+
+1. **Write/update the tests for that feature**: unit tests for its logic and an e2e spec for its user flows.
+2. **Run only those tests** — never the full e2e suite:
+
+   | Run | Command |
+   | --- | --- |
+   | One e2e spec file | `npm run test:e2e --prefix frontend -- tests/e2e/<feature>.spec.ts` |
+   | One e2e test by name | `npm run test:e2e --prefix frontend -- -g "<test name>"` |
+   | Unit tests of the feature | `npm test --prefix <app> -- tests/unit/<file>` (or a folder) |
+   | Desktop / backend feature tests | `npm test --prefix desktop -- tests/<file>` · `npm test --prefix backend -- tests/unit/<file>` |
+
+3. Lint + typecheck still run for every touched app (they are fast).
+
+The **full suites** (all unit, integration and e2e) run in **CI** and before a release — or locally only when explicitly asked. If a change touches shared code (API client, auth store, router, layout), also run the specs of the features that use it.
 
 ## API design
 
@@ -289,7 +308,7 @@ Feature-based React + TypeScript. Folder structure:
 ```
 frontend/src/
   features/
-    <feature>/          # auth, home, errors, panels, ...
+    <feature>/          # auth, portal, dashboard, errors, ...
       components/       # feature-only UI
       hooks/            # feature hooks
       <FeaturePage>.tsx # routes/screens for the feature

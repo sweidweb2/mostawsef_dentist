@@ -17,7 +17,7 @@ src/
   stores/
 ```
 
-- REST `/api/v1` only — never DB/Redis/Prisma
+- REST `/api/v1` only — never DB/Prisma
 - Zod for UX; backend is the security boundary
 - Zustand for client/UI state only
 - Shared UI in `components/`; feature UI stays in the feature

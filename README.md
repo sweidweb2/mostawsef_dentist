@@ -9,7 +9,6 @@ Monorepo starter with a **React frontend** and an **Express API** backed by **Po
 
 ```
 React (Vite) ── REST /api/v1 ──► Express ──► PostgreSQL (Prisma)
-                                    └── Redis (optional cache / queue)
 ```
 
 Also ships as a **Windows desktop app** (`desktop/`, Electron) with its own local PostgreSQL — see [Desktop app](#desktop-app).
@@ -41,7 +40,7 @@ npm run dev
 ```
 
 Health check: `GET http://localhost:3000/api/v1/health` → `{ "ok": true }`
-(`/api/v1/health/db` checks the database, `/api/v1/health/redis` checks Redis.)
+(`/api/v1/health/db` checks the database.)
 
 Root `npm install` sets up Husky + lint-staged (Prettier + ESLint on staged files).
 
@@ -91,21 +90,19 @@ Each app has a committed `.env.example` with placeholders. Copy it to `.env` (gi
 
 ### Backend (`backend/.env`)
 
-| Variable                                           | Required     | Description                                           |
-| -------------------------------------------------- | ------------ | ----------------------------------------------------- |
-| `NODE_ENV`                                         | –            | `development` \| `test` \| `staging` \| `production`  |
-| `PORT`                                             | –            | API port (default `3000`)                             |
-| `APP_NAME`                                         | –            | Service name in logs (default `my-app-api`)           |
-| `DATABASE_URL`                                     | yes          | PostgreSQL connection string                          |
-| `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET`         | yes (auth)   | Long random strings                                   |
-| `JWT_ACCESS_EXPIRES_IN` / `JWT_REFRESH_EXPIRES_IN` | –            | Defaults `15m` / `7d`                                 |
-| `CORS_ORIGINS`                                     | staging/prod | Comma-separated allowlist (never `*`)                 |
-| `TRUST_PROXY`                                      | –            | `true` behind a reverse proxy                         |
-| `LOG_LEVEL`                                        | –            | Pino level (default `info`)                           |
-| `JSON_BODY_LIMIT`                                  | –            | Default `100kb`                                       |
-| `RATE_LIMIT_*`, `AUTH_RATE_LIMIT_*`                | –            | Window (ms) and max requests                          |
-| `REDIS_URL`                                        | –            | Optional; without it cache helpers are no-ops         |
-| `EXPO_ACCESS_TOKEN`                                | –            | Optional; Expo push notifications (`/api/v1/devices`) |
+| Variable                                           | Required     | Description                                          |
+| -------------------------------------------------- | ------------ | ---------------------------------------------------- |
+| `NODE_ENV`                                         | –            | `development` \| `test` \| `staging` \| `production` |
+| `PORT`                                             | –            | API port (default `3000`)                            |
+| `APP_NAME`                                         | –            | Service name in logs (default `my-app-api`)          |
+| `DATABASE_URL`                                     | yes          | PostgreSQL connection string                         |
+| `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET`         | yes (auth)   | Long random strings                                  |
+| `JWT_ACCESS_EXPIRES_IN` / `JWT_REFRESH_EXPIRES_IN` | –            | Defaults `15m` / `7d`                                |
+| `CORS_ORIGINS`                                     | staging/prod | Comma-separated allowlist (never `*`)                |
+| `TRUST_PROXY`                                      | –            | `true` behind a reverse proxy                        |
+| `LOG_LEVEL`                                        | –            | Pino level (default `info`)                          |
+| `JSON_BODY_LIMIT`                                  | –            | Default `100kb`                                      |
+| `RATE_LIMIT_*`, `AUTH_RATE_LIMIT_*`                | –            | Window (ms) and max requests                         |
 
 ### Frontend (`frontend/.env`) — public, shipped to the browser
 
@@ -133,20 +130,17 @@ Each app has a committed `.env.example` with placeholders. Copy it to `.env` (gi
 │   │   ├── middleware/         # auth, authorize, validate, rate limit, logging, request id
 │   │   ├── authz/              # role + ownership helpers
 │   │   ├── logging/            # Pino logger
-│   │   ├── redis/              # optional Redis client + cache helpers
-│   │   ├── jobs/               # background job seams
-│   │   ├── modules/            # auth, users, devices, logging, health
+│   │   ├── modules/            # auth, users, logging, health
 │   │   └── routes/v1.ts        # /api/v1 router
 │   └── tests/                  # unit / integration / e2e
 ├── frontend/
 │   └── src/
 │       ├── components/         # ui/ (shadcn), layout, forms, feedback, auth guards, errors
 │       ├── features/           # auth, home, errors (404/500), panels (super/admin)
-│       ├── hooks/ lib/ services/ stores/ theme/
+│       ├── hooks/ lib/ services/ stores/
 │       └── main.tsx / App.tsx  # providers / routes
 ├── infrastructure/postgres/init/   # SQL run on first DB start (creates test DB)
 ├── docker-compose.yml              # local: single Postgres container
-├── docker-compose.{staging,production}.yml
 └── .github/workflows/ci.yml
 ```
 
@@ -196,6 +190,6 @@ npm run lint --prefix desktop  # also: typecheck, test (unit + real-PostgreSQL i
 
 ## Deployment
 
-`docker-compose.staging.yml` / `docker-compose.production.yml` build the API and frontend images with Postgres.
-Fill in `backend/.env.staging` / `.env.production` on the host (never commit real secrets), run
-`prisma migrate deploy` as a release step, and put a TLS reverse proxy in front.
+The product ships as the desktop installer. A server deployment (several PCs sharing one
+database) is not set up yet: `backend/` and `frontend/` keep their Dockerfiles, and the Compose
+file for it should be written when that mode is actually planned (see `.cursor/rules/docker.mdc`).

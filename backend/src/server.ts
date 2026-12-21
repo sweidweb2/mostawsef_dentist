@@ -5,7 +5,6 @@ import pg from 'pg'
 import { createApp } from './app.js'
 import { loadConfig } from './config/index.js'
 import { getLogger } from './logging/index.js'
-import { closeRedis } from './redis/index.js'
 
 const config = loadConfig()
 const logger = getLogger()
@@ -25,7 +24,7 @@ const server = config.host
 function shutdown(signal: string) {
   logger.info({ signal }, 'shutting down')
   server.close(() => {
-    void Promise.allSettled([closeRedis(), pool?.end()]).finally(() => {
+    void Promise.allSettled([pool?.end()]).finally(() => {
       process.exit(0)
     })
   })

@@ -39,7 +39,6 @@ export async function clearUsers(): Promise<void> {
   const prisma = getPrisma()
   await prisma.activityLog.deleteMany()
   await prisma.errorLog.deleteMany()
-  await prisma.deviceToken.deleteMany()
   await prisma.user.deleteMany()
 }
 

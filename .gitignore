@@ -62,7 +62,6 @@ desktop/release/
 *.sql.gz
 docker-data/
 postgres-data/
-redis-data/
 backend/tests/e2e/.embedded-pg/
 
 # Playwright

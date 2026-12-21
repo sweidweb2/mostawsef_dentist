@@ -13,9 +13,3 @@ export function hasRole(
   const list = Array.isArray(allowed) ? allowed : [allowed]
   return list.includes(role)
 }
-
-export function hasAnyRole(role: AuthRole | null | undefined, allowed: AuthRole[]): boolean {
-  return hasRole(role, allowed)
-}
-
-export const ADMIN_ROLES: AuthRole[] = ['SUPER', 'ADMIN']

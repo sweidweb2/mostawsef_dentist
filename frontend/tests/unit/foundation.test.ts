@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { loginSchema } from '@/features/auth/login.schema'
 import { parseForm } from '@/lib/form'
-import { hasAnyRole, hasRole } from '@/lib/permissions'
+import { hasRole } from '@/lib/permissions'
 
 describe('parseForm', () => {
   it('returns field errors for invalid input', () => {
@@ -28,7 +28,7 @@ describe('permissions', () => {
   it('checks single and any roles', () => {
     expect(hasRole('ADMIN', 'ADMIN')).toBe(true)
     expect(hasRole('USER', 'ADMIN')).toBe(false)
-    expect(hasAnyRole('USER', ['ADMIN', 'USER'])).toBe(true)
+    expect(hasRole('USER', ['ADMIN', 'USER'])).toBe(true)
     expect(hasRole(null, 'ADMIN')).toBe(false)
   })
 })

@@ -1,5 +1,5 @@
 ---
-description: Express backend layered DDD modules, REST, Prisma, Redis
+description: Express backend layered DDD modules, REST, Prisma
 globs: backend/**/*
 alwaysApply: false
 ---
@@ -31,20 +31,19 @@ modules/<domain>/
   <domain>.types.ts
 ```
 
-Shared cross-cutting code stays in `middleware/`, `config/`, `database/`, `jobs/`.
+Shared cross-cutting code stays in `middleware/`, `config/`, `database/`.
 
 ## API & auth
 
 - REST paths: `/api/v1/...`
 - Auth: JWT access + refresh; protect routes with middleware; never trust client-only checks.
-- Use Redis for cache/queue workloads only when justified; it is optional and PostgreSQL remains source of truth.
 
 ## Desktop compatibility (the installed app runs this backend)
 
 The desktop app bundles `src/server.ts` with esbuild into one file and runs it inside Electron against a local PostgreSQL. See `desktop.mdc`.
 
 - **Dependencies**: pure JavaScript only — no native addons (`bcryptjs`, not `bcrypt`). Nothing that reads package files at runtime, loads plugins by name, or needs worker threads (e.g. pino transports). Ask before adding a dependency.
-- **Optional infra**: every feature must work with `REDIS_URL` unset and without internet or object storage.
+- **Optional infra**: every feature must work without Redis, internet, or object storage.
 - **Config**: env only, through `config/`. A new required variable also needs a value in `desktop/src/main.ts` (no `.env` in the installed app). `HOST` and `STATIC_DIR` exist for the desktop app — keep them working.
 - **Migrations**: run automatically at every installed app's startup, one transaction per migration — never edit an applied migration; no `CREATE INDEX CONCURRENTLY` or other statements that can't run in a transaction; prefer additive changes.
 - **Paths**: never assume the process cwd or a writable app folder; data files belong under a directory passed in via config.

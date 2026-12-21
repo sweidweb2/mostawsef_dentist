@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Navigate } from 'react-router-dom'
 
-import { hasAnyRole } from '@/lib/permissions'
+import { hasRole } from '@/lib/permissions'
 import type { AuthRole } from '@/services/auth'
 import { useAuthStore } from '@/stores/authStore'
 
@@ -19,7 +19,7 @@ type RequireRoleProps = {
 export function RequireRole({ roles, children, fallbackTo = '/', fallback }: RequireRoleProps) {
   const role = useAuthStore((s) => s.user?.role)
 
-  if (!hasAnyRole(role, roles)) {
+  if (!hasRole(role, roles)) {
     return fallback ?? <Navigate to={fallbackTo} replace />
   }
 

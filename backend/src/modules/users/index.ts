@@ -9,5 +9,3 @@ export function createUsersModule() {
   const controller = createUsersController(service)
   return createUsersRoutes(controller)
 }
-
-export { usersDomain } from './users.domain.js'

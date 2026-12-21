@@ -1,6 +1,4 @@
 export { useDocumentTitle } from './useDocumentTitle'
-export { useMediaQuery } from './useMediaQuery'
-export { usePermissions } from './usePermissions'
 export type {
   RemoteError,
   RemoteIdle,

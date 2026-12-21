@@ -36,7 +36,6 @@ model User {
   updatedAt    DateTime      @updatedAt
   profile      Profile?
   activityLogs ActivityLog[]
-  deviceTokens DeviceToken[]
 
   @@map("users")
 }
@@ -59,29 +58,6 @@ model Profile {
 // =============================================================================
 // auth — RefreshToken / AuthSession (TBD — refresh is JWT-only for now)
 // =============================================================================
-
-// =============================================================================
-// devices — Expo push tokens (mobile notification bedrock)
-// =============================================================================
-
-enum DevicePlatform {
-  IOS
-  ANDROID
-  UNKNOWN
-}
-
-model DeviceToken {
-  id        String         @id @default(cuid())
-  userId    String
-  token     String         @unique
-  platform  DevicePlatform @default(UNKNOWN)
-  createdAt DateTime       @default(now())
-  updatedAt DateTime       @updatedAt
-  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@map("device_tokens")
-}
 
 // =============================================================================
 // logging — activity audit + unexpected error inbox (SUPER panel)

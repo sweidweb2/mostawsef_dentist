@@ -17,7 +17,7 @@ Source of truth: this file + the root README. Do not invent alternate stacks or 
 
 The product ships as a **Windows desktop app** (offline, one PC, local PostgreSQL). The same backend + frontend also run as a classic web stack (dev, and a possible future central server). Decision record: `Docs/1-tech-stack-decision.md`.
 
-The frontend talks to the versioned REST API only. Never let the client touch PostgreSQL, Redis, or Prisma directly.
+The frontend talks to the versioned REST API only. Never let the client touch PostgreSQL or Prisma directly.
 
 ## Locked stack
 
@@ -25,7 +25,7 @@ The frontend talks to the versioned REST API only. Never let the client touch Po
 - Backend: Express + TypeScript (monolith, layered, DDD modules)
 - Desktop: Electron + electron-builder (Windows NSIS installer)
 - DB: PostgreSQL + Prisma — bundled, app-managed local server on desktop; Docker container in dev
-- Cache/queue: Redis — optional; everything must work with `REDIS_URL` unset (the desktop app has no Redis)
+- Cache/queue: none. The desktop app has no Redis; add one only for a measured need, and ask first
 - API: REST under `/api/v1`
 - Auth: JWT access + refresh tokens
 - Clients: feature-based folders + Zustand (UI/client state only)
@@ -65,7 +65,6 @@ Object storage: none configured yet — add an S3-compatible storage service whe
 - Desktop: Electron main process manages PostgreSQL + API on `127.0.0.1`
 - Server deployment (optional/future): Nginx (TLS, reverse proxy) → Express → PostgreSQL
 - PostgreSQL: source of truth
-- Redis: optional cache/queue — not a substitute for DB authority
 
 ## Hard rules
 
@@ -73,9 +72,9 @@ Object storage: none configured yet — add an S3-compatible storage service whe
 2. Keep each layer thin — no Prisma in controllers, no HTTP in repositories, no DB in clients.
 3. Validate and authorize on the backend for every mutating or sensitive read.
 4. Version APIs as `/api/v1/...`; do not break the contract casually.
-5. Optimize with clear boundaries first (correct queries, Redis where justified) — not premature microservices.
+5. Optimize with clear boundaries first (correct queries, indexes) — not premature microservices.
 6. If a decision is still open, ask or leave a clear TBD — do not silently lock it.
-7. Keep every change desktop-safe: no native Node addons in `backend/`, no CDN/remote assets in `frontend/`, no hard dependency on Redis/Docker/internet, and migrations that run inside a transaction (details in `desktop.mdc`).
+7. Keep every change desktop-safe: no native Node addons in `backend/`, no CDN/remote assets in `frontend/`, no dependency on Redis/Docker/internet, and migrations that run inside a transaction (details in `desktop.mdc`).
 8. Before finishing a change, run lint + typecheck + tests for every app you touched (`npm run lint`, `npm run typecheck` at the root).
 
 ## Working principles
@@ -95,7 +94,7 @@ Object storage: none configured yet — add an S3-compatible storage service whe
 
 - Database query efficiency — select only needed fields; use indexes intentionally; keep heavy work in repositories/services
 - N+1 prevention — prefer Prisma `include`/`select` or batched queries; never loop per-row DB calls
-- Caching — use Redis for hot, repeatable reads; always define invalidation; Postgres remains source of truth
+- Caching — none by default; one PC on a local Postgres rarely needs it. Measure first; Postgres stays the source of truth
 - Pagination — list endpoints must paginate (cursor or page/limit); never return unbounded collections by default
 - API payload size — return lean DTOs; avoid over-fetching relations and unused fields
 - Frontend rendering — keep lists virtualized/paginated when large; avoid unnecessary re-renders and stuffing API data into Zustand
@@ -115,7 +114,7 @@ Object storage: none configured yet — add an S3-compatible storage service whe
 - **Authentication handling**: attach access token centrally; refresh-token flow in one place; on auth failure clear session and route to login
 - **Request/response handling**: consistent JSON parsing, timeout, and typed error mapping; never leak raw transport errors to UI unchecked
 - **Loading/error states**: handle per request/feature; avoid a single global loading boolean for the whole app
-- **Caching**: client cache only when justified; Redis caching is backend-side; invalidate on mutations that change listed data
+- **Caching**: client cache only when justified; invalidate on mutations that change listed data
 - **Server-state management**: treat server data as source-of-truth from the API; do not fork conflicting copies across Zustand and component trees
 
 ## TypeScript rules
@@ -182,7 +181,7 @@ Object storage: none configured yet — add an S3-compatible storage service whe
 ## Testing
 
 - **Unit tests**: services, pure utils, schema validation — fast, no real DB unless using lightweight doubles
-- **Integration tests**: module paths with DB/Redis where justified (repository/service + Prisma)
+- **Integration tests**: module paths with the DB where justified (repository/service + Prisma)
 - **API tests**: HTTP against routes/controllers with auth cases
 - **E2E tests**: critical user flows only (web); keep suite small and stable
 - **What should be tested**: business rules, authz boundaries, validation, regressions for bugs fixed
@@ -236,15 +235,10 @@ Object storage: none configured yet — add an S3-compatible storage service whe
 - **Permission checks**: enforce on every sensitive action; default deny
 - **Resource ownership**: verify the caller may access the specific resource id (e.g. a file or record), not just “is authenticated”
 
-## Redis / cache / queue
+## Background work
 
-- **What belongs in Redis**: hot read caches, rate-limit counters, short-lived session/metadata, job queues — not the system of record
-- **Cache strategy**: cache expensive, repeatable reads with an explicit key scheme (`entity:id`, list keys versioned)
-- **Cache invalidation**: invalidate or bump version on writes that affect that data
-- **TTL**: always set TTL on cache keys unless a deliberate exception is documented
-- **Queue/job responsibilities**: background work (emails, heavy aggregation, retries) in `jobs/`; API handlers stay fast
-- **Idempotency**: jobs and critical POSTs must be safe to retry (idempotency keys where needed)
-- **Retry rules**: bounded retries with backoff; dead-letter or log permanently failed jobs; do not retry non-idempotent side effects blindly
+- No cache, queue, or job runner exists — the desktop app runs one API process with no Redis. Keep work inside the request unless it is measurably slow.
+- When background work is really needed, ask first; it must run without Redis on desktop. Jobs must be idempotent, with bounded retries, and failures logged — never silently dropped.
 
 ## Storage / file handling
 
@@ -262,7 +256,7 @@ Flow: **Route → Controller → Service → Repository → Prisma (models/entit
 | Layer | Must do | Must NOT do |
 | --- | --- | --- |
 | **Routes** | Wire path/method to controller + middleware (auth, validate) | Business logic, Prisma, response shaping, authz decisions |
-| **Controllers** | Parse HTTP, call one service, map result/error to response | Business rules, Prisma/DB, Redis, cross-module orchestration |
+| **Controllers** | Parse HTTP, call one service, map result/error to response | Business rules, Prisma/DB, cross-module orchestration |
 | **Services** | Domain/application logic, authz coordination, orchestrate repos/jobs | Touch `req`/`res`, import Prisma Client, leak HTTP details |
 | **Repositories** | Data access via Prisma; focused query methods | Business rules, HTTP, calling other modules’ controllers/services casually |
 | **Models/entities** | Prisma schema models as persistence shape / relations | App business workflows, HTTP DTOs, authz |
@@ -281,7 +275,7 @@ Flow: **Route → Controller → Service → Repository → Prisma (models/entit
 
 ## Environment & configuration
 
-- **Development / staging / production**: distinct environments with separate credentials, DB, Redis, and API URLs — never point dev tools at production data by default.
+- **Development / staging / production**: distinct environments with separate credentials, DB, and API URLs — never point dev tools at production data by default.
 - **Desktop**: the Electron main process injects the API's env (`DATABASE_URL`, JWT secrets, `HOST`, `PORT`, `STATIC_DIR`, …) — there is no `.env` in an installed app. A new required backend env var must get a value in `desktop/src/main.ts` too.
 - **Environment variables**: all secrets and environment-specific values via env (or secret store); document required keys; provide `.env.example` without real secrets.
 - **Configuration management**: load config once through a central `config/` module; do not scatter `process.env` reads across business code.
@@ -311,4 +305,4 @@ frontend/src/
 - **Services/API layer**: all HTTP through `services/`; features do not reinvent clients
 - **UI vs business logic**: UI in components; domain/authz rules stay on the backend — client may mirror for UX only
 - **Shared components**: truly reusable UI in `components/`; do not dump feature-specific widgets there
-- **Responsibility boundaries**: the frontend never touches Postgres/Redis/Prisma; talk to `/api/v1` only
+- **Responsibility boundaries**: the frontend never touches Postgres/Prisma; talk to `/api/v1` only

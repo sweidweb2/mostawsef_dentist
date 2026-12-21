@@ -1,3 +1,4 @@
+import type { Pool } from 'pg'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 
@@ -30,6 +31,15 @@ describe('backend integration (health)', () => {
       code: 'DB_NOT_CONFIGURED',
       message: 'Database is not configured',
     })
+  })
+
+  it('GET /api/v1/health/db with an unreachable database returns 503', async () => {
+    const pool = { query: () => Promise.reject(new Error('ECONNREFUSED')) } as unknown as Pool
+    const app = createApp({ config, pool })
+    const res = await request(app).get('/api/v1/health/db')
+
+    expect(res.status).toBe(503)
+    expect(res.body).toMatchObject({ code: 'DB_UNAVAILABLE', message: 'Database is unavailable' })
   })
 
   it('unknown route returns 404 AppError shape', async () => {

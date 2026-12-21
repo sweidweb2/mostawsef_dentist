@@ -17,7 +17,7 @@ Target for a server deployment: a VPS via Docker. A reverse proxy (e.g. Nginx) i
 | Frontend Dockerfile + `.dockerignore` | `frontend/` |
 | Backend Dockerfile + `.dockerignore` | `backend/` |
 | Local Compose (single Postgres container) | root `docker-compose.yml` |
-| Production Compose | root `docker-compose.production.yml` |
+| Server Compose | root `docker-compose.production.yml` — write it when a server deployment is actually planned |
 | Test database | `my_app_test` in the same local Postgres container |
 | `infrastructure/nginx/` | create when Nginx config is real — not empty scaffolding |
 | `infrastructure/docker/` | only if Compose alone is not enough |
@@ -30,10 +30,9 @@ Target for a server deployment: a VPS via Docker. A reverse proxy (e.g. Nginx) i
 | `web` | Built Vite static assets (image may use Nginx internally) |
 | `api` (Express) | App API only — no public port except via edge Nginx |
 | `postgres` | Source of truth data |
-| `redis` | Cache / queue only |
 | Other | Only when justified (e.g. workers); ask before adding |
 
-- One concern per container. Do not put Postgres or Redis inside the API image.
+- One concern per container. Do not put Postgres inside the API image.
 - Keep Docker consistent with the modular monolith — do not invent microservices.
 
 ## Dockerfile rules
@@ -49,9 +48,9 @@ Target for a server deployment: a VPS via Docker. A reverse proxy (e.g. Nginx) i
 ## Docker Compose structure
 
 - Orchestrate at the monorepo root only.
-- Local: `docker-compose.yml`. Production: `docker-compose.production.yml` (override / combine).
+- Local: `docker-compose.yml`. Server: `docker-compose.production.yml` once it exists.
 - Exact production topology remains flexible — do not over-add services.
-- Services declare explicit `depends_on` where startup order matters; healthchecks for `postgres` / `api` / `redis` / `web` where appropriate.
+- Services declare explicit `depends_on` where startup order matters; healthchecks for `postgres` / `api` / `web` where appropriate.
 - Keep env via `env_file` / Compose `environment` referencing host/secrets — not hardcoded production passwords in git.
 
 ## Nginx
@@ -59,19 +58,18 @@ Target for a server deployment: a VPS via Docker. A reverse proxy (e.g. Nginx) i
 - Sole publicly exposed HTTP/HTTPS endpoint (when `infrastructure/nginx/` exists).
 - Proxy `/api/` (or `/api/v1/`) to the Express service on the internal Docker network.
 - Serve or front the web SPA/static files; route unknown paths to `index.html` for client-side routing.
-- Do not expose Postgres, Redis, or Express ports to the public internet.
+- Do not expose Postgres or Express ports to the public internet.
 
 ## Networking
 
 - Put app services on a private Docker bridge network.
 - Publish only edge Nginx ports (`80`/`443`) to the host in final production.
-- API reaches Postgres/Redis by Compose service DNS names — never via public IPs.
+- API reaches Postgres by Compose service DNS names — never via public IPs.
 - Prefer internal URLs inside the network (`http://api:PORT`), not `localhost` from other containers.
 
 ## Volumes
 
 - Persist Postgres data on a named volume (required).
-- Persist Redis only if durability is required; otherwise ephemeral is acceptable for cache.
 - Mount Nginx config/certs as needed; prefer managed cert volumes or host mounts — do not commit private keys.
 - Do not bind-mount application source into production containers.
 

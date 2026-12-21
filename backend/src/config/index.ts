@@ -21,8 +21,6 @@ const baseEnvSchema = z.object({
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(200),
   AUTH_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(900_000),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(20),
-  EXPO_ACCESS_TOKEN: z.string().min(1).optional(),
-  REDIS_URL: z.string().min(1).optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   STATIC_DIR: z.string().trim().min(1).optional(),
 })
@@ -37,7 +35,6 @@ export type AppConfig = {
   corsOrigins: string[]
   trustProxy: boolean
   databaseUrl?: string
-  redisUrl?: string
   jwtAccessSecret?: string
   jwtRefreshSecret?: string
   jwtAccessExpiresIn: string
@@ -47,7 +44,6 @@ export type AppConfig = {
   rateLimitMax: number
   authRateLimitWindowMs: number
   authRateLimitMax: number
-  expoAccessToken?: string
   logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent'
   /** Optional built frontend to serve (SPA fallback) — used by the desktop app. */
   staticDir?: string
@@ -101,7 +97,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     corsOrigins: parseCorsOrigins(env.CORS_ORIGINS, data.NODE_ENV),
     trustProxy: data.TRUST_PROXY,
     databaseUrl: data.DATABASE_URL,
-    redisUrl: data.REDIS_URL,
     jwtAccessSecret: data.JWT_ACCESS_SECRET,
     jwtRefreshSecret: data.JWT_REFRESH_SECRET,
     jwtAccessExpiresIn: data.JWT_ACCESS_EXPIRES_IN,
@@ -111,7 +106,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     rateLimitMax: data.RATE_LIMIT_MAX,
     authRateLimitWindowMs: data.AUTH_RATE_LIMIT_WINDOW_MS,
     authRateLimitMax: data.AUTH_RATE_LIMIT_MAX,
-    expoAccessToken: data.EXPO_ACCESS_TOKEN,
     logLevel: data.LOG_LEVEL,
     staticDir: data.STATIC_DIR,
   }

@@ -21,6 +21,8 @@ src/
 - REST `/api/v1` only — never DB/Prisma
 - Zod for UX; backend is the security boundary
 - Zustand for client/UI state only
+- **Server state = TanStack Query.** `lib/query.ts` holds the client and `queryKeys` (one group per resource). Load with `useQuery({ queryKey, queryFn: ({ signal }) => service(..., signal) })`; pass `placeholderData: keepPreviousData` for paged/filtered lists; after a mutation `setQueryData` from the server's answer or `invalidateQueries({ queryKey: queryKeys.<resource>.all })`. Small name-sorted CRUD lists use `hooks/useCrudList`. No hand-rolled fetch effects or ad-hoc caches. Tests that render pages wrap them in `QueryClientProvider` with `createQueryClient()`
+- **API types come from `@shared/*`** (`shared/src/`, the contract with the backend) — `services/*` re-export them; never re-declare a response type by hand
 - Shared UI in `components/`; feature UI stays in the feature
 - Clinic UI text and layout: English/Arabic (RTL) through `src/i18n/` — read `i18n-rtl.mdc` before touching clinic screens or shared components (logical `ms-/ps-/start-/text-start` classes, `t()` for every string)
 
@@ -37,4 +39,4 @@ The same build runs inside the Electron window, served by the local API on one o
 ## Errors & paginated tables
 
 - **Crash reporting**: `services/errorReporter.ts` sends UI crashes to the system-error engine — the router error page reports render/loader errors, `main.tsx` installs the window `error` / `unhandledrejection` listeners. Do not add another reporter; call `reportClientError(error, kind)` if a caught error is a real bug. API failures (`ApiError`) are already reported by the API.
-- **Paginated admin tables** reuse `components/data-table/` (`DataTablePagination` = range text · centered numbered pages · rows-per-page, `StatCard`, `SearchInput`, `FilterSelect`, `DateRangeFilter`, `DetailList`/`CodeBlock` for details panels) and keep page/limit/filters in the URL with `useListSearchParams`; `useLastSuccess` keeps rows visible while the next page loads. Example: `features/activity-logs/ActivityLogsPage.tsx`.
+- **Paginated admin tables** reuse `components/data-table/` (`DataTablePagination` = range text · centered numbered pages · rows-per-page, `StatCard`, `SearchInput`, `FilterSelect`, `DateRangeFilter`, `DetailList`/`CodeBlock` for details panels) and keep page/limit/filters in the URL with `useListSearchParams`; `keepPreviousData` keeps rows visible while the next page loads. Example: `features/activity-logs/ActivityLogsPage.tsx`.

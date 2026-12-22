@@ -29,7 +29,7 @@ The frontend talks to the versioned REST API only. Never let the client touch Po
 - Cache/queue: none. The desktop app has no Redis; add one only for a measured need, and ask first
 - API: REST under `/api/v1`
 - Auth: JWT access + refresh tokens
-- Clients: feature-based folders + Zustand (UI/client state only)
+- Clients: feature-based folders + TanStack Query (server state) + Zustand (UI/client state only)
 - Validation: Zod on clients (UX) and backend (security) — frontend Zod is not a security boundary
 - Distribution: desktop installer (primary). Docker (+ reverse proxy) only for a server deployment
 - Docker layout: app Dockerfiles in `frontend/` + `backend/`; Compose at repo root; local dev uses a single Postgres container
@@ -105,7 +105,7 @@ Object storage: none configured yet — add an S3-compatible storage service whe
 
 - **Zustand responsibilities**: client/UI state only (auth session flags, UI preferences, wizard drafts, cross-screen ephemeral UI)
 - **Local vs global**: default to local/component state; promote to Zustand only when multiple distant consumers need the same client state
-- **Server-state separation**: API/server data is not Zustand by default — fetch via the API client; cache server data deliberately (or a dedicated server-state layer if introduced later)
+- **Server-state separation**: API/server data is never Zustand — load it with TanStack Query (`useQuery` over a `services/` function, key from `queryKeys` in `lib/query.ts`); invalidate or patch the cache after mutations
 - **Avoid unnecessary global state**: no dumping every response into stores; no god-store
 - **State ownership**: each slice owned by one feature/domain; shared client state must have a clear owner module
 

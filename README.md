@@ -214,3 +214,5 @@ npm run lint --prefix desktop  # also: typecheck, test (unit + real-PostgreSQL i
 The product ships as the desktop installer. A server deployment (several PCs sharing one
 database) is not set up yet: `backend/` and `frontend/` keep their Dockerfiles, and the Compose
 file for it should be written when that mode is actually planned (see `.cursor/rules/docker.mdc`).
+Both images also compile the repo's `shared/` API contract, passed as a named build context:
+`docker build --build-context shared=shared -t my-app-api backend` (same for `frontend`).

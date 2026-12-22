@@ -1,0 +1,81 @@
+import { prisma } from '../../database/prisma.js'
+import type { WorkCategory, WorkCategoryWrite } from './work-categories.types.js'
+
+const select = { id: true, name: true, price: true, createdAt: true, updatedAt: true } as const
+
+type Row = {
+  id: string
+  name: string
+  price: { toNumber: () => number }
+  createdAt: Date
+  updatedAt: Date
+}
+
+const toWorkCategory = (row: Row): WorkCategory => ({
+  id: row.id,
+  name: row.name,
+  price: row.price.toNumber(),
+  createdAt: row.createdAt.toISOString(),
+  updatedAt: row.updatedAt.toISOString(),
+})
+
+const prismaCode = (error: unknown) => (error as { code?: unknown } | null)?.code
+
+/** `'name-taken'` when another category already has the name (unique column). */
+type WriteResult = WorkCategory | 'name-taken'
+
+export type WorkCategoriesRepository = {
+  findPage: (page: number, limit: number) => Promise<{ items: WorkCategory[]; total: number }>
+  create: (input: WorkCategoryWrite) => Promise<WriteResult>
+  /** null when the row no longer exists. */
+  update: (id: string, input: Partial<WorkCategoryWrite>) => Promise<WriteResult | null>
+  /** `'not-found'` when missing, `'in-use'` when works still reference it. */
+  delete: (id: string) => Promise<'deleted' | 'not-found' | 'in-use'>
+}
+
+export function createWorkCategoriesRepository(): WorkCategoriesRepository {
+  return {
+    async findPage(page, limit) {
+      const [rows, total] = await Promise.all([
+        prisma.workCategory.findMany({
+          select,
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
+          skip: (page - 1) * limit,
+          take: limit,
+        }),
+        prisma.workCategory.count(),
+      ])
+      return { items: rows.map(toWorkCategory), total }
+    },
+    async create(input) {
+      try {
+        return toWorkCategory(await prisma.workCategory.create({ data: input, select }))
+      } catch (error) {
+        if (prismaCode(error) === 'P2002') return 'name-taken'
+        throw error
+      }
+    },
+    async update(id, input) {
+      try {
+        return toWorkCategory(
+          await prisma.workCategory.update({ where: { id }, data: input, select }),
+        )
+      } catch (error) {
+        if (prismaCode(error) === 'P2025') return null
+        if (prismaCode(error) === 'P2002') return 'name-taken'
+        throw error
+      }
+    },
+    async delete(id) {
+      if ((await prisma.work.count({ where: { workCategoryId: id } })) > 0) return 'in-use'
+      try {
+        const { count } = await prisma.workCategory.deleteMany({ where: { id } })
+        return count > 0 ? 'deleted' : 'not-found'
+      } catch (error) {
+        // A work referencing the category was added between the check and the delete.
+        if (prismaCode(error) === 'P2003') return 'in-use'
+        throw error
+      }
+    },
+  }
+}

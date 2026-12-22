@@ -5,7 +5,9 @@ import { PageContainer, PageHeader } from '@/components/layout'
 import { buttonVariants } from '@/components/ui/button'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 
-/** Clinic · Settings (public) — empty for now, apart from the way into the admin portal. */
+import { WorkCategoriesSection } from '../settings/WorkCategoriesSection'
+
+/** Clinic · Settings (public) — the price list, and the way into the admin portal. */
 export function SettingsPage() {
   useDocumentTitle('Settings')
 
@@ -20,6 +22,7 @@ export function SettingsPage() {
           </Link>
         }
       />
+      <WorkCategoriesSection />
     </PageContainer>
   )
 }

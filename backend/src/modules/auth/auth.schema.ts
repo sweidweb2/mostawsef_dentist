@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const roleSchema = z.enum(['SUPER', 'ADMIN', 'USER'])
+export const roleSchema = z.enum(['SUPER', 'USER'])
 
 export type RoleName = z.infer<typeof roleSchema>
 

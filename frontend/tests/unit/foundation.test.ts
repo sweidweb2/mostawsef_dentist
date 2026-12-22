@@ -26,9 +26,9 @@ describe('parseForm', () => {
 
 describe('permissions', () => {
   it('checks single and any roles', () => {
-    expect(hasRole('ADMIN', 'ADMIN')).toBe(true)
-    expect(hasRole('USER', 'ADMIN')).toBe(false)
-    expect(hasRole('USER', ['ADMIN', 'USER'])).toBe(true)
-    expect(hasRole(null, 'ADMIN')).toBe(false)
+    expect(hasRole('SUPER', 'SUPER')).toBe(true)
+    expect(hasRole('USER', 'SUPER')).toBe(false)
+    expect(hasRole('USER', ['SUPER', 'USER'])).toBe(true)
+    expect(hasRole(null, 'SUPER')).toBe(false)
   })
 })

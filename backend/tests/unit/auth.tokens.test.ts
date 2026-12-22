@@ -32,11 +32,11 @@ describe('auth.tokens', () => {
   })
 
   it('signs and verifies refresh tokens', () => {
-    const signed = signRefreshToken(config, 'user-1', 'ADMIN')
+    const signed = signRefreshToken(config, 'user-1', 'SUPER')
     const payload = verifyRefreshToken(config, signed.token)
     expect(payload).toMatchObject({
       sub: 'user-1',
-      role: 'ADMIN',
+      role: 'SUPER',
       typ: 'refresh',
       jti: signed.jti,
     })

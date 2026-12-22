@@ -1,6 +1,6 @@
 export type UserStatus = 'ACTIVE' | 'INACTIVE'
 
-export type UserRole = 'SUPER' | 'ADMIN' | 'USER'
+export type UserRole = 'SUPER' | 'USER'
 
 export type UserProfile = {
   firstName: string | null

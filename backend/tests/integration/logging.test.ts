@@ -32,7 +32,7 @@ describe.skipIf(!hasDb)('logging API (integration)', () => {
     await disconnectPrisma()
   })
 
-  async function createUser(role: 'SUPER' | 'ADMIN' | 'USER', email: string) {
+  async function createUser(role: 'SUPER' | 'USER', email: string) {
     const prisma = getPrisma()
     return prisma.user.create({
       data: {
@@ -64,8 +64,8 @@ describe.skipIf(!hasDb)('logging API (integration)', () => {
 
   it('forbids non-SUPER roles from activity-logs', async () => {
     const app = createApp({ config })
-    await createUser('ADMIN', 'admin-logs@example.com')
-    const token = await login(app, 'admin-logs@example.com')
+    await createUser('USER', 'user-logs@example.com')
+    const token = await login(app, 'user-logs@example.com')
 
     const res = await request(app)
       .get('/api/v1/activity-logs')

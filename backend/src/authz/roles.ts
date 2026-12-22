@@ -1,7 +1,7 @@
 import type { RoleName } from '../modules/auth/auth.schema.js'
 
-/** Elevated platform / tenant admins. SUPER inherits admin privileges. */
-export const ADMIN_ROLES: readonly RoleName[] = ['SUPER', 'ADMIN'] as const
+/** Roles with admin privileges. SUPER (the clinic owner) is the only elevated role. */
+export const ADMIN_ROLES: readonly RoleName[] = ['SUPER'] as const
 
 export function hasAnyRole(
   roles: readonly string[] | undefined,

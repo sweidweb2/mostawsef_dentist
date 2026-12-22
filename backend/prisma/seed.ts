@@ -1,5 +1,5 @@
 /**
- * Local/dev seed — example SUPER + ADMIN accounts.
+ * Local/dev seed — the example SUPER (clinic owner) account.
  * Passwords are intentional placeholders for local use only — never use in production.
  */
 import 'dotenv/config'
@@ -23,13 +23,6 @@ const SEED_USERS: Array<{
     password: 'password',
     role: 'SUPER',
     firstName: 'Super',
-    lastName: 'User',
-  },
-  {
-    email: 'admin@example.com',
-    password: 'password',
-    role: 'ADMIN',
-    firstName: 'Admin',
     lastName: 'User',
   },
 ]

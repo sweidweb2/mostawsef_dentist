@@ -11,18 +11,18 @@ import {
 import { AppError } from '../../src/errors/app-error.js'
 
 describe('authz roles', () => {
-  it('detects admin and super', () => {
-    expect(isAdmin(['ADMIN'])).toBe(true)
+  it('detects admin and super (SUPER is the only elevated role)', () => {
     expect(isAdmin(['SUPER'])).toBe(true)
     expect(isAdmin(['USER'])).toBe(false)
+    expect(isAdmin(['ADMIN'])).toBe(false)
     expect(isSuper(['SUPER'])).toBe(true)
-    expect(isSuper(['ADMIN'])).toBe(false)
+    expect(isSuper(['USER'])).toBe(false)
   })
 
   it('hasAnyRole matches allowed set', () => {
-    expect(hasAnyRole(['USER'], ['ADMIN', 'USER'])).toBe(true)
-    expect(hasAnyRole(['USER'], ['ADMIN'])).toBe(false)
-    expect(hasAnyRole(undefined, ['ADMIN'])).toBe(false)
+    expect(hasAnyRole(['USER'], ['SUPER', 'USER'])).toBe(true)
+    expect(hasAnyRole(['USER'], ['SUPER'])).toBe(false)
+    expect(hasAnyRole(undefined, ['SUPER'])).toBe(false)
   })
 })
 
@@ -43,9 +43,6 @@ describe('authz ownership', () => {
 
   it('assertOwnerOrAdmin lets admin bypass ownership', () => {
     expect(() =>
-      assertOwnerOrAdmin({ id: 'admin-1', roles: ['ADMIN'] }, 'other-owner'),
-    ).not.toThrow()
-    expect(() =>
       assertOwnerOrAdmin({ id: 'super-1', roles: ['SUPER'] }, 'other-owner'),
     ).not.toThrow()
   })
@@ -62,6 +59,6 @@ describe('authz ownership', () => {
 
   it('assertSelfOrAdmin follows the same admin bypass', () => {
     expect(() => assertSelfOrAdmin({ id: 'u1', roles: ['USER'] }, 'u1')).not.toThrow()
-    expect(() => assertSelfOrAdmin({ id: 'a1', roles: ['ADMIN'] }, 'u9')).not.toThrow()
+    expect(() => assertSelfOrAdmin({ id: 's1', roles: ['SUPER'] }, 'u9')).not.toThrow()
   })
 })

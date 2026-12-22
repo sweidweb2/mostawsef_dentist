@@ -1,6 +1,6 @@
 import { apiRequest, type AuthTokens, refreshTokens } from './api'
 
-export type AuthRole = 'SUPER' | 'ADMIN' | 'USER'
+export type AuthRole = 'SUPER' | 'USER'
 
 export type AuthUser = {
   id: string

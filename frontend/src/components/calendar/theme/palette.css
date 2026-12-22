@@ -1,0 +1,41 @@
+/*
+Forked from @fullcalendar/react@7.2.0 themes/forma, palette blue
+Command: npx @fullcalendar/react theme-fork forma --out src/components/calendar/theme --palette blue --styling tailwind --color-scheme class --dark-class dark --ts --no-scheduler
+
+Mapped onto the app's shadcn tokens (src/index.css), so the calendar follows the app theme and
+its `.dark` overrides without a second palette. Neutral tints are mixes of the foreground so they
+work on both light and dark backgrounds.
+*/
+
+:root,
+.dark {
+  /* primary */
+  --fc-forma-primary: var(--primary);
+  --fc-forma-primary-over: color-mix(in oklab, var(--primary) 90%, var(--background));
+  --fc-forma-primary-down: color-mix(in oklab, var(--primary) 80%, var(--background));
+  --fc-forma-primary-foreground: var(--primary-foreground);
+
+  /* calendar content (default event color; appointments override it per event) */
+  --fc-forma-event: var(--chart-1);
+  --fc-forma-event-contrast: #ffffff;
+  --fc-forma-background-event: var(--fc-forma-primary);
+  --fc-forma-highlight: color-mix(in oklab, var(--primary) 20%, transparent);
+
+  /* neutral backgrounds */
+  --fc-forma-background: var(--background);
+  --fc-forma-faint: color-mix(in oklab, var(--foreground) 3%, transparent);
+  --fc-forma-muted: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --fc-forma-strong: color-mix(in oklab, var(--foreground) 12%, transparent);
+  --fc-forma-stronger: color-mix(in oklab, var(--foreground) 16%, transparent);
+  --fc-forma-strongest: color-mix(in oklab, var(--foreground) 20%, transparent);
+
+  /* neutral foregrounds */
+  --fc-forma-foreground: var(--foreground);
+  --fc-forma-faint-foreground: color-mix(in oklab, var(--muted-foreground) 60%, var(--background));
+  --fc-forma-muted-foreground: var(--muted-foreground);
+
+  /* neutral borders */
+  --fc-forma-border: var(--border);
+  --fc-forma-muted-border: var(--border);
+  --fc-forma-strong-border: var(--ring);
+}

@@ -5,6 +5,7 @@ import { apiRequest } from './api'
 
 export type {
   Patient,
+  PatientBalance,
   PatientDetails,
   PatientListItem,
   PatientSort,

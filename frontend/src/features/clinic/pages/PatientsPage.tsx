@@ -1,5 +1,6 @@
-import { type ReactNode, useCallback } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { FilterX, RefreshCw } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import {
@@ -14,10 +15,9 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
-import { useLastSuccess } from '@/hooks/useLastSuccess'
 import { useListSearchParams } from '@/hooks/useListSearchParams'
-import { useRemoteData } from '@/hooks/useRemoteData'
 import { type Translate, useI18n } from '@/i18n'
+import { queryKeys } from '@/lib/query'
 import { listPatients, type PatientListItem, type PatientSort } from '@/services/patients'
 
 import { toDateKey } from '../appointments/status'
@@ -59,12 +59,13 @@ export function PatientsPage() {
   const sort = (get('sort') as PatientSort | undefined) ?? 'name'
   const hasLookup = Boolean(fullName || motherName || phone || dateOfBirth)
 
-  const load = useCallback(
-    () => listPatients({ page, limit, fullName, motherName, phone, dateOfBirth, sort }),
-    [page, limit, fullName, motherName, phone, dateOfBirth, sort],
-  )
-  const patients = useRemoteData(load)
-  const result = useLastSuccess(patients)
+  const params = { page, limit, fullName, motherName, phone, dateOfBirth, sort }
+  const patients = useQuery({
+    queryKey: queryKeys.patients.list(params),
+    queryFn: ({ signal }) => listPatients(params, signal),
+    placeholderData: keepPreviousData,
+  })
+  const result = patients.data
 
   // The details page links back to this exact list (page + filters).
   const backState = { from: `${location.pathname}${location.search}` }
@@ -79,9 +80,9 @@ export function PatientsPage() {
           <Button
             variant="outline"
             onClick={() => void patients.refetch()}
-            disabled={patients.isLoading}
+            disabled={patients.isFetching}
           >
-            <RefreshCw aria-hidden className={patients.isLoading ? 'animate-spin' : undefined} />
+            <RefreshCw aria-hidden className={patients.isFetching ? 'animate-spin' : undefined} />
             {t('common.refresh')}
           </Button>
         }
@@ -156,7 +157,7 @@ export function PatientsPage() {
           >
             <PatientsTable
               rows={result?.data}
-              isLoading={patients.isLoading}
+              isLoading={patients.isFetching}
               hrefFor={(patient) => patientPath(patient.id)}
               onOpen={open}
             />

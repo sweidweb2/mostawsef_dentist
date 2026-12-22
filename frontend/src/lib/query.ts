@@ -43,6 +43,12 @@ export const queryKeys = {
     detail: (id: string) => ['patients', 'detail', id] as const,
     visits: (id: string, params: object) => ['patients', 'visits', id, params] as const,
   },
+  works: {
+    all: ['works'] as const,
+    list: (params: object) => ['works', 'list', params] as const,
+    detail: (id: string) => ['works', 'detail', id] as const,
+    payments: (id: string, params: object) => ['works', 'payments', id, params] as const,
+  },
   activityLogs: {
     list: (query: object) => ['activity-logs', 'list', query] as const,
     stats: () => ['activity-logs', 'stats'] as const,

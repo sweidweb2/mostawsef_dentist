@@ -34,6 +34,7 @@ function fakeRepository(overrides: Partial<PatientsRepository> = {}): PatientsRe
     findPage: async () => ({ items: [], total: 0 }),
     findById: async (id) => (id === 'p1' ? patient : null),
     visitStats: async () => noStats,
+    balance: async () => ({ due: 0, refund: 0 }),
     findVisitsPage: async () => ({ items: [], total: 0 }),
     ...overrides,
   }
@@ -141,7 +142,9 @@ describe('patients service', () => {
     const service = createPatientsService(
       fakeRepository({
         findPage: async () => ({
-          items: [{ ...patient, visitsCount: 2, lastVisit: null }],
+          items: [
+            { ...patient, visitsCount: 2, lastVisit: null, balance: { due: 0, refund: 0 } },
+          ],
           total: 41,
         }),
       }),
@@ -151,13 +154,17 @@ describe('patients service', () => {
     expect(result.data).toHaveLength(1)
   })
 
-  it('getById returns the patient with a visit summary', async () => {
+  it('getById returns the patient with a visit summary and balance', async () => {
     const service = createPatientsService(
-      fakeRepository({ visitStats: async () => ({ ...noStats, byStatus: { PENDING: 2 } }) }),
+      fakeRepository({
+        visitStats: async () => ({ ...noStats, byStatus: { PENDING: 2 } }),
+        balance: async () => ({ due: 40, refund: 15.5 }),
+      }),
     )
     const details = await service.getById('p1')
     expect(details.fullName).toBe('Lina Haddad')
     expect(details.visits.total).toBe(2)
+    expect(details.balance).toEqual({ due: 40, refund: 15.5 })
   })
 
   it('404s for a missing patient on details and visits', async () => {

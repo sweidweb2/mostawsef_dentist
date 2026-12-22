@@ -43,8 +43,11 @@ export function createPatientsService(repository: PatientsRepository): PatientsS
     async getById(id) {
       const patient = await repository.findById(id)
       if (!patient) throw patientNotFound()
-      const stats = await repository.visitStats(id)
-      return { ...patient, visits: buildVisitSummary(stats) }
+      const [stats, balance] = await Promise.all([
+        repository.visitStats(id),
+        repository.balance(id),
+      ])
+      return { ...patient, visits: buildVisitSummary(stats), balance }
     },
 
     async listVisits(id, query) {

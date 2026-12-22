@@ -12,6 +12,7 @@ import { createHealthRoutes } from '../modules/health/health.routes.js'
 import { createPatientsModule } from '../modules/patients/index.js'
 import { createUsersModule } from '../modules/users/index.js'
 import { createWorkCategoriesModule } from '../modules/work-categories/index.js'
+import { createWorksModule } from '../modules/works/index.js'
 
 export type V1Deps = {
   pool?: Pool
@@ -31,6 +32,7 @@ export function createV1Router(deps: V1Deps = {}): Router {
   router.use('/doctors', createDoctorsModule())
   router.use('/patients', createPatientsModule())
   router.use('/work-categories', createWorkCategoriesModule())
+  router.use('/works', createWorksModule())
 
   return router
 }

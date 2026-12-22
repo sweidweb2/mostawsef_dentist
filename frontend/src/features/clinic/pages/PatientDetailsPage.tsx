@@ -1,4 +1,6 @@
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { cn } from 'cn'
 import {
   ArrowLeft,
   CalendarCheck,
@@ -23,10 +25,9 @@ import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
-import { useLastSuccess } from '@/hooks/useLastSuccess'
 import { useListSearchParams } from '@/hooks/useListSearchParams'
-import { useRemoteData } from '@/hooks/useRemoteData'
 import { type Translate, useI18n } from '@/i18n'
+import { queryKeys } from '@/lib/query'
 import { ApiError } from '@/services/api'
 import type { AppointmentStatus } from '@/services/appointments'
 import { getPatient, listPatientVisits, type PatientDetails } from '@/services/patients'
@@ -37,6 +38,10 @@ import { CLINIC_PATHS } from '../paths'
 import { ageFrom, formatDateKey } from '../patients/format'
 import { PatientVisitsTable } from '../patients/PatientVisitsTable'
 import { useDoctorOptions } from '../patients/useDoctorOptions'
+import { formatPrice } from '../settings/price'
+import { BALANCE_TONE, patientBalanceOf } from '../works/balance'
+import { PatientBalanceBadges } from '../works/PatientBalanceBadges'
+import { PatientWorks } from '../works/PatientWorks'
 
 const statusOptions = (t: Translate): FilterOption[] =>
   STATUS_ORDER.map((value) => ({ value, label: t(`appointmentStatus.${value}`) }))
@@ -57,9 +62,11 @@ export function PatientDetailsPage() {
     () => (location.state as { from?: string } | null)?.from ?? CLINIC_PATHS.patients,
   )
 
-  const loadPatient = useCallback(() => getPatient(patientId), [patientId])
-  const patient = useRemoteData(loadPatient)
-  const details = patient.status === 'success' ? patient.data : undefined
+  const patient = useQuery({
+    queryKey: queryKeys.patients.detail(patientId),
+    queryFn: ({ signal }) => getPatient(patientId, signal),
+  })
+  const details = patient.data
   useDocumentTitle(details?.fullName ?? t('patients.patient'))
 
   const backLink = (
@@ -104,13 +111,14 @@ export function PatientDetailsPage() {
       />
 
       <AsyncState
-        isLoading={patient.isLoading}
-        error={patient.error}
+        isLoading={patient.isPending}
+        error={patient.isFetching ? undefined : (patient.error ?? undefined)}
         onRetry={() => void patient.refetch()}
       >
         {details ? (
           <div className="flex flex-col gap-6">
             <PatientInfo patient={details} />
+            <PatientWorks patient={details} />
             <PatientVisits patientId={details.id} />
           </div>
         ) : null}
@@ -161,11 +169,15 @@ function PatientInfo({ patient }: { patient: PatientDetails }) {
         />
       </section>
 
-      <Card>
-        <CardHeader>
+      <Card
+        data-balance={patientBalanceOf(patient.balance)}
+        className={cn('border', BALANCE_TONE[patientBalanceOf(patient.balance)].card)}
+      >
+        <CardHeader className="flex flex-row flex-wrap items-center gap-2">
           <CardTitle>
             <h2>{t('patients.mainInfo')}</h2>
           </CardTitle>
+          <PatientBalanceBadges balance={patient.balance} />
         </CardHeader>
         <CardContent>
           <DetailList
@@ -211,6 +223,30 @@ function PatientInfo({ patient }: { patient: PatientDetails }) {
                   day: 'numeric',
                 }),
               },
+              ...(patient.balance.due > 0
+                ? [
+                    {
+                      label: t('patients.leftToPay'),
+                      value: (
+                        <span className={cn('font-medium', BALANCE_TONE.due.text)}>
+                          {formatPrice(patient.balance.due, intl)}
+                        </span>
+                      ),
+                    },
+                  ]
+                : []),
+              ...(patient.balance.refund > 0
+                ? [
+                    {
+                      label: t('patients.refundDue'),
+                      value: (
+                        <span className={cn('font-medium', BALANCE_TONE.refund.text)}>
+                          {formatPrice(patient.balance.refund, intl)}
+                        </span>
+                      ),
+                    },
+                  ]
+                : []),
             ]}
           />
         </CardContent>
@@ -227,12 +263,13 @@ function PatientVisits({ patientId }: { patientId: string }) {
   const doctorId = get('doctorId')
   const sort = (get('sort') as 'newest' | 'oldest' | undefined) ?? 'newest'
 
-  const load = useCallback(
-    () => listPatientVisits(patientId, { page, limit, status, doctorId, sort }),
-    [patientId, page, limit, status, doctorId, sort],
-  )
-  const visits = useRemoteData(load)
-  const result = useLastSuccess(visits)
+  const params = { page, limit, status, doctorId, sort }
+  const visits = useQuery({
+    queryKey: queryKeys.patients.visits(patientId, params),
+    queryFn: ({ signal }) => listPatientVisits(patientId, params, signal),
+    placeholderData: keepPreviousData,
+  })
+  const result = visits.data
   const doctorOptions = useDoctorOptions()
 
   return (
@@ -279,7 +316,7 @@ function PatientVisits({ patientId }: { patientId: string }) {
           error={visits.isError && !result ? visits.error : undefined}
           onRetry={() => void visits.refetch()}
         >
-          <PatientVisitsTable rows={result?.data} isLoading={visits.isLoading} />
+          <PatientVisitsTable rows={result?.data} isLoading={visits.isFetching} />
           {result ? (
             <DataTablePagination
               page={page}

@@ -18,12 +18,20 @@ export type Patient = {
   updatedAt: string
 }
 
-/** A row of the patients table: the patient plus a short visit summary. */
+/**
+ * Money state of a patient's works (USD). `due` = still owed by the patient over all works with
+ * something left to pay; `refund` = owed back to the patient (works whose total was lowered
+ * below what was paid). Both are positive amounts, 0 when nothing.
+ */
+export type PatientBalance = { due: number; refund: number }
+
+/** A row of the patients table: the patient plus a short visit and balance summary. */
 export type PatientListItem = Patient & {
   /** All appointments, any status. */
   visitsCount: number
   /** `YYYY-MM-DD` of the latest COMPLETED appointment, null when none. */
   lastVisit: string | null
+  balance: PatientBalance
 }
 
 export type PatientsPage = Page<PatientListItem>
@@ -39,7 +47,7 @@ export type PatientVisitSummary = {
   nextVisit: string | null
 }
 
-export type PatientDetails = Patient & { visits: PatientVisitSummary }
+export type PatientDetails = Patient & { visits: PatientVisitSummary; balance: PatientBalance }
 
 /** One appointment in the patient's visits list (the patient itself is implied). */
 export type PatientVisit = {

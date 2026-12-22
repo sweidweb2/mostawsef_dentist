@@ -2,7 +2,13 @@ import { fromDbDate, fromDbTime, prisma, toDbDate } from '../../database/index.j
 import type { Prisma } from '../../generated/prisma/client.js'
 import type { AppointmentStatus } from '../appointments/appointments.status.js'
 import type { ListPatientsQuery, ListPatientVisitsQuery, PatientSort } from './patients.schema.js'
-import type { BloodType, Patient, PatientListItem, PatientVisit } from './patients.types.js'
+import type {
+  BloodType,
+  Patient,
+  PatientBalance,
+  PatientListItem,
+  PatientVisit,
+} from './patients.types.js'
 
 const select = {
   id: true,
@@ -75,10 +81,37 @@ export type VisitStats = {
   nextPending: string | null
 }
 
+/**
+ * Money owed per patient, summed over their works: `due` from positive `remaining`, `refund`
+ * from negative ones (as a positive amount). Patients without such works are absent.
+ */
+async function balancesOf(patientIds: string[]): Promise<Map<string, PatientBalance>> {
+  const balances = new Map<string, PatientBalance>()
+  if (patientIds.length === 0) return balances
+  const sumBy = (remaining: Prisma.DecimalFilter<'Work'>) =>
+    prisma.work.groupBy({
+      by: ['patientId'],
+      where: { patientId: { in: patientIds }, remaining },
+      _sum: { remaining: true },
+    })
+  const [due, refund] = await Promise.all([sumBy({ gt: 0 }), sumBy({ lt: 0 })])
+  const entry = (id: string) => {
+    const current = balances.get(id) ?? { due: 0, refund: 0 }
+    balances.set(id, current)
+    return current
+  }
+  for (const g of due) entry(g.patientId).due = g._sum.remaining?.toNumber() ?? 0
+  for (const g of refund) entry(g.patientId).refund = -(g._sum.remaining?.toNumber() ?? 0)
+  return balances
+}
+
+const NO_BALANCE: PatientBalance = { due: 0, refund: 0 }
+
 export type PatientsRepository = {
   findPage: (query: ListPatientsQuery) => Promise<{ items: PatientListItem[]; total: number }>
   findById: (id: string) => Promise<Patient | null>
   visitStats: (patientId: string) => Promise<VisitStats>
+  balance: (patientId: string) => Promise<PatientBalance>
   findVisitsPage: (
     patientId: string,
     query: ListPatientVisitsQuery,
@@ -108,12 +141,18 @@ export function createPatientsRepository(): PatientsRepository {
         }),
         prisma.patient.count({ where }),
       ])
+      const balances = await balancesOf(rows.map((row) => row.id))
       const items = rows.map((row) => ({
         ...toPatient(row),
         visitsCount: row._count.appointments,
         lastVisit: row.appointments[0] ? fromDbDate(row.appointments[0].date) : null,
+        balance: balances.get(row.id) ?? NO_BALANCE,
       }))
       return { items, total }
+    },
+
+    async balance(patientId) {
+      return (await balancesOf([patientId])).get(patientId) ?? NO_BALANCE
     },
 
     async findById(id) {

@@ -8,6 +8,7 @@ import type {
   PatientVisit,
   PatientVisitsPage,
 } from '../../src/services/patients'
+import type { Work } from '../../src/services/works'
 
 /**
  * Clinic patients (public): paginated/filterable table → patient details with visits.
@@ -38,8 +39,44 @@ const patients: PatientListItem[] = Array.from({ length: 25 }, (_, i) => {
     updatedAt: NOW.toISOString(),
     visitsCount: n === 1 ? 12 : 0,
     lastVisit: n === 1 ? '2026-12-10' : null,
+    // Patient 01 still owes money, patient 02 is owed a refund, the rest are settled.
+    balance: { due: n === 1 ? 40 : 0, refund: n === 2 ? 15 : 0 },
   }
 })
+
+/** Patient 01's works: one still to pay, one settled. */
+const works: Work[] = [
+  {
+    id: 'w1',
+    total: 100,
+    paid: 60,
+    remaining: 40,
+    balance: 'due',
+    patientId: 'p1',
+    doctorId: 'd1',
+    workCategoryId: 'c1',
+    patient: { id: 'p1', fullName: 'Patient 01', fileNumber: 'F-001' },
+    doctor: { id: 'd1', name: 'Dr. Sami' },
+    workCategory: { id: 'c1', name: 'Filling' },
+    createdAt: NOW.toISOString(),
+    updatedAt: NOW.toISOString(),
+  },
+  {
+    id: 'w2',
+    total: 50,
+    paid: 50,
+    remaining: 0,
+    balance: 'settled',
+    patientId: 'p1',
+    doctorId: 'd1',
+    workCategoryId: 'c2',
+    patient: { id: 'p1', fullName: 'Patient 01', fileNumber: 'F-001' },
+    doctor: { id: 'd1', name: 'Dr. Sami' },
+    workCategory: { id: 'c2', name: 'Cleaning' },
+    createdAt: NOW.toISOString(),
+    updatedAt: NOW.toISOString(),
+  },
+]
 
 const STATUSES: AppointmentStatus[] = ['COMPLETED', 'COMPLETED', 'MISSED', 'CANCELLED']
 const visits: PatientVisit[] = Array.from({ length: 12 }, (_, i) => ({
@@ -72,6 +109,17 @@ async function mockPatientsApi(page: Page) {
       },
     }),
   )
+
+  await page.route(/\/api\/v1\/works(\?.*)?$/, (route) => {
+    const url = new URL(route.request().url())
+    const patientId = url.searchParams.get('patientId')
+    return route.fulfill({
+      json: pageOf(
+        works.filter((w) => w.patientId === patientId),
+        url,
+      ),
+    })
+  })
 
   await page.route(/\/api\/v1\/patients(\/[^?]*)?(\?.*)?$/, async (route: Route) => {
     const url = new URL(route.request().url())
@@ -132,6 +180,7 @@ async function mockPatientsApi(page: Page) {
         lastVisit: found.lastVisit,
         nextVisit: found.id === 'p1' ? '2026-12-10' : null,
       },
+      balance: found.balance,
     }
     return route.fulfill({ json: body })
   })
@@ -269,6 +318,50 @@ test.describe('clinic: patients', () => {
     await page.getByRole('link', { name: 'All patients' }).click()
     await expect(page).toHaveURL(/\/clinic\/patients\?fullName=patient\+01$/)
     await expect(page.getByRole('searchbox', { name: 'Full name' })).toHaveValue('patient 01')
+  })
+
+  test('rows are yellow when the patient owes money and blue when a refund is due', async ({
+    page,
+  }) => {
+    await mockPatientsApi(page)
+    await page.goto('/clinic/patients')
+    await expect(rows(page)).toHaveCount(20)
+
+    await expect(rows(page).nth(0)).toHaveAttribute('data-balance', 'due')
+    await expect(rows(page).nth(0)).toContainText('Owes $40')
+    await expect(rows(page).nth(1)).toHaveAttribute('data-balance', 'refund')
+    await expect(rows(page).nth(1)).toContainText('Refund $15')
+    await expect(rows(page).nth(2)).toHaveAttribute('data-balance', 'settled')
+  })
+
+  test('the details show the balance and the works as cards that open the work', async ({
+    page,
+  }) => {
+    await mockPatientsApi(page)
+    await page.route(/\/api\/v1\/works\/w1(\?.*)?$/, (route) => route.fulfill({ json: works[0] }))
+    await page.route(/\/api\/v1\/works\/w1\/payments(\?.*)?$/, (route) =>
+      route.fulfill({ json: { data: [], meta: { page: 1, limit: 20, total: 0 } } }),
+    )
+    await page.goto('/clinic/patients/p1')
+
+    const info = page.locator('[data-slot="card"]', {
+      has: page.getByRole('heading', { name: 'Main information' }),
+    })
+    await expect(info).toHaveAttribute('data-balance', 'due')
+    await expect(info).toContainText('Left to pay')
+    await expect(info).toContainText('$40')
+
+    const cards = page.getByRole('list', { name: 'Works of this patient' }).getByRole('link')
+    await expect(cards).toHaveCount(2)
+    await expect(cards.nth(0)).toHaveAttribute('data-balance', 'due')
+    await expect(cards.nth(0)).toContainText('Filling')
+    await expect(cards.nth(0)).toContainText('To pay $40')
+    await expect(cards.nth(1)).toHaveAttribute('data-balance', 'settled')
+
+    await cards.nth(0).click()
+    await expect(page).toHaveURL(/\/clinic\/works\?patientId=p1&work=w1$/)
+    await expect(page.getByRole('dialog')).toContainText('Filling')
+    await expect(page.getByRole('dialog')).toContainText('Left to pay')
   })
 
   test('a patient without visits shows an empty visits table', async ({ page }) => {

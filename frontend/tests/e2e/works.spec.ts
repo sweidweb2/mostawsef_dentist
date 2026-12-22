@@ -1,0 +1,408 @@
+import { expect, type Page, type Route, test } from '@playwright/test'
+
+// The pure money rules come from the shared contract (the app's services pull in Vite env).
+import {
+  balanceOf,
+  maxPaymentAmount,
+  type Payment,
+  type PaymentInput,
+  type Work,
+} from '../../../shared/src/works'
+
+/**
+ * Clinic works (public): table coloured by balance → side sheet with payment CRUD → work CRUD.
+ * The API is a stateful fake that applies the same money rules as the server; clock fixed.
+ */
+
+const NOW = new Date(2026, 11, 22, 10, 0)
+const TODAY = '2026-12-22'
+
+const patients = {
+  p1: { id: 'p1', fullName: 'Lina Haddad', fileNumber: 'F-001', phone: null },
+  p2: { id: 'p2', fullName: 'Omar Khaled', fileNumber: 'F-002', phone: null },
+}
+const doctor = { id: 'd1', name: 'Dr. Sami' }
+const categories = [
+  { id: 'c1', name: 'Filling', price: 100, createdAt: '', updatedAt: '' },
+  { id: 'c2', name: 'Cleaning', price: 30.5, createdAt: '', updatedAt: '' },
+]
+
+type Store = { works: Work[]; payments: Payment[] }
+
+function makeWork(
+  id: string,
+  patient: keyof typeof patients,
+  categoryId: string,
+  total: number,
+  paid: number,
+): Work {
+  const category = categories.find((c) => c.id === categoryId) ?? categories[0]!
+  const remaining = Math.round((total - paid) * 100) / 100
+  return {
+    id,
+    total,
+    paid,
+    remaining,
+    balance: balanceOf(remaining),
+    patientId: patient,
+    doctorId: doctor.id,
+    workCategoryId: category.id,
+    patient: {
+      id: patient,
+      fullName: patients[patient].fullName,
+      fileNumber: patients[patient].fileNumber,
+    },
+    doctor,
+    workCategory: { id: category.id, name: category.name },
+    createdAt: NOW.toISOString(),
+    updatedAt: NOW.toISOString(),
+  }
+}
+
+function seed(): Store {
+  return {
+    works: [
+      makeWork('w1', 'p1', 'c1', 100, 60), // due 40
+      makeWork('w2', 'p2', 'c2', 50, 80), // refund 30
+      makeWork('w3', 'p2', 'c1', 20, 20), // settled
+    ],
+    payments: [
+      {
+        id: 'pay1',
+        workId: 'w1',
+        amount: 60,
+        paidAt: '2026-12-01',
+        notes: 'Cash',
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'pay2',
+        workId: 'w2',
+        amount: 80,
+        paidAt: '2026-12-02',
+        notes: null,
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'pay3',
+        workId: 'w3',
+        amount: 20,
+        paidAt: '2026-12-03',
+        notes: null,
+        createdAt: '',
+        updatedAt: '',
+      },
+    ],
+  }
+}
+
+const pageOf = <T>(rows: T[], url: URL) => {
+  const page = Number(url.searchParams.get('page') ?? 1)
+  const limit = Number(url.searchParams.get('limit') ?? 20)
+  return {
+    data: rows.slice((page - 1) * limit, page * limit),
+    meta: { page, limit, total: rows.length },
+  }
+}
+
+/** Recomputes a work's cached totals from its payments, like the API's transaction does. */
+function sync(store: Store, workId: string): Work {
+  const index = store.works.findIndex((w) => w.id === workId)
+  const work = store.works[index]!
+  const paidCents = store.payments
+    .filter((p) => p.workId === workId)
+    .reduce((sum, p) => sum + Math.round(p.amount * 100), 0)
+  const paid = paidCents / 100
+  const updated = makeWork(work.id, work.patientId as 'p1', work.workCategoryId, work.total, paid)
+  store.works[index] = updated
+  return updated
+}
+
+async function mockWorksApi(page: Page) {
+  const store = seed()
+  let nextId = 1
+
+  await page.route(/\/api\/v1\/doctors(\?.*)?$/, (route) =>
+    route.fulfill({
+      json: {
+        data: [{ ...doctor, phone: null, createdAt: '', updatedAt: '' }],
+        meta: { page: 1, limit: 100, total: 1 },
+      },
+    }),
+  )
+  await page.route(/\/api\/v1\/work-categories(\?.*)?$/, (route) =>
+    route.fulfill({ json: { data: categories, meta: { page: 1, limit: 100, total: 2 } } }),
+  )
+  await page.route(/\/api\/v1\/appointments\/lookups\/patients(\?.*)?$/, (route) =>
+    route.fulfill({ json: { data: Object.values(patients) } }),
+  )
+
+  await page.route(/\/api\/v1\/works(\/.*)?(\?.*)?$/, async (route: Route) => {
+    const req = route.request()
+    const url = new URL(req.url())
+    const [, , , workId, sub, paymentId] = url.pathname.split('/').filter(Boolean)
+    const method = req.method()
+    const body = () => req.postDataJSON() as Record<string, unknown>
+
+    if (!workId) {
+      if (method === 'POST') {
+        const input = body() as { patientId: 'p1'; workCategoryId: string; total: number }
+        const work = makeWork(
+          `new${nextId++}`,
+          input.patientId,
+          input.workCategoryId,
+          input.total,
+          0,
+        )
+        store.works.unshift(work)
+        return route.fulfill({ status: 201, json: work })
+      }
+      const balance = url.searchParams.get('balance')
+      const rows = store.works.filter((w) => !balance || w.balance === balance)
+      return route.fulfill({ json: pageOf(rows, url) })
+    }
+
+    const work = store.works.find((w) => w.id === workId)
+    if (!work)
+      return route.fulfill({
+        status: 404,
+        json: { code: 'WORK_NOT_FOUND', message: 'Work not found' },
+      })
+
+    if (sub !== 'payments') {
+      if (method === 'PATCH') {
+        const input = body() as { total?: number }
+        if (input.total !== undefined) work.total = input.total
+        return route.fulfill({ json: sync(store, work.id) })
+      }
+      return route.fulfill({ json: work })
+    }
+
+    if (method === 'GET') {
+      return route.fulfill({
+        json: pageOf(
+          store.payments.filter((p) => p.workId === workId),
+          url,
+        ),
+      })
+    }
+    const refused = () =>
+      route.fulfill({
+        status: 409,
+        json: {
+          code: 'PAYMENT_EXCEEDS_REMAINING',
+          message: 'The payment is more than what is left to pay on this work',
+        },
+      })
+
+    if (method === 'POST') {
+      const input = body() as PaymentInput
+      if (input.amount > maxPaymentAmount(work)) return refused()
+      const payment: Payment = {
+        id: `pay-new${nextId++}`,
+        workId,
+        ...input,
+        createdAt: '',
+        updatedAt: '',
+      }
+      store.payments.unshift(payment)
+      return route.fulfill({ status: 201, json: { payment, work: sync(store, workId) } })
+    }
+    const payment = store.payments.find((p) => p.id === paymentId)!
+    if (method === 'PATCH') {
+      const input = body() as Partial<PaymentInput>
+      const next = input.amount ?? payment.amount
+      if (next > payment.amount && next > maxPaymentAmount(work, payment.amount)) return refused()
+      Object.assign(payment, input)
+      return route.fulfill({ json: { payment, work: sync(store, workId) } })
+    }
+    store.payments = store.payments.filter((p) => p.id !== paymentId)
+    return route.fulfill({ json: { payment: null, work: sync(store, workId) } })
+  })
+
+  return store
+}
+
+/** CSS, not role: the table stays readable behind the (modal) sheet, in any language. */
+const rows = (page: Page) => page.locator('table tbody tr')
+const sheet = (page: Page) => page.locator('[data-slot="sheet-content"]')
+
+test.describe('clinic: works', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.clock.setFixedTime(NOW)
+  })
+
+  test('lists works coloured by balance and filters them', async ({ page }) => {
+    await mockWorksApi(page)
+    await page.goto('/clinic/works')
+
+    await expect(rows(page)).toHaveCount(3)
+    await expect(rows(page).nth(0)).toHaveAttribute('data-balance', 'due')
+    await expect(rows(page).nth(0)).toContainText('To pay $40')
+    await expect(rows(page).nth(1)).toHaveAttribute('data-balance', 'refund')
+    await expect(rows(page).nth(1)).toContainText('Refund $30')
+    await expect(rows(page).nth(2)).toHaveAttribute('data-balance', 'settled')
+    await expect(rows(page).nth(2)).toContainText('Paid')
+
+    await page.getByRole('combobox', { name: 'Balance' }).click()
+    await page.getByRole('option', { name: 'Refund' }).click()
+    await expect(page).toHaveURL(/balance=refund/)
+    await expect(rows(page)).toHaveCount(1)
+    await expect(rows(page).first()).toContainText('Omar Khaled')
+  })
+
+  test('a row opens the sheet; payments are capped at what is left and update the totals', async ({
+    page,
+  }) => {
+    await mockWorksApi(page)
+    await page.goto('/clinic/works')
+    await rows(page).first().click()
+
+    await expect(page).toHaveURL(/work=w1/)
+    await expect(sheet(page)).toContainText('Filling')
+    await expect(sheet(page)).toContainText('Lina Haddad')
+    await expect(sheet(page)).toContainText('Up to $40')
+    await expect(sheet(page).getByRole('list', { name: 'Payments of this work' })).toContainText(
+      'Cash',
+    )
+
+    const add = sheet(page).getByRole('form', { name: 'Add payment' })
+    const amount = add.getByLabel('Amount (USD)')
+
+    // More than what is left: refused before reaching the server.
+    await amount.fill('40.01')
+    await add.getByRole('button', { name: 'Add payment' }).click()
+    await expect(add).toContainText('At most $40')
+
+    // A date in the future is refused too.
+    await amount.fill('15')
+    await add.getByLabel('Date').fill('2026-12-25')
+    await add.getByRole('button', { name: 'Add payment' }).click()
+    await expect(add).toContainText('Date cannot be in the future')
+
+    await add.getByLabel('Date').fill(TODAY)
+    await add.getByRole('button', { name: 'Add payment' }).click()
+    await expect(sheet(page)).toContainText('Up to $25')
+    const payments = sheet(page).getByRole('list', { name: 'Payments of this work' })
+    await expect(payments.getByRole('listitem')).toHaveCount(2)
+    await expect(rows(page).first()).toContainText('To pay $25')
+
+    // Paying the rest settles the work: no more payment form.
+    await sheet(page)
+      .getByRole('form', { name: 'Add payment' })
+      .getByLabel('Amount (USD)')
+      .fill('25')
+    await sheet(page)
+      .getByRole('form', { name: 'Add payment' })
+      .getByRole('button', { name: 'Add payment' })
+      .click()
+    await expect(sheet(page)).toContainText('Fully paid')
+    await expect(sheet(page).getByRole('form', { name: 'Add payment' })).toHaveCount(0)
+    await expect(rows(page).first()).toHaveAttribute('data-balance', 'settled')
+
+    // Lowering a payment opens the balance again.
+    await payments
+      .getByRole('button', { name: /^Edit payment of/ })
+      .first()
+      .click()
+    const edit = sheet(page).getByRole('form', { name: 'Edit payment' })
+    await edit.getByLabel('Amount (USD)').fill('5')
+    await edit.getByRole('button', { name: 'Save' }).click()
+    await expect(sheet(page)).toContainText('Up to $20')
+
+    // Deleting one too.
+    await payments
+      .getByRole('button', { name: /^Delete payment of/ })
+      .first()
+      .click()
+    await payments.getByRole('button', { name: 'Confirm delete' }).click()
+    await expect(payments.getByRole('listitem')).toHaveCount(2)
+
+    await page.keyboard.press('Escape')
+    await expect(page).not.toHaveURL(/work=/)
+  })
+
+  test('in Arabic the page reads right-to-left and the sheet opens from the left', async ({
+    page,
+  }) => {
+    await mockWorksApi(page)
+    await page.goto('/clinic/settings')
+    await page.getByRole('radio', { name: 'العربية' }).click()
+    await page.goto('/clinic/works')
+
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+    await expect(page.getByRole('heading', { level: 1, name: 'إدارة الأعمال' })).toBeVisible()
+    await expect(rows(page).first()).toContainText('للدفع')
+    await rows(page).first().click()
+    await expect(sheet(page)).toHaveAttribute('data-side', 'left')
+    await expect(sheet(page)).toContainText('الدفعات')
+    await expect(sheet(page)).toContainText('$40')
+  })
+
+  test('a refund work shows the refund hint and only allows lowering payments', async ({
+    page,
+  }) => {
+    await mockWorksApi(page)
+    await page.goto('/clinic/works?work=w2')
+
+    await expect(sheet(page)).toContainText('Refund due')
+    await expect(sheet(page)).toContainText('Paid $30 more than the total')
+    await expect(sheet(page).getByRole('form', { name: 'Add payment' })).toHaveCount(0)
+
+    const payments = sheet(page).getByRole('list', { name: 'Payments of this work' })
+    await payments.getByRole('button', { name: /^Edit payment of/ }).click()
+    const edit = sheet(page).getByRole('form', { name: 'Edit payment' })
+    await edit.getByLabel('Amount (USD)').fill('81')
+    await edit.getByRole('button', { name: 'Save' }).click()
+    await expect(edit).toContainText('At most $80')
+
+    await edit.getByLabel('Amount (USD)').fill('50')
+    await edit.getByRole('button', { name: 'Save' }).click()
+    await expect(sheet(page)).toContainText('Fully paid')
+    await expect(rows(page).nth(1)).toHaveAttribute('data-balance', 'settled')
+  })
+
+  test('creates a work at the list price, then lowering its total below paid turns it blue', async ({
+    page,
+  }) => {
+    await mockWorksApi(page)
+    await page.goto('/clinic/works')
+    await page.getByRole('button', { name: 'New work' }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'New work' })
+    await dialog.getByRole('button', { name: 'Create' }).click()
+    await expect(dialog).toContainText('Choose a patient')
+    await expect(dialog).toContainText('Choose a work')
+
+    await dialog.getByPlaceholder('Search name, file no. or phone').fill('lina')
+    await dialog.getByRole('button', { name: /Lina Haddad/ }).click()
+    await dialog.getByRole('combobox', { name: 'Work' }).click()
+    await page.getByRole('option', { name: 'Cleaning' }).click()
+    await expect(dialog.getByLabel('Total (USD)')).toHaveValue('30.5')
+    await dialog.getByRole('combobox', { name: 'Doctor' }).click()
+    await page.getByRole('option', { name: 'Dr. Sami' }).click()
+    await dialog.getByRole('button', { name: 'Create' }).click()
+
+    // The new work opens in the sheet.
+    await expect(page).toHaveURL(/work=new1/)
+    await expect(sheet(page)).toContainText('Cleaning')
+    const add = sheet(page).getByRole('form', { name: 'Add payment' })
+    await add.getByLabel('Amount (USD)').fill('30.5')
+    await add.getByRole('button', { name: 'Add payment' }).click()
+    await expect(sheet(page)).toContainText('Fully paid')
+
+    await sheet(page).getByRole('button', { name: 'Edit work' }).click()
+    const edit = page.getByRole('dialog', { name: 'Edit work' })
+    await edit.getByLabel('Total (USD)').fill('20')
+    await expect(edit).toContainText('The difference becomes a refund')
+    // A work with payments can't be deleted.
+    await expect(edit.getByRole('button', { name: 'Delete' })).toHaveCount(0)
+    await edit.getByRole('button', { name: 'Save' }).click()
+
+    await expect(sheet(page)).toContainText('Refund due')
+    await expect(sheet(page)).toContainText('$10.50')
+    await expect(rows(page).first()).toHaveAttribute('data-balance', 'refund')
+  })
+})

@@ -1,3 +1,4 @@
+import { cn } from 'cn'
 import { ChevronRight, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
@@ -15,6 +16,8 @@ import { useI18n } from '@/i18n'
 import type { PatientListItem } from '@/services/patients'
 
 import { BLOOD_TYPE_LABELS } from '../appointments/bloodTypes'
+import { BALANCE_TONE, patientBalanceOf } from '../works/balance'
+import { PatientBalanceBadges } from '../works/PatientBalanceBadges'
 import { ageFrom, formatDateKey } from './format'
 
 const COLUMNS = 8
@@ -69,11 +72,19 @@ export function PatientsTable({ rows, isLoading, hrefFor, onOpen }: PatientsTabl
           rows.map((patient) => {
             const age = ageFrom(patient.dateOfBirth, now)
             return (
-              <TableRow key={patient.id} className="cursor-pointer" onClick={() => onOpen(patient)}>
+              <TableRow
+                key={patient.id}
+                data-balance={patientBalanceOf(patient.balance)}
+                className={cn(
+                  'cursor-pointer',
+                  BALANCE_TONE[patientBalanceOf(patient.balance)].row,
+                )}
+                onClick={() => onOpen(patient)}
+              >
                 <TableCell className="font-mono text-xs">
                   <bdi dir="ltr">{patient.fileNumber}</bdi>
                 </TableCell>
-                <TableCell className="max-w-64 truncate font-medium">
+                <TableCell className="max-w-80 truncate font-medium">
                   <Link
                     to={hrefFor(patient)}
                     className="outline-none hover:underline focus-visible:underline"
@@ -81,6 +92,7 @@ export function PatientsTable({ rows, isLoading, hrefFor, onOpen }: PatientsTabl
                   >
                     {patient.fullName}
                   </Link>
+                  <PatientBalanceBadges balance={patient.balance} className="ms-2" />
                 </TableCell>
                 <TableCell className="text-muted-foreground tabular-nums">
                   {patient.phone ? <bdi dir="ltr">{patient.phone}</bdi> : '—'}

@@ -1,0 +1,120 @@
+import { notFound, validationError } from '../../errors/app-error.js'
+import type { AppointmentsRepository } from './appointments.repository.js'
+import type {
+  CreateAppointmentBody,
+  ListAppointmentsQuery,
+  UpdateAppointmentBody,
+} from './appointments.schema.js'
+import { allowedStatuses, localClock, resolveStatus } from './appointments.status.js'
+import type {
+  Appointment,
+  AppointmentWrite,
+  DoctorOption,
+  PatientOption,
+} from './appointments.types.js'
+
+export type AppointmentsService = {
+  list: (query: ListAppointmentsQuery) => Promise<Appointment[]>
+  create: (input: CreateAppointmentBody) => Promise<Appointment>
+  update: (id: string, input: UpdateAppointmentBody) => Promise<Appointment>
+  remove: (id: string) => Promise<void>
+  patientOptions: (search: string) => Promise<PatientOption[]>
+  doctorOptions: () => Promise<DoctorOption[]>
+}
+
+const PATIENT_OPTIONS_LIMIT = 20
+
+const appointmentNotFound = () => notFound('Appointment not found', 'APPOINTMENT_NOT_FOUND')
+
+export function createAppointmentsService(
+  repository: AppointmentsRepository,
+  /** Injectable clock (tests). */
+  clock: () => Date = () => new Date(),
+): AppointmentsService {
+  async function assertRefs(input: { patientId?: string; doctorId?: string }) {
+    const [patientOk, doctorOk] = await Promise.all([
+      input.patientId ? repository.patientExists(input.patientId) : true,
+      input.doctorId ? repository.doctorExists(input.doctorId) : true,
+    ])
+    if (!patientOk) throw validationError('Patient not found', { field: 'patientId' })
+    if (!doctorOk) throw validationError('Doctor not found', { field: 'doctorId' })
+  }
+
+  function finalStatus(args: Parameters<typeof resolveStatus>[0]) {
+    const status = resolveStatus(args)
+    if (!status) {
+      const allowed = allowedStatuses(args.slot, args.now).join(', ')
+      throw validationError(`Status must be one of ${allowed} for this time`, { field: 'status' })
+    }
+    return status
+  }
+
+  return {
+    async list(query) {
+      // "Past = completed": settle pending visits whose time has passed before reading.
+      await repository.completePastPending(localClock(clock()))
+      return repository.findInRange(query.from, query.to)
+    },
+
+    async create(input) {
+      await assertRefs({ patientId: input.patientId, doctorId: input.doctorId })
+      const slot = { date: input.date, startTime: input.startTime, endTime: input.endTime }
+      const status = finalStatus({
+        slot,
+        previous: null,
+        requested: input.status,
+        slotChanged: true,
+        now: clock(),
+      })
+      const write = { ...slot, doctorId: input.doctorId, notes: input.notes ?? null, status }
+      if (input.newPatient) {
+        // New patient from the form: created first, in the same write as the appointment.
+        return repository.createWithNewPatient(input.newPatient, write)
+      }
+      return repository.create({ ...write, patientId: input.patientId! })
+    },
+
+    async update(id, input) {
+      const current = await repository.findById(id)
+      if (!current) throw appointmentNotFound()
+      await assertRefs(input)
+
+      const slot = {
+        date: input.date ?? current.date,
+        startTime: input.startTime ?? current.startTime,
+        endTime: input.endTime ?? current.endTime,
+      }
+      if (slot.endTime <= slot.startTime) {
+        throw validationError('End time must be after start time', { field: 'endTime' })
+      }
+      const slotChanged =
+        slot.date !== current.date ||
+        slot.startTime !== current.startTime ||
+        slot.endTime !== current.endTime
+
+      const next: AppointmentWrite = {
+        ...slot,
+        patientId: input.patientId ?? current.patientId,
+        doctorId: input.doctorId ?? current.doctorId,
+        notes: input.notes === undefined ? current.notes : input.notes,
+        status: finalStatus({
+          slot,
+          previous: current.status,
+          requested: input.status,
+          slotChanged,
+          now: clock(),
+        }),
+      }
+      const updated = await repository.update(id, next)
+      if (!updated) throw appointmentNotFound()
+      return updated
+    },
+
+    async remove(id) {
+      if (!(await repository.delete(id))) throw appointmentNotFound()
+    },
+
+    patientOptions: (search) => repository.searchPatients(search, PATIENT_OPTIONS_LIMIT),
+    doctorOptions: () => repository.listDoctors(),
+  }
+}

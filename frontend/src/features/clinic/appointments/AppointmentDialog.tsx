@@ -1,0 +1,519 @@
+import { type FormEvent, useEffect, useMemo, useState } from 'react'
+import { Search, Trash2, UserPlus } from 'lucide-react'
+import { z } from 'zod'
+
+import { Field, FieldError, FieldGroup, FieldLabel, Form } from '@/components/forms'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
+import { type FieldErrors, parseForm } from '@/lib/form'
+import type {
+  AppointmentStatus,
+  BloodType,
+  DoctorOption,
+  NewPatientInput,
+  PatientOption,
+} from '@/services/appointments'
+
+import { BLOOD_TYPE_LABELS } from './bloodTypes'
+import { PatientPicker } from './PatientPicker'
+import { allowedStatuses, STATUS_META, statusForSlot } from './status'
+import type { CalendarAppointment } from './useAppointments'
+
+/** What the form submits (validated); the page turns it into an optimistic mutation. */
+export type AppointmentFormValues = {
+  date: string
+  startTime: string
+  endTime: string
+  doctor: DoctorOption
+  status: AppointmentStatus
+  notes: string | null
+} & ({ patient: PatientOption; newPatient: null } | { patient: null; newPatient: NewPatientInput })
+
+type NewPatientState = {
+  fullName: string
+  fileNumber: string
+  phone: string
+  motherName: string
+  dateOfBirth: string
+  bloodType: BloodType | ''
+}
+
+const EMPTY_NEW_PATIENT: NewPatientState = {
+  fullName: '',
+  fileNumber: '',
+  phone: '',
+  motherName: '',
+  dateOfBirth: '',
+  bloodType: '',
+}
+
+export type AppointmentDialogState =
+  | { mode: 'create'; date: string; startTime: string; endTime: string }
+  | { mode: 'edit'; appointment: CalendarAppointment }
+  | null
+
+type FormState = {
+  date: string
+  startTime: string
+  endTime: string
+  patientMode: 'existing' | 'new'
+  patient: PatientOption | null
+  newPatient: NewPatientState
+  doctorId: string
+  status: AppointmentStatus
+  notes: string
+}
+
+const formSchema = z
+  .object({
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date is required'),
+    startTime: z.string().regex(/^\d{2}:\d{2}$/, 'Start time is required'),
+    endTime: z.string().regex(/^\d{2}:\d{2}$/, 'End time is required'),
+    patientMode: z.enum(['existing', 'new']),
+    patient: z.object({ id: z.string() }, { message: 'Choose a patient' }).nullable(),
+    newPatient: z.object({
+      fullName: z.string(),
+      fileNumber: z.string(),
+      phone: z.string().max(40, 'Phone is too long'),
+      motherName: z.string().max(120, 'Name is too long'),
+      dateOfBirth: z.string(),
+      bloodType: z.string(),
+    }),
+    doctorId: z.string().min(1, 'Choose a doctor'),
+    status: z.string(),
+    notes: z.string().max(2000, 'Notes are too long'),
+  })
+  .refine((v) => v.patientMode === 'new' || v.patient !== null, {
+    message: 'Choose a patient',
+    path: ['patient'],
+  })
+  .refine((v) => v.patientMode === 'existing' || v.newPatient.fullName.trim() !== '', {
+    message: 'Full name is required',
+    path: ['newFullName'],
+  })
+  .refine((v) => v.patientMode === 'existing' || v.newPatient.fileNumber.trim() !== '', {
+    message: 'File number is required',
+    path: ['newFileNumber'],
+  })
+  .refine((v) => v.endTime > v.startTime, {
+    message: 'End time must be after start time',
+    path: ['endTime'],
+  })
+
+type FormField =
+  | 'date'
+  | 'startTime'
+  | 'endTime'
+  | 'patient'
+  | 'newFullName'
+  | 'newFileNumber'
+  | 'doctorId'
+  | 'status'
+  | 'notes'
+
+const orNull = (v: string) => (v.trim() ? v.trim() : null)
+
+function initialState(state: NonNullable<AppointmentDialogState>, now: Date): FormState {
+  if (state.mode === 'edit') {
+    const a = state.appointment
+    return {
+      date: a.date,
+      startTime: a.startTime,
+      endTime: a.endTime,
+      patientMode: 'existing',
+      patient: { ...a.patient, phone: null },
+      newPatient: EMPTY_NEW_PATIENT,
+      doctorId: a.doctorId,
+      status: a.status,
+      notes: a.notes ?? '',
+    }
+  }
+  const slot = { date: state.date, startTime: state.startTime, endTime: state.endTime }
+  return {
+    ...slot,
+    patientMode: 'existing',
+    patient: null,
+    newPatient: EMPTY_NEW_PATIENT,
+    doctorId: '',
+    status: statusForSlot(slot, null, now),
+    notes: '',
+  }
+}
+
+type AppointmentDialogProps = {
+  state: AppointmentDialogState
+  doctors: DoctorOption[]
+  onClose: () => void
+  onSubmit: (values: AppointmentFormValues) => void
+  onDelete: (id: string) => void
+}
+
+/** Create / edit / delete an appointment. Submitting closes at once — the save is optimistic. */
+export function AppointmentDialog({
+  state,
+  doctors,
+  onClose,
+  onSubmit,
+  onDelete,
+}: AppointmentDialogProps) {
+  const [form, setForm] = useState<FormState | null>(null)
+  const [errors, setErrors] = useState<FieldErrors<FormField>>({})
+  const [confirmDelete, setConfirmDelete] = useState(false)
+
+  useEffect(() => {
+    setForm(state ? initialState(state, new Date()) : null)
+    setErrors({})
+    setConfirmDelete(false)
+  }, [state])
+
+  const slot = form ? { date: form.date, startTime: form.startTime, endTime: form.endTime } : null
+  const statusOptions = useMemo(
+    () => (slot && slot.date && slot.endTime ? allowedStatuses(slot, new Date()) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- recompute when the slot changes
+    [slot?.date, slot?.startTime, slot?.endTime],
+  )
+
+  // Moving the time keeps the status valid: an unavailable choice falls back to the automatic one.
+  useEffect(() => {
+    if (!form || statusOptions.length === 0 || statusOptions.includes(form.status)) return
+    const previous = state?.mode === 'edit' ? state.appointment.status : null
+    setForm({ ...form, status: statusForSlot(form, previous, new Date()) })
+  }, [form, statusOptions, state])
+
+  if (!state || !form) {
+    return <Dialog open={false} />
+  }
+
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
+    setForm((prev) => (prev ? { ...prev, [key]: value } : prev))
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    if (!form) return
+    const parsed = parseForm(formSchema, form)
+    if (!parsed.success) {
+      setErrors(parsed.fieldErrors)
+      return
+    }
+    const doctor = doctors.find((d) => d.id === form.doctorId)
+    if (!doctor) {
+      setErrors({ doctorId: 'Choose a doctor' })
+      return
+    }
+    const common = {
+      date: form.date,
+      startTime: form.startTime,
+      endTime: form.endTime,
+      doctor,
+      status: form.status,
+      notes: orNull(form.notes),
+    }
+    if (form.patientMode === 'new') {
+      const np = form.newPatient
+      onSubmit({
+        ...common,
+        patient: null,
+        newPatient: {
+          fullName: np.fullName.trim(),
+          fileNumber: np.fileNumber.trim(),
+          phone: orNull(np.phone),
+          motherName: orNull(np.motherName),
+          dateOfBirth: np.dateOfBirth || null,
+          bloodType: np.bloodType || null,
+        },
+      })
+    } else if (form.patient) {
+      onSubmit({ ...common, patient: form.patient, newPatient: null })
+    }
+  }
+
+  const isEdit = state.mode === 'edit'
+  const isNewPatient = form.patientMode === 'new'
+  const setNew = <K extends keyof NewPatientState>(key: K, value: NewPatientState[K]) =>
+    setForm((prev) => (prev ? { ...prev, newPatient: { ...prev.newPatient, [key]: value } } : prev))
+  const doctorItems = Object.fromEntries(doctors.map((d) => [d.id, d.name]))
+  const statusItems = Object.fromEntries(
+    statusOptions.map((s) => [s, STATUS_META[s].label]),
+  ) as Record<string, string>
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{isEdit ? 'Edit appointment' : 'New appointment'}</DialogTitle>
+          <DialogDescription>
+            {isEdit
+              ? 'Change the details, or delete the appointment.'
+              : 'Pick the patient and doctor for this time.'}
+          </DialogDescription>
+        </DialogHeader>
+
+        <Form onSubmit={submit} noValidate className="gap-4">
+          <FieldGroup>
+            <Field data-invalid={Boolean(errors.patient) || undefined}>
+              <FieldLabel htmlFor={isNewPatient ? 'new-patient-name' : 'appointment-patient'}>
+                {isNewPatient ? 'New patient' : 'Patient'}
+              </FieldLabel>
+              <div className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  {isNewPatient ? (
+                    <NewPatientFields value={form.newPatient} onChange={setNew} errors={errors} />
+                  ) : (
+                    <PatientPicker
+                      id="appointment-patient"
+                      value={form.patient}
+                      onChange={(p) => set('patient', p)}
+                      invalid={Boolean(errors.patient)}
+                    />
+                  )}
+                </div>
+                {isEdit ? null : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label={isNewPatient ? 'Pick an existing patient' : 'Add a new patient'}
+                    title={isNewPatient ? 'Pick an existing patient' : 'Add a new patient'}
+                    aria-pressed={isNewPatient}
+                    onClick={() => {
+                      set('patientMode', isNewPatient ? 'existing' : 'new')
+                      setErrors({})
+                    }}
+                  >
+                    {isNewPatient ? <Search aria-hidden /> : <UserPlus aria-hidden />}
+                  </Button>
+                )}
+              </div>
+              <FieldError>{errors.patient}</FieldError>
+            </Field>
+
+            <Field data-invalid={Boolean(errors.doctorId) || undefined}>
+              <FieldLabel htmlFor="appointment-doctor">Doctor</FieldLabel>
+              <Select
+                items={doctorItems}
+                value={form.doctorId || null}
+                onValueChange={(v) => set('doctorId', (v as string | null) ?? '')}
+              >
+                <SelectTrigger
+                  id="appointment-doctor"
+                  className="w-full"
+                  aria-invalid={Boolean(errors.doctorId) || undefined}
+                >
+                  <SelectValue
+                    placeholder={doctors.length ? 'Choose a doctor' : 'No doctors yet'}
+                  />
+                </SelectTrigger>
+                <SelectContent>
+                  {doctors.map((d) => (
+                    <SelectItem key={d.id} value={d.id}>
+                      {d.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <FieldError>{errors.doctorId}</FieldError>
+            </Field>
+
+            <div className="grid grid-cols-3 gap-3">
+              <Field data-invalid={Boolean(errors.date) || undefined}>
+                <FieldLabel htmlFor="appointment-date">Date</FieldLabel>
+                <Input
+                  id="appointment-date"
+                  type="date"
+                  value={form.date}
+                  onChange={(e) => set('date', e.target.value)}
+                />
+                <FieldError>{errors.date}</FieldError>
+              </Field>
+              <Field data-invalid={Boolean(errors.startTime) || undefined}>
+                <FieldLabel htmlFor="appointment-start">Start</FieldLabel>
+                <Input
+                  id="appointment-start"
+                  type="time"
+                  step={300}
+                  value={form.startTime}
+                  onChange={(e) => set('startTime', e.target.value)}
+                />
+                <FieldError>{errors.startTime}</FieldError>
+              </Field>
+              <Field data-invalid={Boolean(errors.endTime) || undefined}>
+                <FieldLabel htmlFor="appointment-end">End</FieldLabel>
+                <Input
+                  id="appointment-end"
+                  type="time"
+                  step={300}
+                  value={form.endTime}
+                  onChange={(e) => set('endTime', e.target.value)}
+                />
+                <FieldError>{errors.endTime}</FieldError>
+              </Field>
+            </div>
+
+            <Field>
+              <FieldLabel htmlFor="appointment-status">Status</FieldLabel>
+              <Select
+                items={statusItems}
+                value={form.status}
+                onValueChange={(v) => v && set('status', v as AppointmentStatus)}
+              >
+                <SelectTrigger id="appointment-status" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {statusOptions.map((s) => (
+                    <SelectItem key={s} value={s}>
+                      <span
+                        className="size-2 rounded-full"
+                        style={{ backgroundColor: STATUS_META[s].color }}
+                        aria-hidden
+                      />
+                      {STATUS_META[s].label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+
+            <Field data-invalid={Boolean(errors.notes) || undefined}>
+              <FieldLabel htmlFor="appointment-notes">Notes</FieldLabel>
+              <Textarea
+                id="appointment-notes"
+                rows={3}
+                value={form.notes}
+                onChange={(e) => set('notes', e.target.value)}
+              />
+              <FieldError>{errors.notes}</FieldError>
+            </Field>
+          </FieldGroup>
+
+          <DialogFooter className="sm:justify-between">
+            {isEdit ? (
+              confirmDelete ? (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  onClick={() => onDelete(state.appointment.id)}
+                >
+                  <Trash2 aria-hidden />
+                  Confirm delete
+                </Button>
+              ) : (
+                <Button type="button" variant="ghost" onClick={() => setConfirmDelete(true)}>
+                  <Trash2 aria-hidden />
+                  Delete
+                </Button>
+              )
+            ) : (
+              <span />
+            )}
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button type="submit">{isEdit ? 'Save' : 'Create'}</Button>
+            </div>
+          </DialogFooter>
+        </Form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+type NewPatientFieldsProps = {
+  value: NewPatientState
+  onChange: <K extends keyof NewPatientState>(key: K, value: NewPatientState[K]) => void
+  errors: FieldErrors<FormField>
+}
+
+/** Patient details typed in the appointment form; the API creates the patient, then the visit. */
+function NewPatientFields({ value, onChange, errors }: NewPatientFieldsProps) {
+  const bloodItems = Object.fromEntries(Object.entries(BLOOD_TYPE_LABELS))
+  return (
+    <div className="grid grid-cols-2 gap-3 rounded-lg border border-dashed border-border p-3">
+      <Field className="col-span-2" data-invalid={Boolean(errors.newFullName) || undefined}>
+        <FieldLabel htmlFor="new-patient-name">Full name</FieldLabel>
+        <Input
+          id="new-patient-name"
+          value={value.fullName}
+          onChange={(e) => onChange('fullName', e.target.value)}
+          aria-invalid={Boolean(errors.newFullName) || undefined}
+          autoFocus
+        />
+        <FieldError>{errors.newFullName}</FieldError>
+      </Field>
+      <Field data-invalid={Boolean(errors.newFileNumber) || undefined}>
+        <FieldLabel htmlFor="new-patient-file">File no.</FieldLabel>
+        <Input
+          id="new-patient-file"
+          value={value.fileNumber}
+          onChange={(e) => onChange('fileNumber', e.target.value)}
+          aria-invalid={Boolean(errors.newFileNumber) || undefined}
+        />
+        <FieldError>{errors.newFileNumber}</FieldError>
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="new-patient-phone">Phone</FieldLabel>
+        <Input
+          id="new-patient-phone"
+          type="tel"
+          value={value.phone}
+          onChange={(e) => onChange('phone', e.target.value)}
+        />
+      </Field>
+      <Field className="col-span-2">
+        <FieldLabel htmlFor="new-patient-mother">Mother&apos;s name</FieldLabel>
+        <Input
+          id="new-patient-mother"
+          value={value.motherName}
+          onChange={(e) => onChange('motherName', e.target.value)}
+        />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="new-patient-dob">Date of birth</FieldLabel>
+        <Input
+          id="new-patient-dob"
+          type="date"
+          value={value.dateOfBirth}
+          onChange={(e) => onChange('dateOfBirth', e.target.value)}
+        />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="new-patient-blood">Blood type</FieldLabel>
+        <Select
+          items={bloodItems}
+          value={value.bloodType || null}
+          onValueChange={(v) =>
+            onChange('bloodType', ((v as string | null) ?? '') as BloodType | '')
+          }
+        >
+          <SelectTrigger id="new-patient-blood" className="w-full">
+            <SelectValue placeholder="Unknown" />
+          </SelectTrigger>
+          <SelectContent>
+            {Object.entries(BLOOD_TYPE_LABELS).map(([key, label]) => (
+              <SelectItem key={key} value={key}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Field>
+    </div>
+  )
+}

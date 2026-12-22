@@ -15,7 +15,11 @@ test.describe('clinic: public area', () => {
     await page.goto('/clinic')
 
     const nav = page.getByRole('navigation', { name: 'Clinic' })
-    await expect(nav.getByRole('link')).toHaveText(['Appointments', 'Analytics', 'Settings'])
+    await expect(nav.getByRole('link')).toHaveText([
+      'Appointments',
+      'Analytics',
+      'Settings',
+    ])
 
     // Pinned to the bottom of the window.
     const box = await nav.boundingBox()
@@ -42,8 +46,14 @@ test.describe('clinic: public area', () => {
     await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
   })
 
-  test('the clinic links back to sign-in', async ({ page }) => {
+  test('has no top bar; Settings links back to sign-in', async ({ page }) => {
     await page.goto('/clinic')
+    await expect(page.locator('header')).toHaveCount(0)
+
+    await page
+      .getByRole('navigation', { name: 'Clinic' })
+      .getByRole('link', { name: 'Settings' })
+      .click()
 
     await page.getByRole('link', { name: 'Sign in' }).click()
 

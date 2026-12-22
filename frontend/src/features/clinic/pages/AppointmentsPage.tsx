@@ -1,13 +1,195 @@
-import { PageContainer, PageHeader } from '@/components/layout'
-import { useDocumentTitle } from '@/hooks/useDocumentTitle'
+import { useCallback, useMemo, useState } from 'react'
+import { Plus } from 'lucide-react'
 
-/** Clinic · Appointments (public) — intentionally empty for now. */
+import {
+  AppCalendar,
+  type DateSelectInfo,
+  type EventClickInfo,
+  type EventInput,
+} from '@/components/calendar'
+import { useDocumentTitle } from '@/hooks/useDocumentTitle'
+import { useRemoteData } from '@/hooks/useRemoteData'
+import { listDoctorOptions } from '@/services/appointments'
+
+import {
+  AppointmentDialog,
+  type AppointmentDialogState,
+  type AppointmentFormValues,
+} from '../appointments/AppointmentDialog'
+import { STATUS_META, toDateKey, toTimeKey } from '../appointments/status'
+import {
+  type CalendarAppointment,
+  isTempId,
+  useAppointments,
+} from '../appointments/useAppointments'
+
+/** Minimal shape of FullCalendar's event in drop / resize callbacks. */
+type MovedEvent = { id: string; start: Date | null; end: Date | null }
+
+/** A slot the API accepts: start and end on the same day. */
+function slotOf(start: Date, end: Date) {
+  return { date: toDateKey(start), startTime: toTimeKey(start), endTime: toTimeKey(end) }
+}
+const sameDay = (start: Date, end: Date) => toDateKey(start) === toDateKey(end)
+
+function toEvent(a: CalendarAppointment): EventInput {
+  return {
+    id: a.id,
+    title: `${a.patient.fullName} · ${a.doctor.name}`,
+    start: `${a.date}T${a.startTime}`,
+    end: `${a.date}T${a.endTime}`,
+    color: STATUS_META[a.status].color,
+    // Unsaved creates can't be moved until the server has given them an id.
+    editable: !isTempId(a.id),
+    className: a.optimistic ? 'opacity-70' : undefined,
+    extendedProps: { status: a.status },
+  }
+}
+
+/** Next round half hour from now, for the "New appointment" button. */
+function nextHalfHourSlot() {
+  const start = new Date()
+  start.setSeconds(0, 0)
+  start.setMinutes(start.getMinutes() < 30 ? 30 : 60)
+  const end = new Date(start.getTime() + 30 * 60_000)
+  return sameDay(start, end)
+    ? slotOf(start, end)
+    : { date: toDateKey(start), startTime: '09:00', endTime: '09:30' }
+}
+
+const pickPatient = (p: { id: string; fullName: string; fileNumber: string }) => ({
+  id: p.id,
+  fullName: p.fullName,
+  fileNumber: p.fileNumber,
+})
+
+/** Clinic · Appointments — FullCalendar with optimistic create / edit / drag / resize / delete. */
 export function AppointmentsPage() {
   useDocumentTitle('Appointments')
+  const { items, status, showRange, create, update, remove } = useAppointments()
+  const doctors = useRemoteData(listDoctorOptions)
+  const [dialog, setDialog] = useState<AppointmentDialogState>(null)
+
+  const events = useMemo(() => items.map(toEvent), [items])
+
+  const onMove = useCallback(
+    (event: MovedEvent) => {
+      if (!event.start || !event.end) return
+      void update(event.id, slotOf(event.start, event.end))
+    },
+    [update],
+  )
+
+  function onSelect(info: DateSelectInfo) {
+    const slot = info.allDay
+      ? { date: toDateKey(info.start), startTime: '09:00', endTime: '09:30' }
+      : slotOf(info.start, info.end)
+    setDialog({ mode: 'create', ...slot })
+  }
+
+  function onEventClick(info: EventClickInfo) {
+    const appointment = items.find((a) => a.id === info.event.id)
+    if (appointment && !isTempId(appointment.id)) setDialog({ mode: 'edit', appointment })
+  }
+
+  function onSubmit(values: AppointmentFormValues) {
+    const slotAndDetails = {
+      date: values.date,
+      startTime: values.startTime,
+      endTime: values.endTime,
+      doctorId: values.doctor.id,
+      status: values.status,
+      notes: values.notes,
+    }
+    if (dialog?.mode === 'edit' && values.patient) {
+      void update(
+        dialog.appointment.id,
+        { ...slotAndDetails, patientId: values.patient.id },
+        { patient: pickPatient(values.patient), doctor: values.doctor },
+      )
+    } else if (values.newPatient) {
+      // New patient: the API creates them first, then the appointment.
+      void create(
+        { ...slotAndDetails, newPatient: values.newPatient },
+        {
+          patient: {
+            id: '',
+            fullName: values.newPatient.fullName,
+            fileNumber: values.newPatient.fileNumber,
+          },
+          doctor: values.doctor,
+        },
+      )
+    } else if (values.patient) {
+      void create(
+        { ...slotAndDetails, patientId: values.patient.id },
+        { patient: pickPatient(values.patient), doctor: values.doctor },
+      )
+    }
+    setDialog(null)
+  }
+
+  const openCreate = () => setDialog({ mode: 'create', ...nextHalfHourSlot() })
 
   return (
-    <PageContainer>
-      <PageHeader title="Appointments" />
-    </PageContainer>
+    // Fills the page above the clinic's fixed bottom bar (the layout pads the bottom by 5rem).
+    <div className="flex h-[calc(100svh-5rem)] flex-col px-3 pt-3">
+      <h1 className="sr-only">Appointments</h1>
+      <div
+        className="min-h-[420px] flex-1"
+        data-testid="appointments-calendar"
+        aria-busy={status === 'loading'}
+      >
+        <AppCalendar
+          height="100%"
+          initialView="timeGridWeek"
+          headerToolbar={{
+            start: 'prev,next today',
+            center: 'title add',
+            end: 'dayGridMonth,timeGridWeek,timeGridDay,listWeek',
+          }}
+          buttons={{
+            add: {
+              hint: 'New appointment',
+              display: 'icon',
+              iconContent: () => <Plus className="size-5" aria-hidden />,
+              click: openCreate,
+            },
+          }}
+          events={events}
+          editable
+          selectable
+          selectMirror
+          nowIndicator
+          allDaySlot={false}
+          slotMinTime="07:00:00"
+          slotMaxTime="23:00:00"
+          scrollTime="08:00:00"
+          snapDuration="00:15:00"
+          dayMaxEvents
+          // Appointments live within one day.
+          eventAllow={(span) => sameDay(span.start, new Date(span.end.getTime() - 1))}
+          selectAllow={(span) =>
+            span.allDay || sameDay(span.start, new Date(span.end.getTime() - 1))
+          }
+          datesSet={(info) => showRange({ from: toDateKey(info.start), to: toDateKey(info.end) })}
+          select={onSelect}
+          eventClick={onEventClick}
+          eventDrop={(info) => onMove(info.event)}
+          eventResize={(info) => onMove(info.event)}
+        />
+      </div>
+
+      <AppointmentDialog
+        state={dialog}
+        doctors={doctors.status === 'success' ? doctors.data : []}
+        onClose={() => setDialog(null)}
+        onSubmit={onSubmit}
+        onDelete={(id) => {
+          void remove(id)
+          setDialog(null)
+        }}
+      />
+    </div>
   )
 }

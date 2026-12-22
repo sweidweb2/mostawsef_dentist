@@ -1,0 +1,253 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+
+import { AppError } from '../../src/errors/app-error.js'
+import type { AppointmentsRepository } from '../../src/modules/appointments/appointments.repository.js'
+import { createAppointmentsService } from '../../src/modules/appointments/appointments.service.js'
+import type {
+  Appointment,
+  AppointmentWrite,
+} from '../../src/modules/appointments/appointments.types.js'
+
+const NOW = new Date(2026, 11, 22, 10, 0) // local 2026-12-22 10:00
+
+/** In-memory repository: enough to exercise the service rules without a database. */
+function fakeRepository() {
+  const rows = new Map<string, Appointment>()
+  let seq = 0
+  const toRow = (id: string, input: AppointmentWrite): Appointment => ({
+    id,
+    ...input,
+    patient: { id: input.patientId, fullName: 'Pat', fileNumber: 'F1' },
+    doctor: { id: input.doctorId, name: 'Doc' },
+    createdAt: NOW.toISOString(),
+    updatedAt: NOW.toISOString(),
+  })
+  const settled: Array<{ date: string; time: string }> = []
+  const created: Array<{ id: string; fullName: string; fileNumber: string }> = []
+
+  const repo: AppointmentsRepository = {
+    async findInRange(from, to) {
+      return [...rows.values()].filter((r) => r.date >= from && r.date < to)
+    },
+    async findById(id) {
+      return rows.get(id) ?? null
+    },
+    async create(input) {
+      const row = toRow(`a${++seq}`, input)
+      rows.set(row.id, row)
+      return row
+    },
+    async createWithNewPatient(patient, input) {
+      if (patient.fileNumber === 'TAKEN') {
+        throw new AppError('PATIENT_FILE_NUMBER_TAKEN', 'taken', 409)
+      }
+      const patientId = `p-new-${++seq}`
+      created.push({ id: patientId, ...patient })
+      const row = { ...toRow(`a${++seq}`, { ...input, patientId }) }
+      row.patient = { id: patientId, fullName: patient.fullName, fileNumber: patient.fileNumber }
+      rows.set(row.id, row)
+      return row
+    },
+    async update(id, input) {
+      if (!rows.has(id)) return null
+      const row = toRow(id, input)
+      rows.set(id, row)
+      return row
+    },
+    async delete(id) {
+      return rows.delete(id)
+    },
+    async completePastPending(now) {
+      settled.push(now)
+      return 0
+    },
+    async searchPatients() {
+      return []
+    },
+    async listDoctors() {
+      return []
+    },
+    async patientExists(id) {
+      return id === 'p1'
+    },
+    async doctorExists(id) {
+      return id === 'd1'
+    },
+  }
+  return { repo, rows, settled, created }
+}
+
+const base = { patientId: 'p1', doctorId: 'd1' }
+
+async function expectAppError(promise: Promise<unknown>, status: number) {
+  await expect(promise).rejects.toBeInstanceOf(AppError)
+  await promise.catch((error: AppError) => expect(error.status).toBe(status))
+}
+
+describe('appointments service', () => {
+  let fake: ReturnType<typeof fakeRepository>
+  let service: ReturnType<typeof createAppointmentsService>
+
+  beforeEach(() => {
+    fake = fakeRepository()
+    service = createAppointmentsService(fake.repo, () => NOW)
+  })
+
+  it('creates future appointments as PENDING and past ones as COMPLETED', async () => {
+    const future = await service.create({
+      ...base,
+      date: '2026-12-23',
+      startTime: '09:00',
+      endTime: '09:30',
+    })
+    const past = await service.create({
+      ...base,
+      date: '2026-12-21',
+      startTime: '09:00',
+      endTime: '09:30',
+    })
+    expect(future.status).toBe('PENDING')
+    expect(past.status).toBe('COMPLETED')
+  })
+
+  it('keeps an explicit status that fits the time, rejects one that does not', async () => {
+    const missed = await service.create({
+      ...base,
+      date: '2026-12-21',
+      startTime: '09:00',
+      endTime: '09:30',
+      status: 'MISSED',
+    })
+    expect(missed.status).toBe('MISSED')
+
+    await expectAppError(
+      service.create({
+        ...base,
+        date: '2026-12-23',
+        startTime: '09:00',
+        endTime: '09:30',
+        status: 'COMPLETED',
+      }),
+      400,
+    )
+  })
+
+  it('creates a new patient together with the appointment', async () => {
+    const a = await service.create({
+      doctorId: 'd1',
+      date: '2026-12-23',
+      startTime: '09:00',
+      endTime: '09:30',
+      newPatient: {
+        fullName: 'New Person',
+        fileNumber: 'F-9',
+        phone: null,
+        motherName: null,
+        dateOfBirth: null,
+        bloodType: null,
+      },
+    })
+    expect(a).toMatchObject({
+      status: 'PENDING',
+      patient: { fullName: 'New Person', fileNumber: 'F-9' },
+    })
+    expect(fake.created).toHaveLength(1)
+  })
+
+  it('a taken file number is a 409 and creates nothing', async () => {
+    await expectAppError(
+      service.create({
+        doctorId: 'd1',
+        date: '2026-12-23',
+        startTime: '09:00',
+        endTime: '09:30',
+        newPatient: {
+          fullName: 'Dup',
+          fileNumber: 'TAKEN',
+          phone: null,
+          motherName: null,
+          dateOfBirth: null,
+          bloodType: null,
+        },
+      }),
+      409,
+    )
+    expect(fake.rows.size).toBe(0)
+  })
+
+  it('rejects unknown patients / doctors', async () => {
+    await expectAppError(
+      service.create({
+        patientId: 'nope',
+        doctorId: 'd1',
+        date: '2026-12-23',
+        startTime: '09:00',
+        endTime: '09:30',
+      }),
+      400,
+    )
+  })
+
+  it('moving recalculates the status (drag / resize)', async () => {
+    const a = await service.create({
+      ...base,
+      date: '2026-12-21',
+      startTime: '09:00',
+      endTime: '09:30',
+      status: 'MISSED',
+    })
+
+    // Moved within the past: stays MISSED.
+    expect((await service.update(a.id, { date: '2026-12-20' })).status).toBe('MISSED')
+    // Moved to the future: back to PENDING.
+    expect((await service.update(a.id, { date: '2026-12-24' })).status).toBe('PENDING')
+    // Moved back to the past (it is PENDING now): COMPLETED.
+    expect((await service.update(a.id, { date: '2026-12-19' })).status).toBe('COMPLETED')
+  })
+
+  it('resizing keeps the date and validates the range', async () => {
+    const a = await service.create({
+      ...base,
+      date: '2026-12-23',
+      startTime: '09:00',
+      endTime: '09:30',
+    })
+    const resized = await service.update(a.id, { endTime: '10:15' })
+    expect(resized).toMatchObject({ startTime: '09:00', endTime: '10:15', status: 'PENDING' })
+
+    await expectAppError(service.update(a.id, { endTime: '08:00' }), 400)
+  })
+
+  it('editing only notes keeps a CANCELLED future appointment cancelled', async () => {
+    const a = await service.create({
+      ...base,
+      date: '2026-12-23',
+      startTime: '09:00',
+      endTime: '09:30',
+      status: 'CANCELLED',
+    })
+    const edited = await service.update(a.id, { notes: 'called to cancel' })
+    expect(edited).toMatchObject({ status: 'CANCELLED', notes: 'called to cancel' })
+  })
+
+  it('settles past pending visits before listing', async () => {
+    await service.list({ from: '2026-12-21', to: '2026-12-28' })
+    expect(fake.settled).toEqual([{ date: '2026-12-22', time: '10:00' }])
+  })
+
+  it('404s on unknown ids for update and delete', async () => {
+    await expectAppError(service.update('missing', { notes: 'x' }), 404)
+    await expectAppError(service.remove('missing'), 404)
+  })
+
+  it('deletes', async () => {
+    const a = await service.create({
+      ...base,
+      date: '2026-12-23',
+      startTime: '09:00',
+      endTime: '09:30',
+    })
+    await service.remove(a.id)
+    expect(fake.rows.size).toBe(0)
+  })
+})

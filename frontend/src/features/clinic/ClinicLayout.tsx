@@ -1,9 +1,6 @@
 import { cn } from 'cn'
-import { CalendarDays, ChartColumn, LogIn, type LucideIcon, Settings } from 'lucide-react'
-import { Link, NavLink, Outlet } from 'react-router-dom'
-
-import { buttonVariants } from '@/components/ui/button'
-import { APP_NAME } from '@/lib/appConfig'
+import { CalendarDays, ChartColumn, type LucideIcon, Settings } from 'lucide-react'
+import { NavLink, Outlet } from 'react-router-dom'
 
 import { CLINIC_PATHS } from './paths'
 
@@ -18,21 +15,11 @@ const NAV_ITEMS: readonly ClinicNavItem[] = [
 /**
  * Clinic shell — public on purpose: the app runs on the clinic's own machine, so the
  * day-to-day clinic pages open without signing in (no route guard here).
- * Layout: slim top bar + the current page + a fixed bottom navigation bar.
+ * Layout: the current page + a fixed bottom navigation bar (no top bar; sign-in is in Settings).
  */
 export function ClinicLayout() {
   return (
     <div className="flex min-h-svh flex-col bg-background">
-      <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center justify-between border-b bg-background px-4">
-        <span className="font-semibold tracking-tight">
-          {APP_NAME} <span className="font-normal text-muted-foreground">· Clinic</span>
-        </span>
-        <Link to="/login" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
-          <LogIn aria-hidden />
-          Sign in
-        </Link>
-      </header>
-
       {/* Bottom padding keeps page content clear of the fixed bottom bar. */}
       <main className="flex-1 pb-20">
         <Outlet />

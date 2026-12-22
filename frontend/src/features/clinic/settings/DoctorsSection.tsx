@@ -3,18 +3,12 @@ import { Plus, Stethoscope } from 'lucide-react'
 
 import { AsyncState } from '@/components/feedback'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
+import { CardContent } from '@/components/ui/card'
 import type { Doctor } from '@/services/doctors'
 
 import { DoctorDialog, type DoctorDialogState } from '../doctors/DoctorDialog'
 import { useDoctors } from '../doctors/useDoctors'
+import { SettingsSection } from './SettingsSection'
 import { type SplitTableColumn, SplitTables } from './SplitTables'
 
 const DOCTOR_COLUMNS: SplitTableColumn<Doctor>[] = [
@@ -32,41 +26,38 @@ export function DoctorsSection() {
   const [dialog, setDialog] = useState<DoctorDialogState>(null)
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <h2>Doctors</h2>
-        </CardTitle>
-        <CardDescription>
-          The clinic's doctors, as offered in appointments and works.
-        </CardDescription>
-        <CardAction>
+    <>
+      <SettingsSection
+        id="doctors"
+        title="Doctors"
+        description="The clinic's doctors, as offered in appointments and works."
+        action={
           <Button onClick={() => setDialog({ mode: 'create' })}>
             <Plus aria-hidden />
             New doctor
           </Button>
-        </CardAction>
-      </CardHeader>
-
-      <CardContent>
-        <AsyncState isLoading={isLoading} error={error} onRetry={reload}>
-          {doctors.length === 0 ? (
-            <div className="flex flex-col items-center gap-3 py-8 text-center">
-              <Stethoscope className="size-8 text-muted-foreground" aria-hidden />
-              <p className="text-sm text-muted-foreground">No doctors yet.</p>
-            </div>
-          ) : (
-            <SplitTables
-              label="Doctors"
-              items={doctors}
-              getKey={(d) => d.id}
-              getName={(d) => d.name}
-              columns={DOCTOR_COLUMNS}
-              onEdit={(doctor) => setDialog({ mode: 'edit', doctor })}
-            />
-          )}
-        </AsyncState>
-      </CardContent>
+        }
+      >
+        <CardContent>
+          <AsyncState isLoading={isLoading} error={error} onRetry={reload}>
+            {doctors.length === 0 ? (
+              <div className="flex flex-col items-center gap-3 py-8 text-center">
+                <Stethoscope className="size-8 text-muted-foreground" aria-hidden />
+                <p className="text-sm text-muted-foreground">No doctors yet.</p>
+              </div>
+            ) : (
+              <SplitTables
+                label="Doctors"
+                items={doctors}
+                getKey={(d) => d.id}
+                getName={(d) => d.name}
+                columns={DOCTOR_COLUMNS}
+                onEdit={(doctor) => setDialog({ mode: 'edit', doctor })}
+              />
+            )}
+          </AsyncState>
+        </CardContent>
+      </SettingsSection>
 
       <DoctorDialog
         state={dialog}
@@ -76,6 +67,6 @@ export function DoctorsSection() {
         }
         onDelete={remove}
       />
-    </Card>
+    </>
   )
 }

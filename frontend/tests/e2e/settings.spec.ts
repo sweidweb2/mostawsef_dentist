@@ -333,3 +333,35 @@ test.describe('clinic: settings doctors', () => {
     await expect(doctorRows(page).first()).toContainText('Dr. Rami')
   })
 })
+
+test.describe('clinic: settings sections', () => {
+  const bodyOf = async (page: Page, toggle: ReturnType<Page['getByRole']>) =>
+    page.locator(`[id="${await toggle.getAttribute('aria-controls')}"]`)
+
+  test('each section folds away smoothly and remembers it', async ({ page }) => {
+    await openSettings(page, SEED, [doctor('d1', 'Dr. Rami')])
+
+    const priceToggle = page.getByRole('button', { name: 'Price list' })
+    const doctorsToggle = page.getByRole('button', { name: 'Doctors' })
+    await expect(priceToggle).toHaveAttribute('aria-expanded', 'true')
+    await expect(doctorsToggle).toHaveAttribute('aria-expanded', 'true')
+
+    await priceToggle.click()
+    await expect(priceToggle).toHaveAttribute('aria-expanded', 'false')
+    const priceBody = await bodyOf(page, priceToggle)
+    await expect(priceBody).toHaveAttribute('inert', '')
+    await expect.poll(async () => (await priceBody.boundingBox())?.height ?? 0).toBeLessThan(1)
+    // The other section is untouched, and the closed one's buttons are out of reach.
+    await expect(page.getByRole('button', { name: 'Edit Dr. Rami' })).toBeVisible()
+    await page.getByRole('button', { name: 'New work category' }).focus()
+    await page.keyboard.press('Tab')
+    await expect(doctorsToggle).toBeFocused()
+
+    await page.reload()
+    await expect(priceToggle).toHaveAttribute('aria-expanded', 'false')
+
+    await priceToggle.click()
+    await expect(priceToggle).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.getByRole('button', { name: 'Edit رصة بيضاء comp' })).toBeVisible()
+  })
+})

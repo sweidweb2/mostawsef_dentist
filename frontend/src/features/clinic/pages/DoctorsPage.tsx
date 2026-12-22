@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
 import { ChevronLeft, ChevronRight, Phone, Settings, Stethoscope } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -8,8 +9,8 @@ import { PageContainer, PageHeader } from '@/components/layout'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
-import { useRemoteData } from '@/hooks/useRemoteData'
 import { useI18n } from '@/i18n'
+import { queryKeys } from '@/lib/query'
 import { getDoctorsMonthStats } from '@/services/doctors'
 
 import { DoctorStatsChart } from '../doctors/DoctorStatsChart'
@@ -25,13 +26,14 @@ export function DoctorsPage() {
   const { doctors, isLoading, error, reload } = useDoctors()
   const [month, setMonth] = useState(() => toMonthKey(new Date()))
 
-  const loadStats = useCallback(() => getDoctorsMonthStats(month), [month])
-  const stats = useRemoteData(loadStats)
+  const stats = useQuery({
+    queryKey: queryKeys.doctors.stats(month),
+    queryFn: ({ signal }) => getDoctorsMonthStats(month, signal),
+  })
 
   const countsByDoctor = useMemo(
-    () =>
-      new Map(stats.status === 'success' ? stats.data.data.map((s) => [s.doctorId, s.counts]) : []),
-    [stats],
+    () => new Map(stats.data?.data.map((s) => [s.doctorId, s.counts])),
+    [stats.data],
   )
   const zeros = useMemo(() => emptyCounts(daysInMonth(month)), [month])
   const isCurrentMonth = month === toMonthKey(new Date())
@@ -109,16 +111,16 @@ export function DoctorsPage() {
             </div>
 
             {stats.isError ? (
-              <AsyncState error={stats.error} onRetry={stats.refetch}>
+              <AsyncState error={stats.error} onRetry={() => void stats.refetch()}>
                 {null}
               </AsyncState>
             ) : (
               <ul
                 aria-label={t('doctors.perDoctor')}
-                aria-busy={stats.isLoading}
+                aria-busy={stats.isFetching}
                 className={cn(
                   'flex flex-col gap-4 transition-opacity',
-                  stats.isLoading && 'opacity-50',
+                  stats.isFetching && 'opacity-50',
                 )}
               >
                 {doctors.map((doctor) => (

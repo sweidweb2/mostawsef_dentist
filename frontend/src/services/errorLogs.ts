@@ -1,39 +1,17 @@
-import { type LogSort, type Paginated, toQueryString } from './activityLogs'
+import type {
+  ErrorLog,
+  ErrorSeverity,
+  ErrorSource,
+  ErrorState,
+  ErrorStats,
+  LogSort,
+} from '@shared/logs'
+import type { Page } from '@shared/page'
+
+import { toQueryString } from './activityLogs'
 import { apiRequest } from './api'
 
-export type ErrorSource = 'API' | 'CLIENT' | 'JOB' | 'PROCESS'
-export type ErrorSeverity = 'WARNING' | 'ERROR' | 'CRITICAL'
-export type ErrorState = 'open' | 'resolved'
-
-type UserRef = { id: string; email: string }
-
-export type ErrorLog = {
-  id: string
-  source: ErrorSource
-  severity: ErrorSeverity
-  name: string | null
-  code: string | null
-  message: string
-  stack: string | null
-  path: string | null
-  method: string | null
-  status: number | null
-  meta: unknown
-  requestId: string | null
-  userId: string | null
-  createdAt: string
-  resolvedAt: string | null
-  resolvedBy: UserRef | null
-  /** Detail endpoint only. */
-  user?: UserRef | null
-}
-
-export type ErrorStats = {
-  total: number
-  open: number
-  openCritical: number
-  last24h: number
-}
+export type { ErrorLog, ErrorSeverity, ErrorSource, ErrorState, ErrorStats } from '@shared/logs'
 
 export type ErrorLogsQuery = {
   page: number
@@ -52,7 +30,7 @@ const BASE = '/error-logs'
 export function listErrorLogs(
   query: ErrorLogsQuery,
   signal?: AbortSignal,
-): Promise<Paginated<ErrorLog>> {
+): Promise<Page<ErrorLog>> {
   return apiRequest(`${BASE}?${toQueryString(query)}`, { signal })
 }
 

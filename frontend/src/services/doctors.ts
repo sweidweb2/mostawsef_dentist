@@ -1,34 +1,14 @@
+import type { Doctor, DoctorInput, DoctorsMonthStats, DoctorsPage } from '@shared/doctors'
+
 import { apiRequest } from './api'
-import type { AppointmentStatus } from './appointments'
 
-export type Doctor = {
-  id: string
-  name: string
-  phone: string | null
-  createdAt: string
-  updatedAt: string
-}
-
-export type DoctorInput = { name: string; phone: string | null }
-
-export type DoctorsPage = {
-  data: Doctor[]
-  meta: { page: number; limit: number; total: number }
-}
-
-/** Appointments per day of the month (index 0 = day 1), one series per status. */
-export type DoctorMonthStats = {
-  doctorId: string
-  counts: Record<AppointmentStatus, number[]>
-}
-
-export type DoctorsMonthStats = {
-  /** `YYYY-MM` */
-  month: string
-  daysInMonth: number
-  /** Only doctors with at least one appointment that month. */
-  data: DoctorMonthStats[]
-}
+export type {
+  Doctor,
+  DoctorInput,
+  DoctorMonthStats,
+  DoctorsMonthStats,
+  DoctorsPage,
+} from '@shared/doctors'
 
 const BASE = '/doctors'
 

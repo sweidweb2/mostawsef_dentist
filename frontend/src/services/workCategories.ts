@@ -1,21 +1,8 @@
+import type { WorkCategoriesPage, WorkCategory, WorkCategoryInput } from '@shared/work-categories'
+
 import { apiRequest } from './api'
 
-/** One entry of the clinic's price list. */
-export type WorkCategory = {
-  id: string
-  name: string
-  /** Default price (USD), two decimals at most. */
-  price: number
-  createdAt: string
-  updatedAt: string
-}
-
-export type WorkCategoryInput = { name: string; price: number }
-
-export type WorkCategoriesPage = {
-  data: WorkCategory[]
-  meta: { page: number; limit: number; total: number }
-}
+export type { WorkCategoriesPage, WorkCategory, WorkCategoryInput } from '@shared/work-categories'
 
 const BASE = '/work-categories'
 

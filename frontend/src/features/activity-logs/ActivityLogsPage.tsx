@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Activity, CircleX, FilterX, History, RefreshCw, Users } from 'lucide-react'
 
 import {
@@ -14,9 +15,8 @@ import { PageContainer, PageHeader } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
-import { useLastSuccess } from '@/hooks/useLastSuccess'
 import { useListSearchParams } from '@/hooks/useListSearchParams'
-import { useRemoteData } from '@/hooks/useRemoteData'
+import { queryKeys } from '@/lib/query'
 import {
   type ActivityLog,
   type ActivityOutcome,
@@ -51,24 +51,28 @@ export function ActivityLogsPage() {
   const fromDay = get('from')
   const toDay = get('to')
 
-  const loadLogs = useCallback(
-    () =>
-      listActivityLogs({
-        page,
-        limit,
-        q,
-        action,
-        outcome,
-        sort,
-        ...dayRangeToIso(fromDay, toDay),
-      }),
-    [page, limit, q, action, outcome, sort, fromDay, toDay],
-  )
-  const logs = useRemoteData(loadLogs)
-  const result = useLastSuccess(logs)
+  const query = {
+    page,
+    limit,
+    q,
+    action,
+    outcome,
+    sort,
+    ...dayRangeToIso(fromDay, toDay),
+  }
+  // Previous page stays on screen while the next one loads.
+  const logs = useQuery({
+    queryKey: queryKeys.activityLogs.list(query),
+    queryFn: ({ signal }) => listActivityLogs(query, signal),
+    placeholderData: keepPreviousData,
+  })
+  const result = logs.data
 
-  const stats = useRemoteData(getActivityStats)
-  const statsData = stats.status === 'success' ? stats.data : undefined
+  const stats = useQuery({
+    queryKey: queryKeys.activityLogs.stats(),
+    queryFn: ({ signal }) => getActivityStats(signal),
+  })
+  const statsData = stats.data
 
   const actionOptions = useMemo(
     () => (statsData?.actions ?? []).map((value) => ({ value, label: value })),
@@ -88,8 +92,8 @@ export function ActivityLogsPage() {
         title="Activity logs"
         description="Who did what in the app: sign-ins, clinic changes, and system jobs."
         actions={
-          <Button variant="outline" onClick={refresh} disabled={logs.isLoading}>
-            <RefreshCw aria-hidden className={logs.isLoading ? 'animate-spin' : undefined} />
+          <Button variant="outline" onClick={refresh} disabled={logs.isFetching}>
+            <RefreshCw aria-hidden className={logs.isFetching ? 'animate-spin' : undefined} />
             Refresh
           </Button>
         }
@@ -162,10 +166,10 @@ export function ActivityLogsPage() {
             ) : null}
           </div>
 
-          <AsyncState error={logs.isError && !result ? logs.error : undefined} onRetry={refresh}>
+          <AsyncState error={!result ? (logs.error ?? undefined) : undefined} onRetry={refresh}>
             <ActivityLogsTable
               rows={result?.data}
-              isLoading={logs.isLoading}
+              isLoading={logs.isFetching}
               onOpen={setSelected}
             />
             {result ? (

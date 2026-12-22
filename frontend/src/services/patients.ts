@@ -1,51 +1,18 @@
+import type { AppointmentStatus } from '@shared/appointment-status'
+import type { PatientDetails, PatientSort, PatientsPage, PatientVisitsPage } from '@shared/patients'
+
 import { apiRequest } from './api'
-import type { AppointmentStatus, BloodType } from './appointments'
 
-/** Mirrors backend `modules/patients/patients.types.ts`. Dates are wall-clock `YYYY-MM-DD`. */
-export type Patient = {
-  id: string
-  fullName: string
-  fileNumber: string
-  phone: string | null
-  motherName: string | null
-  dateOfBirth: string | null
-  bloodType: BloodType | null
-  createdAt: string
-  updatedAt: string
-}
-
-export type PatientListItem = Patient & {
-  visitsCount: number
-  /** Latest COMPLETED appointment. */
-  lastVisit: string | null
-}
-
-export type PatientVisitSummary = {
-  total: number
-  byStatus: Record<AppointmentStatus, number>
-  firstVisit: string | null
-  lastVisit: string | null
-  /** Earliest PENDING appointment. */
-  nextVisit: string | null
-}
-
-export type PatientDetails = Patient & { visits: PatientVisitSummary }
-
-export type PatientVisit = {
-  id: string
-  date: string
-  startTime: string
-  endTime: string
-  status: AppointmentStatus
-  notes: string | null
-  doctor: { id: string; name: string }
-}
-
-type Page<T> = { data: T[]; meta: { page: number; limit: number; total: number } }
-export type PatientsPage = Page<PatientListItem>
-export type PatientVisitsPage = Page<PatientVisit>
-
-export type PatientSort = 'name' | 'fileNumber' | 'newest' | 'oldest'
+export type {
+  Patient,
+  PatientDetails,
+  PatientListItem,
+  PatientSort,
+  PatientsPage,
+  PatientVisit,
+  PatientVisitsPage,
+  PatientVisitSummary,
+} from '@shared/patients'
 
 /** Lookup fields are AND-ed; names match word by word, phone partially, DOB exactly. */
 export type ListPatientsParams = {

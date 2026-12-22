@@ -1,8 +1,11 @@
-import { useEffect, useId, useState } from 'react'
+import { useId, useState } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Search, X } from 'lucide-react'
 
 import { Input } from '@/components/ui/input'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { useI18n } from '@/i18n'
+import { queryKeys } from '@/lib/query'
 import { type PatientOption, searchPatientOptions } from '@/services/appointments'
 
 type PatientPickerProps = {
@@ -19,28 +22,16 @@ export function PatientPicker({ id, value, onChange, invalid }: PatientPickerPro
   const { t } = useI18n()
   const listId = useId()
   const [search, setSearch] = useState('')
-  const [options, setOptions] = useState<PatientOption[]>([])
-  const [loading, setLoading] = useState(false)
-
-  useEffect(() => {
-    if (value) return
-    const controller = new AbortController()
-    const timer = setTimeout(() => {
-      setLoading(true)
-      searchPatientOptions(search.trim(), controller.signal)
-        .then(setOptions)
-        .catch(() => {
-          if (!controller.signal.aborted) setOptions([])
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setLoading(false)
-        })
-    }, SEARCH_DEBOUNCE_MS)
-    return () => {
-      clearTimeout(timer)
-      controller.abort()
-    }
-  }, [search, value])
+  const term = useDebouncedValue(search.trim(), SEARCH_DEBOUNCE_MS)
+  // A failed search just shows no options.
+  const results = useQuery({
+    queryKey: queryKeys.patients.options(term),
+    queryFn: ({ signal }) => searchPatientOptions(term, signal),
+    enabled: !value,
+    placeholderData: keepPreviousData,
+  })
+  const options = results.data ?? []
+  const loading = results.isFetching
 
   if (value) {
     return (

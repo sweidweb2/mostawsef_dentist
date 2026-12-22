@@ -1,41 +1,10 @@
+import type { AppointmentStatus } from '@shared/appointment-status'
+import type { Appointment, BloodType, DoctorOption, PatientOption } from '@shared/appointments'
+
 import { apiRequest } from './api'
 
-/** Mirrors backend `modules/appointments/appointments.status.ts`. */
-export type AppointmentStatus = 'PENDING' | 'COMPLETED' | 'CANCELLED' | 'MISSED'
-
-/** Wall-clock appointment: `date` = `YYYY-MM-DD`, times = `HH:MM` (clinic local time). */
-export type Appointment = {
-  id: string
-  date: string
-  startTime: string
-  endTime: string
-  status: AppointmentStatus
-  notes: string | null
-  patientId: string
-  doctorId: string
-  patient: { id: string; fullName: string; fileNumber: string }
-  doctor: { id: string; name: string }
-  createdAt: string
-  updatedAt: string
-}
-
-export type PatientOption = {
-  id: string
-  fullName: string
-  fileNumber: string
-  phone: string | null
-}
-export type DoctorOption = { id: string; name: string }
-
-export type BloodType =
-  | 'A_POSITIVE'
-  | 'A_NEGATIVE'
-  | 'B_POSITIVE'
-  | 'B_NEGATIVE'
-  | 'AB_POSITIVE'
-  | 'AB_NEGATIVE'
-  | 'O_POSITIVE'
-  | 'O_NEGATIVE'
+export type { AppointmentStatus } from '@shared/appointment-status'
+export type { Appointment, BloodType, DoctorOption, PatientOption } from '@shared/appointments'
 
 /** A patient filled in from the appointment form (created together with the appointment). */
 export type NewPatientInput = {
@@ -100,7 +69,9 @@ export async function searchPatientOptions(
   return data
 }
 
-export async function listDoctorOptions(): Promise<DoctorOption[]> {
-  const { data } = await apiRequest<{ data: DoctorOption[] }>(`${BASE}/lookups/doctors`)
+export async function listDoctorOptions(signal?: AbortSignal): Promise<DoctorOption[]> {
+  const { data } = await apiRequest<{ data: DoctorOption[] }>(`${BASE}/lookups/doctors`, {
+    signal,
+  })
   return data
 }

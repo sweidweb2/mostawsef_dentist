@@ -7,8 +7,14 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
+      // API contract shared with the backend (see shared/README.md).
+      '@shared': path.resolve(__dirname, '../shared/src'),
       '@': path.resolve(__dirname, './src'),
     },
+  },
+  // The dev server may serve the shared contract from outside the frontend folder.
+  server: {
+    fs: { allow: [__dirname, path.resolve(__dirname, '../shared')] },
   },
   test: {
     environment: 'jsdom',

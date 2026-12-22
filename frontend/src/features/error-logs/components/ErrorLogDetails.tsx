@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { CircleCheck, Loader2, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -12,7 +13,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
-import { useRemoteData } from '@/hooks/useRemoteData'
+import { queryKeys } from '@/lib/query'
 import { type ErrorLog, getErrorLog, setErrorResolved } from '@/services/errorLogs'
 import { toastApiError } from '@/services/toast'
 
@@ -40,14 +41,16 @@ export function ErrorLogDetails({ log, onClose, onChanged }: ErrorLogDetailsProp
 
 function ErrorLogPanel({ row, onChanged }: { row: ErrorLog; onChanged: () => void }) {
   // The list row shows at once; the detail request adds who hit the error.
-  const loadDetail = useCallback(() => getErrorLog(row.id), [row.id])
-  const detail = useRemoteData(loadDetail)
+  const detail = useQuery({
+    queryKey: queryKeys.errorLogs.detail(row.id),
+    queryFn: ({ signal }) => getErrorLog(row.id, signal),
+  })
   const [override, setOverride] = useState<ErrorLog | null>(null)
   const [isSaving, setIsSaving] = useState(false)
 
-  const log = override ?? (detail.status === 'success' ? detail.data : row)
+  const log = override ?? detail.data ?? row
   const isResolved = log.resolvedAt !== null
-  const reporter = detail.status === 'success' ? (detail.data.user?.email ?? null) : undefined
+  const reporter = detail.data ? (detail.data.user?.email ?? null) : undefined
 
   async function toggleResolved() {
     setIsSaving(true)

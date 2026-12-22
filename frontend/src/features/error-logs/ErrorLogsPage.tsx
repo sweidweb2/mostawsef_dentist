@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Bug, CircleAlert, FilterX, OctagonAlert, RefreshCw, Siren } from 'lucide-react'
 
 import {
@@ -14,9 +15,8 @@ import { PageContainer, PageHeader } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
-import { useLastSuccess } from '@/hooks/useLastSuccess'
 import { useListSearchParams } from '@/hooks/useListSearchParams'
-import { useRemoteData } from '@/hooks/useRemoteData'
+import { queryKeys } from '@/lib/query'
 import type { LogSort } from '@/services/activityLogs'
 import {
   type ErrorLog,
@@ -52,25 +52,29 @@ export function ErrorLogsPage() {
   const fromDay = get('from')
   const toDay = get('to')
 
-  const loadErrors = useCallback(
-    () =>
-      listErrorLogs({
-        page,
-        limit,
-        q,
-        source,
-        severity,
-        state,
-        sort,
-        ...dayRangeToIso(fromDay, toDay),
-      }),
-    [page, limit, q, source, severity, state, sort, fromDay, toDay],
-  )
-  const errors = useRemoteData(loadErrors)
-  const result = useLastSuccess(errors)
+  const query = {
+    page,
+    limit,
+    q,
+    source,
+    severity,
+    state,
+    sort,
+    ...dayRangeToIso(fromDay, toDay),
+  }
+  // Previous page stays on screen while the next one loads.
+  const errors = useQuery({
+    queryKey: queryKeys.errorLogs.list(query),
+    queryFn: ({ signal }) => listErrorLogs(query, signal),
+    placeholderData: keepPreviousData,
+  })
+  const result = errors.data
 
-  const stats = useRemoteData(getErrorStats)
-  const statsData = stats.status === 'success' ? stats.data : undefined
+  const stats = useQuery({
+    queryKey: queryKeys.errorLogs.stats(),
+    queryFn: ({ signal }) => getErrorStats(signal),
+  })
+  const statsData = stats.data
 
   const [selected, setSelected] = useState<ErrorLog | null>(null)
 
@@ -85,8 +89,8 @@ export function ErrorLogsPage() {
         title="System errors"
         description="Unexpected failures in the server, the screens, and background jobs."
         actions={
-          <Button variant="outline" onClick={refresh} disabled={errors.isLoading}>
-            <RefreshCw aria-hidden className={errors.isLoading ? 'animate-spin' : undefined} />
+          <Button variant="outline" onClick={refresh} disabled={errors.isFetching}>
+            <RefreshCw aria-hidden className={errors.isFetching ? 'animate-spin' : undefined} />
             Refresh
           </Button>
         }
@@ -162,11 +166,12 @@ export function ErrorLogsPage() {
             ) : null}
           </div>
 
-          <AsyncState
-            error={errors.isError && !result ? errors.error : undefined}
-            onRetry={refresh}
-          >
-            <ErrorLogsTable rows={result?.data} isLoading={errors.isLoading} onOpen={setSelected} />
+          <AsyncState error={!result ? (errors.error ?? undefined) : undefined} onRetry={refresh}>
+            <ErrorLogsTable
+              rows={result?.data}
+              isLoading={errors.isFetching}
+              onOpen={setSelected}
+            />
             {result ? (
               <DataTablePagination
                 page={page}

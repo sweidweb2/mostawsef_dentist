@@ -1,31 +1,9 @@
+import type { ActivityLog, ActivityOutcome, ActivityStats, LogSort } from '@shared/logs'
+import type { Page } from '@shared/page'
+
 import { apiRequest } from './api'
 
-export type ActivityOutcome = 'SUCCESS' | 'FAILURE'
-
-export type ActivityLog = {
-  id: string
-  action: string
-  entity: string | null
-  entityId: string | null
-  outcome: ActivityOutcome
-  meta: unknown
-  ip: string | null
-  userAgent: string | null
-  requestId: string | null
-  createdAt: string
-  user: { id: string; email: string; role: string } | null
-}
-
-export type ActivityStats = {
-  total: number
-  last24h: number
-  failed24h: number
-  activeUsers24h: number
-  /** Every action recorded so far — the action filter options. */
-  actions: string[]
-}
-
-export type LogSort = 'newest' | 'oldest'
+export type { ActivityLog, ActivityOutcome, ActivityStats, LogSort } from '@shared/logs'
 
 export type ActivityLogsQuery = {
   page: number
@@ -37,11 +15,6 @@ export type ActivityLogsQuery = {
   from?: string
   to?: string
   sort?: LogSort
-}
-
-export type Paginated<T> = {
-  data: T[]
-  meta: { page: number; limit: number; total: number }
 }
 
 const BASE = '/activity-logs'
@@ -58,7 +31,7 @@ export function toQueryString(query: Record<string, string | number | undefined>
 export function listActivityLogs(
   query: ActivityLogsQuery,
   signal?: AbortSignal,
-): Promise<Paginated<ActivityLog>> {
+): Promise<Page<ActivityLog>> {
   return apiRequest(`${BASE}?${toQueryString(query)}`, { signal })
 }
 

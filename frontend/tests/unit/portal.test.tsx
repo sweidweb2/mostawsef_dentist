@@ -2,6 +2,7 @@
  * App-level flow on the real route table: guards, sign-in, portal sidebar, public clinic area,
  * sign-out spinner, and the navigation top loader.
  */
+import { QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router-dom'
@@ -12,6 +13,7 @@ import type { AuthResponse, AuthUser } from '@/services/auth'
 import * as authApi from '@/services/auth'
 import { useAuthStore } from '@/stores/authStore'
 
+import { createQueryClient } from '../../src/lib/query'
 import { routes } from '../../src/routes'
 
 vi.mock('@/services/auth', async (importOriginal) => ({
@@ -30,7 +32,12 @@ const tokens = { accessToken: 'access', refreshToken: 'refresh' }
 
 function renderApp(path: string) {
   const router = createMemoryRouter(routes, { initialEntries: [path] })
-  render(<RouterProvider router={router} />)
+  // A fresh cache per test, like a fresh app start.
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
   return router
 }
 
@@ -227,7 +234,12 @@ describe('TopLoader', () => {
       ],
       { initialEntries: ['/'] },
     )
-    render(<RouterProvider router={router} />)
+    // A fresh cache per test, like a fresh app start.
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
 
     await userEvent.setup().click(screen.getByRole('link', { name: 'Go' }))
 
@@ -257,7 +269,12 @@ describe('TopLoader', () => {
       ],
       { initialEntries: ['/'] },
     )
-    render(<RouterProvider router={router} />)
+    // A fresh cache per test, like a fresh app start.
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
 
     await userEvent.setup().click(screen.getByRole('link', { name: 'Go' }))
 

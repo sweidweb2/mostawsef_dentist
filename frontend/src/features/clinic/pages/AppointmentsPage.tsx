@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 
 import {
@@ -8,8 +9,8 @@ import {
   type EventInput,
 } from '@/components/calendar'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
-import { useRemoteData } from '@/hooks/useRemoteData'
 import { useI18n } from '@/i18n'
+import { queryKeys } from '@/lib/query'
 import { listDoctorOptions } from '@/services/appointments'
 
 import {
@@ -69,7 +70,10 @@ export function AppointmentsPage() {
   const { t } = useI18n()
   useDocumentTitle(t('appointments.title'))
   const { items, status, showRange, create, update, remove } = useAppointments()
-  const doctors = useRemoteData(listDoctorOptions)
+  const doctors = useQuery({
+    queryKey: queryKeys.doctors.options(),
+    queryFn: ({ signal }) => listDoctorOptions(signal),
+  })
   const [dialog, setDialog] = useState<AppointmentDialogState>(null)
 
   const events = useMemo(() => items.map(toEvent), [items])
@@ -185,7 +189,7 @@ export function AppointmentsPage() {
 
       <AppointmentDialog
         state={dialog}
-        doctors={doctors.status === 'success' ? doctors.data : []}
+        doctors={doctors.data ?? []}
         onClose={() => setDialog(null)}
         onSubmit={onSubmit}
         onDelete={(id) => {

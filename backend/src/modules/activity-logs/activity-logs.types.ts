@@ -1,7 +1,13 @@
+import type { ActivityOutcome } from '../../../../shared/src/logs.js'
 import type { LogMeta } from '../../logging/index.js'
 
-export const ACTIVITY_OUTCOMES = ['SUCCESS', 'FAILURE'] as const
-export type ActivityOutcome = (typeof ACTIVITY_OUTCOMES)[number]
+export type {
+  ActivityLog as ActivityLogDto,
+  ActivityOutcome,
+  ActivityStats,
+} from '../../../../shared/src/logs.js'
+export { ACTIVITY_OUTCOMES } from '../../../../shared/src/logs.js'
+export type { Page as Paginated } from '../../../../shared/src/page.js'
 
 /**
  * Known actions — `<area>.<verb>` / `<entity>.<verb>`. Add new ones here so the names stay
@@ -43,32 +49,4 @@ export type ActivityEvent = {
 /** The activity engine — the only way to write `activity_logs`. Never throws. */
 export type ActivityLogger = {
   record: (event: ActivityEvent) => Promise<void>
-}
-
-export type ActivityLogDto = {
-  id: string
-  action: string
-  entity: string | null
-  entityId: string | null
-  outcome: ActivityOutcome
-  meta: unknown
-  ip: string | null
-  userAgent: string | null
-  requestId: string | null
-  createdAt: string
-  user: { id: string; email: string; role: string } | null
-}
-
-export type ActivityStats = {
-  total: number
-  last24h: number
-  failed24h: number
-  activeUsers24h: number
-  /** Distinct actions ever recorded — the page's action filter options. */
-  actions: string[]
-}
-
-export type Paginated<T> = {
-  data: T[]
-  meta: { page: number; limit: number; total: number }
 }

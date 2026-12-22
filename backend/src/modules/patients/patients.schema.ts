@@ -1,11 +1,10 @@
 import { z } from 'zod'
 
+import { PATIENT_SORTS, type PatientSort } from '../../../../shared/src/patients.js'
 import { paginationQuerySchema } from '../_shared/pagination.schema.js'
 import { APPOINTMENT_STATUSES } from '../appointments/appointments.status.js'
 
 const idSchema = z.string().trim().min(1).max(64)
-
-export const PATIENT_SORTS = ['name', 'fileNumber', 'newest', 'oldest'] as const
 
 export const patientIdParamsSchema = z.object({ id: idSchema })
 
@@ -39,6 +38,6 @@ export const listPatientVisitsQuerySchema = paginationQuerySchema.extend({
   sort: z.enum(['newest', 'oldest']).default('newest'),
 })
 
-export type PatientSort = (typeof PATIENT_SORTS)[number]
+export type { PatientSort }
 export type ListPatientsQuery = z.infer<typeof listPatientsQuerySchema>
 export type ListPatientVisitsQuery = z.infer<typeof listPatientVisitsQuerySchema>

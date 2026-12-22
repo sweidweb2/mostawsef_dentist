@@ -1,3 +1,4 @@
+import { toPage } from '../../../../shared/src/page.js'
 import { notFound } from '../../errors/app-error.js'
 import { APPOINTMENT_STATUSES } from '../appointments/appointments.status.js'
 import type { PatientsRepository, VisitStats } from './patients.repository.js'
@@ -36,7 +37,7 @@ export function createPatientsService(repository: PatientsRepository): PatientsS
   return {
     async list(query) {
       const { items, total } = await repository.findPage(query)
-      return { data: items, meta: { page: query.page, limit: query.limit, total } }
+      return toPage(items, total, query)
     },
 
     async getById(id) {
@@ -50,7 +51,7 @@ export function createPatientsService(repository: PatientsRepository): PatientsS
       const patient = await repository.findById(id)
       if (!patient) throw patientNotFound()
       const { items, total } = await repository.findVisitsPage(id, query)
-      return { data: items, meta: { page: query.page, limit: query.limit, total } }
+      return toPage(items, total, query)
     },
   }
 }

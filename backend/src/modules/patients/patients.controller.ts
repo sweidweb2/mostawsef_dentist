@@ -1,39 +1,24 @@
-import type { NextFunction, Request, Response } from 'express'
+import type { Response } from 'express'
 
+import type { Req } from '../../middleware/validate.js'
 import type { ListPatientsQuery, ListPatientVisitsQuery } from './patients.schema.js'
 import type { PatientsService } from './patients.service.js'
 
-type Handler = (req: Request, res: Response, next: NextFunction) => Promise<void>
+type IdParams = { id: string }
 
-export type PatientsController = {
-  list: Handler
-  getById: Handler
-  listVisits: Handler
-}
-
-export function createPatientsController(service: PatientsService): PatientsController {
+/** HTTP in/out only. Express 5 forwards rejected promises to the error middleware. */
+export function createPatientsController(service: PatientsService) {
   return {
-    async list(req, res, next) {
-      try {
-        res.status(200).json(await service.list(req.query as unknown as ListPatientsQuery))
-      } catch (error) {
-        next(error)
-      }
+    async list(req: Req<{ query: ListPatientsQuery }>, res: Response) {
+      res.status(200).json(await service.list(req.query))
     },
-    async getById(req, res, next) {
-      try {
-        res.status(200).json(await service.getById(String(req.params.id)))
-      } catch (error) {
-        next(error)
-      }
+    async getById(req: Req<{ params: IdParams }>, res: Response) {
+      res.status(200).json(await service.getById(req.params.id))
     },
-    async listVisits(req, res, next) {
-      try {
-        const query = req.query as unknown as ListPatientVisitsQuery
-        res.status(200).json(await service.listVisits(String(req.params.id), query))
-      } catch (error) {
-        next(error)
-      }
+    async listVisits(req: Req<{ params: IdParams; query: ListPatientVisitsQuery }>, res: Response) {
+      res.status(200).json(await service.listVisits(req.params.id, req.query))
     },
   }
 }
+
+export type PatientsController = ReturnType<typeof createPatientsController>

@@ -15,6 +15,9 @@ Route → Controller → Service → Repository → Prisma → PostgreSQL
 ```
 
 - **Controller**: parse/respond HTTP; call one service; no business rules or Prisma.
+  - Plain `async (req: Req<{ query: X; body: Y; params: Z }>, res) => …` handlers (`Req` from `middleware/validate.ts`, typed with the route's Zod output) — no casts, no `try/catch`: Express 5 forwards rejected promises to the error middleware. Export the type as `ReturnType<typeof createXController>`.
+- **Repository helpers** (`database/`): `toDbDate` / `fromDbDate` / `toDbTime` / `fromDbTime` for wall-clock `DATE`/`TIME` columns, `hasPrismaCode(error, PrismaErrorCodes.UNIQUE | FOREIGN_KEY | NOT_FOUND | SERIALIZATION)` for expected Prisma errors — never re-declare them per module.
+- **Lists**: services return `toPage(items, total, query)`; response types come from `shared/src/` (re-exported in `<domain>.types.ts`).
 - **Service**: business logic, orchestration, authz checks coordination.
 - **Repository**: data access only via Prisma.
 - **Schema**: Zod validate request before service logic.

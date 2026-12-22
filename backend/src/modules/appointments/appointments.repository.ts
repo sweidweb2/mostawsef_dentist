@@ -1,4 +1,12 @@
-import { prisma } from '../../database/prisma.js'
+import {
+  fromDbDate,
+  fromDbTime,
+  hasPrismaCode,
+  prisma,
+  PrismaErrorCodes,
+  toDbDate,
+  toDbTime,
+} from '../../database/index.js'
 import { conflict } from '../../errors/app-error.js'
 import type { NewPatientBody } from './appointments.schema.js'
 import type { AppointmentStatus } from './appointments.status.js'
@@ -8,16 +16,6 @@ import type {
   DoctorOption,
   PatientOption,
 } from './appointments.types.js'
-
-/**
- * Postgres `DATE` / `TIME` columns come back from Prisma as UTC `Date`s (`1970-01-01THH:MM:00Z`
- * for times). They hold the clinic's wall clock, so they are converted as UTC on both ways —
- * never through the local time zone.
- */
-const toDbDate = (date: string) => new Date(`${date}T00:00:00.000Z`)
-const toDbTime = (time: string) => new Date(`1970-01-01T${time}:00.000Z`)
-const fromDbDate = (value: Date) => value.toISOString().slice(0, 10)
-const fromDbTime = (value: Date) => value.toISOString().slice(11, 16)
 
 const include = {
   patient: { select: { id: true, fullName: true, fileNumber: true } },
@@ -67,8 +65,6 @@ function toData(input: AppointmentWrite) {
     notes: input.notes,
   }
 }
-
-const isRecordNotFound = (error: unknown) => (error as { code?: unknown } | null)?.code === 'P2025'
 
 export type AppointmentsRepository = {
   /** Appointments with `from <= date < to`, ordered by start. */
@@ -135,7 +131,7 @@ export function createAppointmentsRepository(): AppointmentsRepository {
         })
         return toAppointment(row)
       } catch (error) {
-        if ((error as { code?: unknown } | null)?.code === 'P2002') {
+        if (hasPrismaCode(error, PrismaErrorCodes.UNIQUE)) {
           throw conflict(
             'A patient with this file number already exists',
             'PATIENT_FILE_NUMBER_TAKEN',
@@ -149,7 +145,7 @@ export function createAppointmentsRepository(): AppointmentsRepository {
         const row = await prisma.appointment.update({ where: { id }, data: toData(input), include })
         return toAppointment(row)
       } catch (error) {
-        if (isRecordNotFound(error)) return null
+        if (hasPrismaCode(error, PrismaErrorCodes.NOT_FOUND)) return null
         throw error
       }
     },

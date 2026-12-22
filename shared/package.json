@@ -1,0 +1,6 @@
+{
+  "name": "my-app-shared",
+  "private": true,
+  "description": "API contract shared by backend and frontend (source only, no dependencies)",
+  "type": "module"
+}

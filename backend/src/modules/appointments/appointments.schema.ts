@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { BLOOD_TYPES } from '../../../../shared/src/appointments.js'
 import { APPOINTMENT_STATUSES } from './appointments.status.js'
 
 const dateSchema = z.iso.date({ message: 'Date must be YYYY-MM-DD' })
@@ -23,16 +24,7 @@ export const listAppointmentsQuerySchema = z
 const endAfterStart = (v: { startTime?: string; endTime?: string }) =>
   !v.startTime || !v.endTime || v.endTime > v.startTime
 
-export const BLOOD_TYPES = [
-  'A_POSITIVE',
-  'A_NEGATIVE',
-  'B_POSITIVE',
-  'B_NEGATIVE',
-  'AB_POSITIVE',
-  'AB_NEGATIVE',
-  'O_POSITIVE',
-  'O_NEGATIVE',
-] as const
+export { BLOOD_TYPES }
 
 const optionalText = (max: number) =>
   z

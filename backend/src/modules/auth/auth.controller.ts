@@ -1,47 +1,26 @@
-import type { NextFunction, Request, Response } from 'express'
+import type { Response } from 'express'
 
+import type { Req } from '../../middleware/validate.js'
+import type { LoginBody, RefreshBody, RegisterBody } from './auth.schema.js'
 import type { AuthService } from './auth.service.js'
 
-export type AuthController = {
-  register: (req: Request, res: Response, next: NextFunction) => Promise<void>
-  login: (req: Request, res: Response, next: NextFunction) => Promise<void>
-  refresh: (req: Request, res: Response, next: NextFunction) => Promise<void>
-  logout: (req: Request, res: Response, next: NextFunction) => Promise<void>
-}
-
-export function createAuthController(service: AuthService): AuthController {
+/** HTTP in/out only. Express 5 forwards rejected promises to the error middleware. */
+export function createAuthController(service: AuthService) {
   return {
-    async register(req, res, next) {
-      try {
-        const result = await service.register(req.body)
-        res.status(201).json(result)
-      } catch (error) {
-        next(error)
-      }
+    async register(req: Req<{ body: RegisterBody }>, res: Response) {
+      res.status(201).json(await service.register(req.body))
     },
-    async login(req, res, next) {
-      try {
-        const result = await service.login(req.body)
-        res.status(200).json(result)
-      } catch (error) {
-        next(error)
-      }
+    async login(req: Req<{ body: LoginBody }>, res: Response) {
+      res.status(200).json(await service.login(req.body))
     },
-    async refresh(req, res, next) {
-      try {
-        const result = await service.refreshTokens(req.body)
-        res.status(200).json(result)
-      } catch (error) {
-        next(error)
-      }
+    async refresh(req: Req<{ body: RefreshBody }>, res: Response) {
+      res.status(200).json(await service.refreshTokens(req.body))
     },
-    async logout(req, res, next) {
-      try {
-        await service.logout(req.body)
-        res.status(204).send()
-      } catch (error) {
-        next(error)
-      }
+    async logout(req: Req<{ body: RefreshBody }>, res: Response) {
+      await service.logout(req.body)
+      res.status(204).send()
     },
   }
 }
+
+export type AuthController = ReturnType<typeof createAuthController>

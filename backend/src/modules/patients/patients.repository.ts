@@ -1,13 +1,8 @@
-import { prisma } from '../../database/prisma.js'
+import { fromDbDate, fromDbTime, prisma, toDbDate } from '../../database/index.js'
 import type { Prisma } from '../../generated/prisma/client.js'
 import type { AppointmentStatus } from '../appointments/appointments.status.js'
 import type { ListPatientsQuery, ListPatientVisitsQuery, PatientSort } from './patients.schema.js'
 import type { BloodType, Patient, PatientListItem, PatientVisit } from './patients.types.js'
-
-/** `DATE` / `TIME` columns hold the clinic's wall clock — converted as UTC (see appointments). */
-const toDbDate = (date: string) => new Date(`${date}T00:00:00.000Z`)
-const fromDbDate = (value: Date) => value.toISOString().slice(0, 10)
-const fromDbTime = (value: Date) => value.toISOString().slice(11, 16)
 
 const select = {
   id: true,

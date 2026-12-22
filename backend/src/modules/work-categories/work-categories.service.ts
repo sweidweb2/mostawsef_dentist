@@ -1,3 +1,4 @@
+import { toPage } from '../../../../shared/src/page.js'
 import { conflict, notFound } from '../../errors/app-error.js'
 import {
   type ActivityAction,
@@ -34,7 +35,7 @@ export function createWorkCategoriesService(
   return {
     async list(query) {
       const { items, total } = await repository.findPage(query.page, query.limit)
-      return { data: items, meta: { page: query.page, limit: query.limit, total } }
+      return toPage(items, total, query)
     },
 
     async create(input) {

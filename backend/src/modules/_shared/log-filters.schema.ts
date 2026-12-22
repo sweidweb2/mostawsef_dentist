@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { LOG_SORTS } from '../../../../shared/src/logs.js'
 import { paginationQuerySchema } from './pagination.schema.js'
 
 /** Shared by the log list endpoints: page/limit, free-text search, a `from`/`to` window, sort. */
@@ -8,7 +9,7 @@ const logListShape = {
   q: z.string().trim().max(100).optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
-  sort: z.enum(['newest', 'oldest']).default('newest'),
+  sort: z.enum(LOG_SORTS).default('newest'),
 }
 
 /** Builds a log list query schema from the shared fields plus the log's own filters. */

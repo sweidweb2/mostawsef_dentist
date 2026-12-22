@@ -1,5 +1,7 @@
+import { toPage } from '../../../../shared/src/page.js'
 import { conflict, notFound } from '../../errors/app-error.js'
 import { ActivityActions, type ActivityLogger } from '../activity-logs/index.js'
+import { APPOINTMENT_STATUSES } from '../appointments/appointments.status.js'
 import type { DoctorsRepository } from './doctors.repository.js'
 import type {
   CreateDoctorBody,
@@ -13,7 +15,6 @@ import {
   type DoctorMonthStats,
   type DoctorsMonthStats,
   type DoctorsPage,
-  STATS_STATUSES,
 } from './doctors.types.js'
 
 export type DoctorsService = {
@@ -46,7 +47,7 @@ export function buildMonthStats(
     let stats = byDoctor.get(row.doctorId)
     if (!stats) {
       const counts = Object.fromEntries(
-        STATS_STATUSES.map((s) => [s, Array<number>(daysInMonth).fill(0)]),
+        APPOINTMENT_STATUSES.map((s) => [s, Array<number>(daysInMonth).fill(0)]),
       ) as DoctorMonthStats['counts']
       stats = { doctorId: row.doctorId, counts }
       byDoctor.set(row.doctorId, stats)
@@ -68,7 +69,7 @@ export function createDoctorsService(
   return {
     async list(query) {
       const { items, total } = await repository.findPage(query.page, query.limit)
-      return { data: items, meta: { page: query.page, limit: query.limit, total } }
+      return toPage(items, total, query)
     },
 
     async create(input) {

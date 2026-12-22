@@ -1,67 +1,37 @@
-import type { NextFunction, Request, Response } from 'express'
+import type { Response } from 'express'
 
+import type { AuthActor } from '../../authz/index.js'
 import { unauthorized } from '../../errors/app-error.js'
+import type { Req } from '../../middleware/validate.js'
+import type { CreateUserBody, UpdateUserBody } from './users.schema.js'
 import type { UsersService } from './users.service.js'
 
-export type UsersController = {
-  list: (req: Request, res: Response, next: NextFunction) => Promise<void>
-  getById: (req: Request, res: Response, next: NextFunction) => Promise<void>
-  create: (req: Request, res: Response, next: NextFunction) => Promise<void>
-  update: (req: Request, res: Response, next: NextFunction) => Promise<void>
-  deactivate: (req: Request, res: Response, next: NextFunction) => Promise<void>
-}
+type IdParams = { id: string }
 
-function requireActor(req: Request) {
-  if (!req.user) {
-    throw unauthorized()
-  }
+function requireActor(req: Req): AuthActor {
+  if (!req.user) throw unauthorized()
   return { id: req.user.id, roles: req.user.roles }
 }
 
-export function createUsersController(service: UsersService): UsersController {
+/** HTTP in/out only. Express 5 forwards rejected promises to the error middleware. */
+export function createUsersController(service: UsersService) {
   return {
-    async list(_req, res, next) {
-      try {
-        const data = await service.listUsers()
-        res.status(200).json({ data })
-      } catch (error) {
-        next(error)
-      }
+    async list(_req: Req, res: Response) {
+      res.status(200).json({ data: await service.listUsers() })
     },
-    async getById(req, res, next) {
-      try {
-        const actor = requireActor(req)
-        const user = await service.assertAccessible(String(req.params.id), actor)
-        res.status(200).json(user)
-      } catch (error) {
-        next(error)
-      }
+    async getById(req: Req<{ params: IdParams }>, res: Response) {
+      res.status(200).json(await service.assertAccessible(req.params.id, requireActor(req)))
     },
-    async create(req, res, next) {
-      try {
-        const user = await service.createUser(req.body)
-        res.status(201).json(user)
-      } catch (error) {
-        next(error)
-      }
+    async create(req: Req<{ body: CreateUserBody }>, res: Response) {
+      res.status(201).json(await service.createUser(req.body))
     },
-    async update(req, res, next) {
-      try {
-        const actor = requireActor(req)
-        const user = await service.updateUser(String(req.params.id), req.body, actor)
-        res.status(200).json(user)
-      } catch (error) {
-        next(error)
-      }
+    async update(req: Req<{ params: IdParams; body: UpdateUserBody }>, res: Response) {
+      res.status(200).json(await service.updateUser(req.params.id, req.body, requireActor(req)))
     },
-    async deactivate(req, res, next) {
-      try {
-        const actor = requireActor(req)
-        const user = await service.deactivateUser(String(req.params.id), actor)
-        res.status(200).json(user)
-      } catch (error) {
-        next(error)
-      }
+    async deactivate(req: Req<{ params: IdParams }>, res: Response) {
+      res.status(200).json(await service.deactivateUser(req.params.id, requireActor(req)))
     },
   }
 }
+
+export type UsersController = ReturnType<typeof createUsersController>

@@ -1,40 +1,23 @@
-import type { NextFunction, Request, Response } from 'express'
+import type { Response } from 'express'
 
+import type { Req } from '../../middleware/validate.js'
 import type { LogIdParams } from '../_shared/log-filters.schema.js'
 import type { ListActivityQuery } from './activity-logs.schema.js'
 import type { ActivityLogsService } from './activity-logs.service.js'
 
-type Handler = (req: Request, res: Response, next: NextFunction) => Promise<void>
-
-export type ActivityLogsController = {
-  list: Handler
-  stats: Handler
-  getById: Handler
-}
-
-export function createActivityLogsController(service: ActivityLogsService): ActivityLogsController {
+/** HTTP in/out only. Express 5 forwards rejected promises to the error middleware. */
+export function createActivityLogsController(service: ActivityLogsService) {
   return {
-    async list(req, res, next) {
-      try {
-        res.status(200).json(await service.list(req.query as unknown as ListActivityQuery))
-      } catch (error) {
-        next(error)
-      }
+    async list(req: Req<{ query: ListActivityQuery }>, res: Response) {
+      res.status(200).json(await service.list(req.query))
     },
-    async stats(_req, res, next) {
-      try {
-        res.status(200).json(await service.stats())
-      } catch (error) {
-        next(error)
-      }
+    async stats(_req: Req, res: Response) {
+      res.status(200).json(await service.stats())
     },
-    async getById(req, res, next) {
-      try {
-        const { id } = req.params as unknown as LogIdParams
-        res.status(200).json(await service.getById(id))
-      } catch (error) {
-        next(error)
-      }
+    async getById(req: Req<{ params: LogIdParams }>, res: Response) {
+      res.status(200).json(await service.getById(req.params.id))
     },
   }
 }
+
+export type ActivityLogsController = ReturnType<typeof createActivityLogsController>

@@ -1,4 +1,4 @@
-import { prisma } from '../../database/prisma.js'
+import { hasPrismaCode, prisma, PrismaErrorCodes } from '../../database/index.js'
 import type { WorkCategory, WorkCategoryWrite } from './work-categories.types.js'
 
 const select = { id: true, name: true, price: true, createdAt: true, updatedAt: true } as const
@@ -18,8 +18,6 @@ const toWorkCategory = (row: Row): WorkCategory => ({
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 })
-
-const prismaCode = (error: unknown) => (error as { code?: unknown } | null)?.code
 
 /** `'name-taken'` when another category already has the name (unique column). */
 type WriteResult = WorkCategory | 'name-taken'
@@ -51,7 +49,7 @@ export function createWorkCategoriesRepository(): WorkCategoriesRepository {
       try {
         return toWorkCategory(await prisma.workCategory.create({ data: input, select }))
       } catch (error) {
-        if (prismaCode(error) === 'P2002') return 'name-taken'
+        if (hasPrismaCode(error, PrismaErrorCodes.UNIQUE)) return 'name-taken'
         throw error
       }
     },
@@ -61,8 +59,8 @@ export function createWorkCategoriesRepository(): WorkCategoriesRepository {
           await prisma.workCategory.update({ where: { id }, data: input, select }),
         )
       } catch (error) {
-        if (prismaCode(error) === 'P2025') return null
-        if (prismaCode(error) === 'P2002') return 'name-taken'
+        if (hasPrismaCode(error, PrismaErrorCodes.NOT_FOUND)) return null
+        if (hasPrismaCode(error, PrismaErrorCodes.UNIQUE)) return 'name-taken'
         throw error
       }
     },
@@ -73,7 +71,7 @@ export function createWorkCategoriesRepository(): WorkCategoriesRepository {
         return count > 0 ? 'deleted' : 'not-found'
       } catch (error) {
         // A work referencing the category was added between the check and the delete.
-        if (prismaCode(error) === 'P2003') return 'in-use'
+        if (hasPrismaCode(error, PrismaErrorCodes.FOREIGN_KEY)) return 'in-use'
         throw error
       }
     },

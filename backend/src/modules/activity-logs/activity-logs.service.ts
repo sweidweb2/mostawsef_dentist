@@ -1,3 +1,4 @@
+import { toPage } from '../../../../shared/src/page.js'
 import { notFound } from '../../errors/app-error.js'
 import { getLogger, sanitizeMeta } from '../../logging/index.js'
 import { getRequestContext } from '../../middleware/request-context.js'
@@ -67,10 +68,7 @@ export function createActivityLogsService(
 
     async list(query) {
       const { items, total } = await repository.findPage(query)
-      return {
-        data: items.map(toDto),
-        meta: { page: query.page, limit: query.limit, total },
-      }
+      return toPage(items.map(toDto), total, query)
     },
 
     async getById(id) {

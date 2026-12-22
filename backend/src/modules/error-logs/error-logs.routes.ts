@@ -25,16 +25,18 @@ export function createErrorLogsRoutes(controller: ErrorLogsController, config: A
     controller.reportClient,
   )
 
-  const superOnly = [createAuthenticate(config), authorize('SUPER')]
-  router.get('/', ...superOnly, validate({ query: listErrorsQuerySchema }), controller.list)
-  router.get('/stats', ...superOnly, controller.stats)
-  router.get('/:id', ...superOnly, validate({ params: logIdParamsSchema }), controller.getById)
-  router.patch(
+  // Everything else is the clinic owner's monitoring view.
+  const superOnly = Router()
+  superOnly.use(createAuthenticate(config), authorize('SUPER'))
+  superOnly.get('/', validate({ query: listErrorsQuerySchema }), controller.list)
+  superOnly.get('/stats', controller.stats)
+  superOnly.get('/:id', validate({ params: logIdParamsSchema }), controller.getById)
+  superOnly.patch(
     '/:id',
-    ...superOnly,
     validate({ params: logIdParamsSchema, body: updateErrorBodySchema }),
     controller.update,
   )
+  router.use(superOnly)
 
   return router
 }

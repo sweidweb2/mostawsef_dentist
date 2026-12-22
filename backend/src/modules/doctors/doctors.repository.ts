@@ -1,9 +1,11 @@
-import { prisma } from '../../database/prisma.js'
+import {
+  fromDbDate,
+  hasPrismaCode,
+  prisma,
+  PrismaErrorCodes,
+  toDbDate,
+} from '../../database/index.js'
 import type { AppointmentCountRow, Doctor, DoctorWrite } from './doctors.types.js'
-
-/** `DATE` columns hold the clinic's wall-clock day — converted as UTC both ways (see appointments). */
-const toDbDate = (date: string) => new Date(`${date}T00:00:00.000Z`)
-const fromDbDate = (value: Date) => value.toISOString().slice(0, 10)
 
 const select = { id: true, name: true, phone: true, createdAt: true, updatedAt: true } as const
 
@@ -16,8 +18,6 @@ const toDoctor = (row: Row): Doctor => ({
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 })
-
-const prismaCode = (error: unknown) => (error as { code?: unknown } | null)?.code
 
 export type DoctorsRepository = {
   findPage: (page: number, limit: number) => Promise<{ items: Doctor[]; total: number }>
@@ -51,7 +51,7 @@ export function createDoctorsRepository(): DoctorsRepository {
       try {
         return toDoctor(await prisma.doctor.update({ where: { id }, data: input, select }))
       } catch (error) {
-        if (prismaCode(error) === 'P2025') return null
+        if (hasPrismaCode(error, PrismaErrorCodes.NOT_FOUND)) return null
         throw error
       }
     },
@@ -66,7 +66,7 @@ export function createDoctorsRepository(): DoctorsRepository {
         return count > 0 ? 'deleted' : 'not-found'
       } catch (error) {
         // A row referencing the doctor was added between the check and the delete.
-        if (prismaCode(error) === 'P2003') return 'in-use'
+        if (hasPrismaCode(error, PrismaErrorCodes.FOREIGN_KEY)) return 'in-use'
         throw error
       }
     },

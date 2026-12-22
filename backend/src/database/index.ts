@@ -5,5 +5,7 @@
  * - Controllers/services must not import Prisma.
  * - Domain models are TBD — schema sections live in `prisma/schema.prisma`.
  */
+export { fromDbDate, fromDbTime, toDbDate, toDbTime } from './columns.js'
+export { hasPrismaCode, type PrismaErrorCode, PrismaErrorCodes } from './errors.js'
 export type { PrismaClient } from './prisma.js'
 export { prisma } from './prisma.js'

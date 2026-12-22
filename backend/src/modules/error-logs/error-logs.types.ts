@@ -1,10 +1,14 @@
+import type { ErrorSeverity, ErrorSource } from '../../../../shared/src/logs.js'
 import type { LogMeta } from '../../logging/index.js'
 
-export const ERROR_SOURCES = ['API', 'CLIENT', 'JOB', 'PROCESS'] as const
-export type ErrorSource = (typeof ERROR_SOURCES)[number]
-
-export const ERROR_SEVERITIES = ['WARNING', 'ERROR', 'CRITICAL'] as const
-export type ErrorSeverity = (typeof ERROR_SEVERITIES)[number]
+export type {
+  ErrorLog as ErrorLogDto,
+  ErrorSeverity,
+  ErrorSource,
+  ErrorStats,
+} from '../../../../shared/src/logs.js'
+export { ERROR_SEVERITIES, ERROR_SOURCES, ERROR_STATES } from '../../../../shared/src/logs.js'
+export type { Page as Paginated } from '../../../../shared/src/page.js'
 
 /** Extra facts about a failure. Request info (user, path, request id) is filled in for it. */
 export type ErrorReport = {
@@ -28,35 +32,3 @@ export type ErrorReport = {
 export type ErrorReporter = {
   report: (error: unknown, report?: ErrorReport) => Promise<void>
 }
-
-type UserRef = { id: string; email: string }
-
-export type ErrorLogDto = {
-  id: string
-  source: ErrorSource
-  severity: ErrorSeverity
-  name: string | null
-  code: string | null
-  message: string
-  stack: string | null
-  path: string | null
-  method: string | null
-  status: number | null
-  meta: unknown
-  requestId: string | null
-  userId: string | null
-  createdAt: string
-  resolvedAt: string | null
-  resolvedBy: UserRef | null
-  /** Only on the detail endpoint. */
-  user?: UserRef | null
-}
-
-export type ErrorStats = {
-  total: number
-  open: number
-  openCritical: number
-  last24h: number
-}
-
-export type { Paginated } from '../activity-logs/activity-logs.types.js'

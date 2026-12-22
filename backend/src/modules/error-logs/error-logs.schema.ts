@@ -1,12 +1,12 @@
 import { z } from 'zod'
 
 import { logListQuerySchema } from '../_shared/log-filters.schema.js'
-import { ERROR_SEVERITIES, ERROR_SOURCES } from './error-logs.types.js'
+import { ERROR_SEVERITIES, ERROR_SOURCES, ERROR_STATES } from './error-logs.types.js'
 
 export const listErrorsQuerySchema = logListQuerySchema({
   source: z.enum(ERROR_SOURCES).optional(),
   severity: z.enum(ERROR_SEVERITIES).optional(),
-  state: z.enum(['open', 'resolved']).optional(),
+  state: z.enum(ERROR_STATES).optional(),
 })
 
 export const updateErrorBodySchema = z.strictObject({ resolved: z.boolean() })

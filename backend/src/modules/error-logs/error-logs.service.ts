@@ -1,3 +1,4 @@
+import { toPage } from '../../../../shared/src/page.js'
 import { AppError, notFound } from '../../errors/app-error.js'
 import { describeError } from '../../errors/error-sanitize.js'
 import { getLogger, sanitizeMeta } from '../../logging/index.js'
@@ -145,10 +146,7 @@ export function createErrorLogsService(
 
     async list(query) {
       const { items, total } = await repository.findPage(query)
-      return {
-        data: items.map(toDto),
-        meta: { page: query.page, limit: query.limit, total },
-      }
+      return toPage(items.map(toDto), total, query)
     },
 
     async getById(id) {

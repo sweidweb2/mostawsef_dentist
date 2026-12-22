@@ -14,6 +14,7 @@ Source of truth: this file + the root README. Do not invent alternate stacks or 
 | Backend | `backend/` | Single API + business logic + data access |
 | Frontend | `frontend/` | React + TypeScript browser client |
 | Desktop | `desktop/` | Electron shell: runs a local PostgreSQL + the bundled API, shows the frontend (see `desktop.mdc`) |
+| Shared | `shared/` | API contract both apps import: response DTO types, enum lists, `Page<T>`, pure rules (appointment status). Source only, no dependencies — see `Docs/4-shared-api-contract.md` |
 
 The product ships as a **Windows desktop app** (offline, one PC, local PostgreSQL). The same backend + frontend also run as a classic web stack (dev, and a possible future central server). Decision record: `Docs/1-tech-stack-decision.md`.
 
@@ -122,6 +123,7 @@ Object storage: none configured yet — add an S3-compatible storage service whe
 - **Strict typing**: enable/keep strict mode; type public functions and API boundaries
 - **Avoid `any`**: use `unknown` + narrowing; `any` only with a one-line justification
 - **Shared types**: put cross-layer types in `*.types.ts` next to the module/feature; keep DTOs/schemas colocated — do not create a dumping-ground `types/` for everything
+- **API contract**: response DTOs, enum value lists and rules both apps must agree on live in `shared/src/` (backend re-exports them from `*.types.ts`; frontend imports `@shared/*`). Never re-declare an API type by hand on the client
 - **Type naming**: `PascalCase` for types/interfaces; suffix DTOs clearly (`CreateItemDto`, `ItemResponse`)
 - **Interfaces vs types**: prefer `type` for unions/intersections/aliases; `interface` for extendable object shapes — stay consistent within a module
 - **Type-safe API boundaries**: validate with Zod at edges (API handlers, forms); infer types from schemas where practical; never trust untyped `req.body`

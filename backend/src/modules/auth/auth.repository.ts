@@ -1,4 +1,4 @@
-import { prisma } from '../../database/prisma.js'
+import { hasPrismaCode, prisma, PrismaErrorCodes } from '../../database/index.js'
 import { conflict } from '../../errors/app-error.js'
 import type { Role, UserStatus } from '../../generated/prisma/client.js'
 
@@ -50,14 +50,6 @@ const userInclude = {
   },
 } as const
 
-function isUniqueViolation(error: unknown): boolean {
-  return (error as { code?: unknown } | null)?.code === 'P2002'
-}
-
-function isSerializationFailure(error: unknown): boolean {
-  return (error as { code?: unknown } | null)?.code === 'P2034'
-}
-
 function userCreateData(input: CreateAuthUserInput) {
   const displayName = [input.firstName, input.lastName].filter(Boolean).join(' ') || null
   return {
@@ -89,7 +81,8 @@ export function createAuthRepository(): AuthRepository {
         return await prisma.user.create({ data: userCreateData(input), include: userInclude })
       } catch (error) {
         // Two concurrent sign-ups with the same email: the unique index decides.
-        if (isUniqueViolation(error)) throw conflict('Email already registered')
+        if (hasPrismaCode(error, PrismaErrorCodes.UNIQUE))
+          throw conflict('Email already registered')
         throw error
       }
     },
@@ -105,7 +98,11 @@ export function createAuthRepository(): AuthRepository {
         )
       } catch (error) {
         // A concurrent first-run setup won the race.
-        if (isSerializationFailure(error) || isUniqueViolation(error)) return null
+        if (
+          hasPrismaCode(error, PrismaErrorCodes.SERIALIZATION) ||
+          hasPrismaCode(error, PrismaErrorCodes.UNIQUE)
+        )
+          return null
         throw error
       }
     },

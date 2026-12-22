@@ -1,10 +1,11 @@
 import { expect, type Page, type Route, test } from '@playwright/test'
 
+import type { Doctor } from '../../src/services/doctors'
 import type { WorkCategory } from '../../src/services/workCategories'
 
 /**
- * Clinic Settings (public): the price list — list, search, create / edit / delete work categories.
- * The API is a stateful fake in the browser.
+ * Clinic Settings (public): the price list (list, search, create / edit / delete work categories)
+ * and the doctors section (create / edit / delete doctors). The API is a stateful fake in the browser.
  */
 
 const category = (id: string, name: string, price: number): WorkCategory => ({
@@ -76,11 +77,62 @@ async function mockWorkCategoriesApi(page: Page, initial: WorkCategory[]) {
   return { rows }
 }
 
-async function openSettings(page: Page, initial: WorkCategory[] = SEED) {
+const doctor = (id: string, name: string, phone: string | null = null): Doctor => ({
+  id,
+  name,
+  phone,
+  createdAt: '2026-12-22T10:00:00.000Z',
+  updatedAt: '2026-12-22T10:00:00.000Z',
+})
+
+async function mockDoctorsApi(page: Page, initial: Doctor[]) {
+  const rows = new Map(initial.map((d) => [d.id, d]))
+  let seq = 0
+
+  await page.route(/\/api\/v1\/doctors(\/[^/?]+)?(\?.*)?$/, async (route) => {
+    const req = route.request()
+    const id = new URL(req.url()).pathname.split('/doctors/')[1]
+
+    if (req.method() === 'GET') {
+      const data = [...rows.values()].sort((a, b) => a.name.localeCompare(b.name))
+      return route.fulfill({ json: { data, meta: { page: 1, limit: 100, total: data.length } } })
+    }
+    if (req.method() === 'POST') {
+      const body = req.postDataJSON() as { name: string; phone: string | null }
+      const created = doctor(`new${++seq}`, body.name, body.phone)
+      rows.set(created.id, created)
+      return route.fulfill({ status: 201, json: created })
+    }
+    if (req.method() === 'PATCH' && id) {
+      const updated = { ...rows.get(id)!, ...(req.postDataJSON() as Partial<Doctor>) }
+      rows.set(id, updated)
+      return route.fulfill({ json: updated })
+    }
+    if (req.method() === 'DELETE' && id) {
+      if (id === 'd1') {
+        return route.fulfill({
+          status: 409,
+          json: {
+            code: 'DOCTOR_IN_USE',
+            message: 'This doctor has appointments or treatments and cannot be deleted',
+          },
+        })
+      }
+      rows.delete(id)
+      return route.fulfill({ status: 204, body: '' })
+    }
+    return route.fallback()
+  })
+
+  return { rows }
+}
+
+async function openSettings(page: Page, initial: WorkCategory[] = SEED, doctors: Doctor[] = []) {
   const api = await mockWorkCategoriesApi(page, initial)
+  const doctorsApi = await mockDoctorsApi(page, doctors)
   await page.goto('/clinic/settings')
   await expect(page.getByRole('heading', { name: 'Price list' })).toBeVisible()
-  return api
+  return { ...api, doctors: doctorsApi.rows }
 }
 
 // The list is split across side-by-side tables inside one group.
@@ -201,5 +253,83 @@ test.describe('clinic: settings price list', () => {
     await expect(dialog).toBeHidden()
     await expect(bodyRows(page)).toHaveCount(2)
     await expect(table(page)).not.toContainText('تلبيس')
+  })
+})
+
+const doctorRows = (page: Page) =>
+  page.getByRole('group', { name: 'Doctors' }).locator('tbody > tr')
+
+test.describe('clinic: settings doctors', () => {
+  test('sits under the price list and lists the doctors', async ({ page }) => {
+    await openSettings(page, SEED, [
+      doctor('d1', 'Dr. Rami', '0599 111 222'),
+      doctor('d2', 'Dr. Lina'),
+    ])
+
+    const headings = page.getByRole('heading', { level: 2 })
+    await expect(headings).toHaveText(['Price list', 'Doctors'])
+    await expect(doctorRows(page)).toHaveCount(2)
+    await expect(doctorRows(page).first()).toContainText('Dr. Lina')
+    await expect(page.getByRole('row', { name: /Dr. Rami/ })).toContainText('0599 111 222')
+  })
+
+  test('shows an empty state', async ({ page }) => {
+    await openSettings(page)
+    await expect(page.getByText('No doctors yet.')).toBeVisible()
+  })
+
+  test('creates a doctor', async ({ page }) => {
+    const api = await openSettings(page, SEED, [doctor('d1', 'Dr. Rami')])
+
+    await page.getByRole('button', { name: 'New doctor' }).click()
+    const dialog = page.getByRole('dialog', { name: 'New doctor' })
+    await dialog.getByRole('button', { name: 'Create' }).click()
+    await expect(dialog.getByText('Name is required')).toBeVisible()
+
+    await dialog.getByLabel('Name').fill('Dr. Hana')
+    await dialog.getByLabel('Phone (optional)').fill('0598 000 111')
+    await dialog.getByRole('button', { name: 'Create' }).click()
+
+    await expect(dialog).toBeHidden()
+    await expect(doctorRows(page)).toHaveCount(2)
+    await expect(doctorRows(page).first()).toContainText('Dr. Hana')
+    expect([...api.doctors.values()].map((d) => d.phone)).toContain('0598 000 111')
+  })
+
+  test('edits a doctor', async ({ page }) => {
+    await openSettings(page, SEED, [doctor('d1', 'Dr. Rami', '0599 111 222')])
+
+    await page.getByRole('button', { name: 'Edit Dr. Rami' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Edit doctor' })
+    await expect(dialog.getByLabel('Name')).toHaveValue('Dr. Rami')
+    await dialog.getByLabel('Name').fill('Dr. Rami Khoury')
+    await dialog.getByLabel('Phone (optional)').fill('')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+
+    await expect(dialog).toBeHidden()
+    await expect(doctorRows(page).first()).toContainText('Dr. Rami Khoury')
+    await expect(doctorRows(page).first()).not.toContainText('0599')
+  })
+
+  test('deletes a doctor, and keeps one that has appointments', async ({ page }) => {
+    await openSettings(page, SEED, [doctor('d1', 'Dr. Rami'), doctor('d2', 'Dr. Lina')])
+
+    await page.getByRole('button', { name: 'Edit Dr. Rami' }).click()
+    let dialog = page.getByRole('dialog', { name: 'Edit doctor' })
+    await dialog.getByRole('button', { name: 'Delete' }).click()
+    await dialog.getByRole('button', { name: 'Confirm delete' }).click()
+    await expect(page.getByText('cannot be deleted')).toBeVisible()
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(doctorRows(page)).toHaveCount(2)
+
+    await page.getByRole('button', { name: 'Edit Dr. Lina' }).click()
+    dialog = page.getByRole('dialog', { name: 'Edit doctor' })
+    await dialog.getByRole('button', { name: 'Delete' }).click()
+    await dialog.getByRole('button', { name: 'Confirm delete' }).click()
+
+    await expect(dialog).toBeHidden()
+    await expect(doctorRows(page)).toHaveCount(1)
+    await expect(doctorRows(page).first()).toContainText('Dr. Rami')
   })
 })

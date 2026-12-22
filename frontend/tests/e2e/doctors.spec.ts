@@ -4,7 +4,8 @@ import type { AppointmentStatus } from '../../src/services/appointments'
 import type { Doctor, DoctorsMonthStats } from '../../src/services/doctors'
 
 /**
- * Doctors page (clinic, public): cards row + create / edit / delete + monthly status charts.
+ * Doctors page (clinic, public, read-only): cards row + monthly status charts. CRUD lives in
+ * Settings (`settings.spec.ts`).
  * The API is a stateful fake in the browser; the clock is fixed to Tue 2026-12-22.
  */
 
@@ -25,40 +26,14 @@ function series(days: number, at: Record<number, number> = {}) {
 async function mockDoctorsApi(page: Page, initial: Doctor[]) {
   const rows = new Map(initial.map((d) => [d.id, d]))
   const statsMonths: string[] = []
-  let seq = 0
 
   await page.route(/\/api\/v1\/doctors(\/[^/?]+)?(\?.*)?$/, async (route: Route) => {
     const req = route.request()
-    const id = new URL(req.url()).pathname.split('/doctors/')[1]
     const sorted = () => [...rows.values()].sort((a, b) => a.name.localeCompare(b.name))
 
     if (req.method() === 'GET') {
       const data = sorted()
       return route.fulfill({ json: { data, meta: { page: 1, limit: 100, total: data.length } } })
-    }
-    if (req.method() === 'POST') {
-      const body = req.postDataJSON() as { name: string; phone: string | null }
-      const created = doctor(`new${++seq}`, body.name, body.phone)
-      rows.set(created.id, created)
-      return route.fulfill({ status: 201, json: created })
-    }
-    if (req.method() === 'PATCH' && id) {
-      const updated = { ...rows.get(id)!, ...(req.postDataJSON() as Partial<Doctor>) }
-      rows.set(id, updated)
-      return route.fulfill({ json: updated })
-    }
-    if (req.method() === 'DELETE' && id) {
-      if (id === 'd1') {
-        return route.fulfill({
-          status: 409,
-          json: {
-            code: 'DOCTOR_IN_USE',
-            message: 'This doctor has appointments or treatments and cannot be deleted',
-          },
-        })
-      }
-      rows.delete(id)
-      return route.fulfill({ status: 204, body: '' })
     }
     return route.fallback()
   })
@@ -124,7 +99,6 @@ test.describe('clinic: doctors', () => {
     await expect(cards(page)).toHaveCount(2)
     await expect(cards(page).first()).toContainText('Dr. Lina')
     await expect(cards(page).nth(1)).toContainText('0599 111 222')
-    await expect(page.getByRole('button', { name: 'Edit Dr. Rami' })).toBeVisible()
 
     await expect(page.getByRole('heading', { name: 'December 2026' })).toBeVisible()
     expect(api.monthsRequested()).toEqual(['2026-12'])
@@ -162,59 +136,13 @@ test.describe('clinic: doctors', () => {
     expect(api.monthsRequested()).toEqual(['2026-12', '2026-11', '2026-12'])
   })
 
-  test('creates a doctor', async ({ page }) => {
-    const api = await openDoctors(page, [doctor('d1', 'Dr. Rami')])
+  test('is read-only: doctors are managed in Settings', async ({ page }) => {
+    await openDoctors(page, [doctor('d1', 'Dr. Rami')])
 
-    await page.getByRole('button', { name: 'New doctor' }).click()
-    const dialog = page.getByRole('dialog', { name: 'New doctor' })
-    await dialog.getByRole('button', { name: 'Create' }).click()
-    await expect(dialog.getByText('Name is required')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'New doctor' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Edit Dr. Rami' })).toHaveCount(0)
 
-    await dialog.getByLabel('Name').fill('Dr. Hana')
-    await dialog.getByLabel('Phone (optional)').fill('0598 000 111')
-    await dialog.getByRole('button', { name: 'Create' }).click()
-
-    await expect(dialog).toBeHidden()
-    await expect(cards(page)).toHaveCount(2)
-    await expect(cards(page).first()).toContainText('Dr. Hana')
-    await expect(charts(page)).toHaveCount(2)
-    expect([...api.rows.values()].map((d) => d.phone)).toContain('0598 000 111')
-  })
-
-  test('edits a doctor from the card', async ({ page }) => {
-    await openDoctors(page, [doctor('d1', 'Dr. Rami', '0599 111 222')])
-
-    await page.getByRole('button', { name: 'Edit Dr. Rami' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Edit doctor' })
-    await expect(dialog.getByLabel('Name')).toHaveValue('Dr. Rami')
-    await dialog.getByLabel('Name').fill('Dr. Rami Khoury')
-    await dialog.getByLabel('Phone (optional)').fill('')
-    await dialog.getByRole('button', { name: 'Save' }).click()
-
-    await expect(dialog).toBeHidden()
-    await expect(cards(page).first()).toHaveText('Dr. Rami Khoury')
-  })
-
-  test('deletes a doctor, and keeps one that has appointments', async ({ page }) => {
-    await openDoctors(page, [doctor('d1', 'Dr. Rami'), doctor('d2', 'Dr. Lina')])
-
-    // Referenced doctor: the API refuses, the dialog stays open with the reason.
-    await page.getByRole('button', { name: 'Edit Dr. Rami' }).click()
-    let dialog = page.getByRole('dialog', { name: 'Edit doctor' })
-    await dialog.getByRole('button', { name: 'Delete' }).click()
-    await dialog.getByRole('button', { name: 'Confirm delete' }).click()
-    await expect(page.getByText('cannot be deleted')).toBeVisible()
-    await expect(dialog).toBeVisible()
-    await dialog.getByRole('button', { name: 'Cancel' }).click()
-    await expect(cards(page)).toHaveCount(2)
-
-    await page.getByRole('button', { name: 'Edit Dr. Lina' }).click()
-    dialog = page.getByRole('dialog', { name: 'Edit doctor' })
-    await dialog.getByRole('button', { name: 'Delete' }).click()
-    await dialog.getByRole('button', { name: 'Confirm delete' }).click()
-
-    await expect(dialog).toBeHidden()
-    await expect(cards(page)).toHaveCount(1)
-    await expect(cards(page).first()).toContainText('Dr. Rami')
+    await page.getByRole('link', { name: 'Manage doctors' }).click()
+    await expect(page).toHaveURL(/\/clinic\/settings$/)
   })
 })

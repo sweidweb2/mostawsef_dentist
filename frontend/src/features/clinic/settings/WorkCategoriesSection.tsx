@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
-import { cn } from 'cn'
-import { ListChecks, Pencil, Plus } from 'lucide-react'
+import { ListChecks, Plus } from 'lucide-react'
 
 import { SearchInput } from '@/components/data-table'
 import { AsyncState } from '@/components/feedback'
@@ -13,21 +12,21 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import type { WorkCategory } from '@/services/workCategories'
 
-import { formatPrice, matchesSearch, splitIntoColumns } from './price'
+import { formatPrice, matchesSearch } from './price'
+import { type SplitTableColumn, SplitTables } from './SplitTables'
 import { useWorkCategories } from './useWorkCategories'
 import { WorkCategoryDialog, type WorkCategoryDialogState } from './WorkCategoryDialog'
 
-/** Side-by-side tables on wide screens (stacked, same order, on narrow ones). */
-const COLUMNS = 3
+const CATEGORY_COLUMNS: SplitTableColumn<WorkCategory>[] = [
+  { header: 'Name', cell: (c) => c.name, dirAuto: true },
+  {
+    header: 'Price',
+    className: 'w-24 text-center tabular-nums',
+    cell: (c) => formatPrice(c.price),
+  },
+]
 
 /** Settings · Price list — the clinic's work categories and their default prices. */
 export function WorkCategoriesSection() {
@@ -79,54 +78,14 @@ export function WorkCategoriesSection() {
                   No work category matches “{search}”.
                 </p>
               ) : (
-                <div
-                  role="group"
-                  aria-label="Work categories"
-                  className="grid grid-cols-1 items-start gap-3 lg:grid-cols-3"
-                >
-                  {splitIntoColumns(visible, COLUMNS).map((column, index) => (
-                    <div key={index} className="overflow-hidden rounded-md border">
-                      <Table
-                        aria-label={`Work categories, column ${index + 1}`}
-                        className="[&_td:not(:last-child)]:border-r [&_th:not(:last-child)]:border-r"
-                      >
-                        <TableHeader
-                          className={cn('bg-muted/50', index > 0 && 'hidden lg:table-header-group')}
-                        >
-                          <TableRow>
-                            <TableHead className="h-8 text-center">Name</TableHead>
-                            <TableHead className="h-8 w-24 text-center">Price</TableHead>
-                            <TableHead className="h-8 w-10">
-                              <span className="sr-only">Actions</span>
-                            </TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {column.map((category) => (
-                            <TableRow key={category.id}>
-                              <TableCell dir="auto" className="py-1 whitespace-normal">
-                                {category.name}
-                              </TableCell>
-                              <TableCell className="py-1 text-center tabular-nums">
-                                {formatPrice(category.price)}
-                              </TableCell>
-                              <TableCell className="py-1 text-center">
-                                <Button
-                                  variant="ghost"
-                                  size="icon-xs"
-                                  aria-label={`Edit ${category.name}`}
-                                  onClick={() => setDialog({ mode: 'edit', category })}
-                                >
-                                  <Pencil aria-hidden />
-                                </Button>
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </div>
-                  ))}
-                </div>
+                <SplitTables
+                  label="Work categories"
+                  items={visible}
+                  getKey={(c) => c.id}
+                  getName={(c) => c.name}
+                  columns={CATEGORY_COLUMNS}
+                  onEdit={(category) => setDialog({ mode: 'edit', category })}
+                />
               )}
               <p className="text-xs text-muted-foreground" aria-live="polite">
                 {visible.length === categories.length

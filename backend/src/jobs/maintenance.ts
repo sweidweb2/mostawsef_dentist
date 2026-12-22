@@ -1,21 +1,29 @@
 import type { AppConfig } from '../config/index.js'
 import { getLogger } from '../logging/index.js'
+import { ActivityActions, logActivity, pruneActivityLogs } from '../modules/activity-logs/index.js'
 import { pruneExpiredRefreshTokens } from '../modules/auth/index.js'
-import { getLoggingService } from '../modules/logging/index.js'
+import { pruneErrorLogs, reportError } from '../modules/error-logs/index.js'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 /** Let startup (migrations, first requests) settle before the first run. */
 const FIRST_RUN_DELAY_MS = 60_000
 
-/** One pass of housekeeping. Never throws — failures are logged and retried next run. */
+/** One pass of housekeeping. Never throws — failures are reported and retried next run. */
 export async function runMaintenance(config: AppConfig): Promise<void> {
-  const log = getLogger()
   try {
-    const logs = await getLoggingService().pruneOlderThan(config.logRetentionDays)
-    const tokens = await pruneExpiredRefreshTokens(config, new Date())
-    log.info({ ...logs, refreshTokens: tokens }, 'maintenance: pruned old rows')
+    const pruned = {
+      activityLogs: await pruneActivityLogs(config.logRetentionDays),
+      errorLogs: await pruneErrorLogs(config.logRetentionDays),
+      refreshTokens: await pruneExpiredRefreshTokens(config, new Date()),
+    }
+    getLogger().info(pruned, 'maintenance: pruned old rows')
+    await logActivity({
+      action: ActivityActions.SYSTEM_MAINTENANCE,
+      userId: null,
+      meta: { ...pruned, retentionDays: config.logRetentionDays },
+    })
   } catch (error) {
-    log.error({ err: error instanceof Error ? error.name : 'unknown' }, 'maintenance failed')
+    await reportError(error, { source: 'JOB', meta: { job: 'maintenance' } })
   }
 }
 

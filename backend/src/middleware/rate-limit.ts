@@ -52,3 +52,15 @@ export function createAuthRefreshRateLimiter(config: AppConfig) {
     handler: rateLimitHandler,
   })
 }
+
+/** Client crash reports (public endpoint): enough for real crashes, not for flooding the table. */
+export function createClientErrorRateLimiter(config: AppConfig) {
+  return rateLimit({
+    windowMs: config.rateLimitWindowMs,
+    limit: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: () => config.env === 'test',
+    handler: rateLimitHandler,
+  })
+}

@@ -8,8 +8,12 @@ import { ThemeProvider } from 'next-themes'
 
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { installGlobalErrorReporting } from '@/services/errorReporter'
 
 import App from './App.tsx'
+
+// Crashes outside React rendering go to the system-error engine (SUPER "System errors" page).
+installGlobalErrorReporting()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

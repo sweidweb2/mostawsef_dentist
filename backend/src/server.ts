@@ -6,6 +6,7 @@ import { createApp } from './app.js'
 import { loadConfig } from './config/index.js'
 import { startMaintenance } from './jobs/maintenance.js'
 import { getLogger } from './logging/index.js'
+import { reportError } from './modules/error-logs/index.js'
 
 const config = loadConfig()
 const logger = getLogger()
@@ -32,6 +33,18 @@ function shutdown(signal: string) {
     })
   })
 }
+
+// Last-resort handlers: report to the system-error engine (stdout + error_logs when a DB exists).
+process.on('unhandledRejection', (reason) => {
+  void reportError(reason, { source: 'PROCESS', meta: { event: 'unhandledRejection' } })
+})
+process.on('uncaughtException', (error) => {
+  // State is unknown after an uncaught exception: record it, then exit as Node would by default
+  // (the desktop shell then shows its "local service stopped" page).
+  void reportError(error, { source: 'PROCESS', meta: { event: 'uncaughtException' } }).finally(() =>
+    process.exit(1),
+  )
+})
 
 process.on('SIGINT', () => shutdown('SIGINT'))
 process.on('SIGTERM', () => shutdown('SIGTERM'))

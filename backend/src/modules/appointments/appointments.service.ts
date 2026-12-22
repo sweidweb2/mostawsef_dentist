@@ -1,4 +1,5 @@
 import { notFound, validationError } from '../../errors/app-error.js'
+import { ActivityActions, type ActivityLogger } from '../activity-logs/index.js'
 import type { AppointmentsRepository } from './appointments.repository.js'
 import type {
   CreateAppointmentBody,
@@ -30,6 +31,8 @@ export function createAppointmentsService(
   repository: AppointmentsRepository,
   /** Injectable clock (tests). */
   clock: () => Date = () => new Date(),
+  /** Activity engine (omitted in unit tests). Ids and statuses only, never patient data. */
+  activity?: ActivityLogger,
 ): AppointmentsService {
   async function assertRefs(input: { patientId?: string; doctorId?: string }) {
     const [patientOk, doctorOk] = await Promise.all([
@@ -67,11 +70,22 @@ export function createAppointmentsService(
         now: clock(),
       })
       const write = { ...slot, doctorId: input.doctorId, notes: input.notes ?? null, status }
-      if (input.newPatient) {
-        // New patient from the form: created first, in the same write as the appointment.
-        return repository.createWithNewPatient(input.newPatient, write)
-      }
-      return repository.create({ ...write, patientId: input.patientId! })
+      // New patient from the form: created first, in the same write as the appointment.
+      const created = input.newPatient
+        ? await repository.createWithNewPatient(input.newPatient, write)
+        : await repository.create({ ...write, patientId: input.patientId! })
+      await activity?.record({
+        action: ActivityActions.APPOINTMENT_CREATE,
+        entity: 'appointment',
+        entityId: created.id,
+        meta: {
+          patientId: created.patientId,
+          doctorId: created.doctorId,
+          status: created.status,
+          newPatient: Boolean(input.newPatient),
+        },
+      })
+      return created
     },
 
     async update(id, input) {
@@ -107,11 +121,27 @@ export function createAppointmentsService(
       }
       const updated = await repository.update(id, next)
       if (!updated) throw appointmentNotFound()
+      await activity?.record({
+        action: ActivityActions.APPOINTMENT_UPDATE,
+        entity: 'appointment',
+        entityId: id,
+        meta: {
+          fields: Object.keys(input),
+          ...(updated.status !== current.status
+            ? { status: [current.status, updated.status] }
+            : {}),
+        },
+      })
       return updated
     },
 
     async remove(id) {
       if (!(await repository.delete(id))) throw appointmentNotFound()
+      await activity?.record({
+        action: ActivityActions.APPOINTMENT_DELETE,
+        entity: 'appointment',
+        entityId: id,
+      })
     },
 
     patientOptions: (search) => repository.searchPatients(search, PATIENT_OPTIONS_LIMIT),

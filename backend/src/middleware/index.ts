@@ -5,7 +5,14 @@ export {
   createApiRateLimiter,
   createAuthRateLimiter,
   createAuthRefreshRateLimiter,
+  createClientErrorRateLimiter,
 } from './rate-limit.js'
-export { requestContext } from './request-context.js'
+export {
+  bindRequestContext,
+  getRequestContext,
+  pathOnly,
+  type RequestContext,
+  requestContext,
+} from './request-context.js'
 export { createRequestLogger } from './request-logger.js'
 export { validate } from './validate.js'

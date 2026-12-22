@@ -2,7 +2,7 @@ import type { AppConfig } from '../../config/index.js'
 import { conflict, forbidden, unauthorized } from '../../errors/app-error.js'
 import { ErrorCodes } from '../../errors/error-codes.js'
 import { getLogger } from '../../logging/index.js'
-import type { LoggingService } from '../logging/index.js'
+import { ActivityActions, type ActivityLogger } from '../activity-logs/index.js'
 import type { AuthRepository, AuthUserRecord } from './auth.repository.js'
 import type { LoginBody, RefreshBody, RegisterBody } from './auth.schema.js'
 import type { RoleName } from './auth.schema.js'
@@ -45,7 +45,8 @@ const invalidRefresh = () => unauthorized('Invalid or expired refresh token')
 export function createAuthService(
   repository: AuthRepository,
   config: AppConfig,
-  logging?: LoggingService,
+  /** Activity engine (omitted in unit tests). */
+  activity?: ActivityLogger,
 ): AuthService {
   /** Every refresh token is persisted so it can be rotated and revoked. */
   async function issueTokens(user: AuthUserRecord): Promise<AuthTokens> {
@@ -62,12 +63,19 @@ export function createAuthService(
     }
   }
 
-  async function recordActivity(userId: string | null, action: string) {
-    try {
-      await logging?.recordActivity({ userId, action, entity: 'user', entityId: userId })
-    } catch (error) {
-      getLogger().error({ err: error }, `failed to write ${action} activity`)
-    }
+  /** Auth events are about a user who is not signed in yet: pass the user id explicitly. */
+  function recordActivity(
+    userId: string | null,
+    action: (typeof ActivityActions)[keyof typeof ActivityActions],
+    failure?: { reason: string },
+  ) {
+    return activity?.record({
+      action,
+      userId,
+      entity: 'user',
+      entityId: userId,
+      ...(failure ? { outcome: 'FAILURE' as const, meta: failure } : {}),
+    })
   }
 
   /**
@@ -109,7 +117,7 @@ export function createAuthService(
   return {
     async register(input) {
       const user = await createAccount(input)
-      await recordActivity(user.id, 'auth.register')
+      await recordActivity(user.id, ActivityActions.AUTH_REGISTER)
       return { user: toUserDto(user), tokens: await issueTokens(user) }
     },
 
@@ -119,10 +127,12 @@ export function createAuthService(
         ? await verifyPassword(input.password, user.passwordHash)
         : await verifyAgainstDummyHash(input.password)
       if (!user || !ok || user.status !== 'ACTIVE') {
+        const reason = !user ? 'unknown-email' : !ok ? 'wrong-password' : 'inactive-account'
+        await recordActivity(user?.id ?? null, ActivityActions.AUTH_LOGIN, { reason })
         throw unauthorized('Invalid email or password')
       }
 
-      await recordActivity(user.id, 'auth.login')
+      await recordActivity(user.id, ActivityActions.AUTH_LOGIN)
       return { user: toUserDto(user), tokens: await issueTokens(user) }
     },
 
@@ -144,6 +154,9 @@ export function createAuthService(
       if (!rotated) {
         await repository.revokeAllRefreshTokens(stored.userId)
         getLogger().warn({ userId: stored.userId }, 'refresh token reuse detected')
+        await recordActivity(stored.userId, ActivityActions.AUTH_TOKEN_REUSE, {
+          reason: 'revoked-token-replayed',
+        })
         throw invalidRefresh()
       }
 
@@ -166,7 +179,7 @@ export function createAuthService(
       if (payload) {
         await repository.revokeRefreshToken(payload.jti)
       }
-      await recordActivity(payload?.sub ?? null, 'auth.logout')
+      await recordActivity(payload?.sub ?? null, ActivityActions.AUTH_LOGOUT)
     },
 
     async pruneExpiredRefreshTokens(before) {

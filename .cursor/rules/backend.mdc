@@ -6,7 +6,7 @@ alwaysApply: false
 
 # Backend
 
-Monolith Express + TypeScript under `backend/`. Organize by domain modules (`auth`, `users`, `logging`, …).
+Monolith Express + TypeScript under `backend/`. Organize by domain modules (`auth`, `users`, `activity-logs`, `error-logs`, …).
 
 ## Request flow
 
@@ -32,6 +32,12 @@ modules/<domain>/
 ```
 
 Shared cross-cutting code stays in `middleware/`, `config/`, `database/`.
+
+## Logging engines (see `project-core.mdc` → The two logging engines)
+
+- A service that changes state takes `activity?: ActivityLogger` (last constructor argument) and calls `activity?.record({ action: ActivityActions.X, entity, entityId })` after the write; the module's `index.ts` passes `getActivityLogger()`.
+- Unexpected failures: throw (the error middleware reports 5xx) or, outside a request, `await reportError(error, { source: 'JOB' | 'PROCESS', meta })`. Never write `activity_logs` / `error_logs` from another module's repository.
+- `bindRequestContext` runs after the body parser in `app.ts`; keep it there or the engines lose request info.
 
 ## API & auth
 

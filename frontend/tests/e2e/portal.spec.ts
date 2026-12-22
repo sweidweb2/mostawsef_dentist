@@ -4,7 +4,9 @@ import { mockAuthApi, signIn } from './helpers/mockApi'
 
 /** Signed-in portal: sidebar, avatar menu, sign-out, navigation top loader. */
 test.describe('portal: sidebar, sign-out & top loader', () => {
-  test('the sidebar shows Dashboard and the user avatar', async ({ page }) => {
+  test('the sidebar shows Dashboard, the Monitoring pages and the user avatar', async ({
+    page,
+  }) => {
     await mockAuthApi(page)
     await page.goto('/login')
     await signIn(page)
@@ -14,7 +16,7 @@ test.describe('portal: sidebar, sign-out & top loader', () => {
       'aria-current',
       'page',
     )
-    await expect(nav.getByRole('link')).toHaveCount(1)
+    await expect(nav.getByRole('link')).toHaveText(['Dashboard', 'Activity logs', 'System errors'])
     await expect(page.getByRole('button', { name: 'Account menu' })).toHaveText('SH')
   })
 

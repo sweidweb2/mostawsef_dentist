@@ -1,11 +1,10 @@
-import type { ErrorRequestHandler, RequestHandler } from 'express'
+import type { ErrorRequestHandler, Request, RequestHandler } from 'express'
 import { ZodError } from 'zod'
 
-import { getLogger } from '../logging/index.js'
-import { getLoggingService } from '../modules/logging/index.js'
+import { pathOnly } from '../middleware/request-context.js'
+import { reportError } from '../modules/error-logs/index.js'
 import { AppError } from './app-error.js'
 import { ErrorCodes } from './error-codes.js'
-import { describeError } from './error-sanitize.js'
 
 export const notFoundHandler: RequestHandler = (_req, _res, next) => {
   next(new AppError(ErrorCodes.NOT_FOUND, 'Route not found', 404))
@@ -31,30 +30,25 @@ function bodyParserClientError(err: unknown): { status: number; message: string 
   return { status: code, message: 'Invalid request body' }
 }
 
-/** Query strings can carry search terms (e.g. patient names) — store the path only. */
-function pathOnly(url: string): string {
-  return url.split('?')[0] ?? url
+/** Request facts passed explicitly: errors raised before the request context is bound. */
+function requestFacts(req: Request) {
+  return {
+    requestId: req.requestId ?? null,
+    userId: req.user?.id ?? null,
+    path: pathOnly(req.originalUrl),
+    method: req.method,
+  }
 }
 
+/**
+ * Maps errors to HTTP. Every server-side failure (5xx) goes to the system-error engine, which
+ * logs it once and stores it for the SUPER "System errors" page; 4xx are expected outcomes.
+ */
 export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
-  const log = getLogger().child({ requestId: req.requestId })
-
   if (err instanceof AppError) {
-    // Only server-side failures belong in the SUPER error inbox; 4xx are expected outcomes.
     if (err.status >= 500) {
-      const safe = describeError(err)
-      getLoggingService().recordErrorSafe({
-        requestId: req.requestId ?? null,
-        userId: req.user?.id ?? null,
-        code: String(err.code),
-        message: safe.message,
-        stack: safe.stack,
-        path: pathOnly(req.originalUrl),
-        method: req.method,
-        status: err.status,
-      })
+      void reportError(err, { ...requestFacts(req), source: 'API' })
     }
-
     res.status(err.status).json({
       code: err.code,
       message: err.message,
@@ -81,17 +75,10 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
     return
   }
 
-  const safe = describeError(err)
-  log.error({ err: safe }, 'unhandled error')
-
-  getLoggingService().recordErrorSafe({
-    requestId: req.requestId ?? null,
-    userId: req.user?.id ?? null,
+  void reportError(err, {
+    ...requestFacts(req),
+    source: 'API',
     code: ErrorCodes.INTERNAL_ERROR,
-    message: safe.message,
-    stack: safe.stack,
-    path: pathOnly(req.originalUrl),
-    method: req.method,
     status: 500,
   })
 

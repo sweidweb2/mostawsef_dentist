@@ -134,7 +134,7 @@ Each app has a committed `.env.example` with placeholders. Copy it to `.env` (gi
 │   │   ├── middleware/         # auth, authorize, validate, rate limit, logging, request id
 │   │   ├── authz/              # role + ownership helpers
 │   │   ├── logging/            # Pino logger
-│   │   ├── modules/            # auth, users, logging, health
+│   │   ├── modules/            # auth, users, activity-logs, error-logs, health, clinic…
 │   │   └── routes/v1.ts        # /api/v1 router
 │   └── tests/                  # unit / integration / e2e
 ├── frontend/

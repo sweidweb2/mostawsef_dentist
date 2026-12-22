@@ -26,16 +26,17 @@ enum UserStatus {
 }
 
 model User {
-  id            String         @id @default(cuid())
-  email         String         @unique
-  passwordHash  String
-  role          Role           @default(USER)
-  status        UserStatus     @default(ACTIVE)
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
-  profile       Profile?
-  activityLogs  ActivityLog[]
-  refreshTokens RefreshToken[]
+  id             String         @id @default(cuid())
+  email          String         @unique
+  passwordHash   String
+  role           Role           @default(USER)
+  status         UserStatus     @default(ACTIVE)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  profile        Profile?
+  activityLogs   ActivityLog[]
+  resolvedErrors ErrorLog[]     @relation("ErrorLogResolver")
+  refreshTokens  RefreshToken[]
 
   @@map("users")
 }
@@ -74,39 +75,81 @@ model RefreshToken {
 }
 
 // =============================================================================
-// logging — activity audit + unexpected error inbox (SUPER panel)
+// logging — the two engines (SUPER portal: Activity logs · System errors)
+//   activity_logs: who did what (auth, clinic writes, system jobs). Written ONLY through
+//                  `logActivity` (modules/activity-logs). Never patient data in `meta`.
+//   error_logs:    unexpected failures (API 5xx, crashed client screens, jobs, process).
+//                  Written ONLY through `reportError` (modules/error-logs).
 // =============================================================================
 
+enum ActivityOutcome {
+  SUCCESS
+  FAILURE
+}
+
+/// Where a system error happened.
+enum ErrorSource {
+  API
+  CLIENT
+  JOB
+  PROCESS
+}
+
+enum ErrorSeverity {
+  WARNING
+  ERROR
+  CRITICAL
+}
+
 model ActivityLog {
-  id        String   @id @default(cuid())
+  id        String          @id @default(cuid())
   userId    String?
+  /// Dotted verb, `<area>.<entity>.<verb>` e.g. `auth.login`, `clinic.doctor.create`
   action    String
   entity    String?
   entityId  String?
+  outcome   ActivityOutcome @default(SUCCESS)
+  /// Small, sanitized context (ids, counts, reasons) — never patient data or secrets.
   meta      Json?
   ip        String?
+  userAgent String?
   requestId String?
-  createdAt DateTime @default(now())
-  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt DateTime        @default(now())
+  user      User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([createdAt])
   @@index([userId, createdAt])
+  @@index([action, createdAt])
+  @@index([outcome, createdAt])
+  @@index([entity, entityId])
   @@map("activity_logs")
 }
 
 model ErrorLog {
-  id        String   @id @default(cuid())
-  requestId String?
-  userId    String?
-  code      String?
-  message   String
-  stack     String?
-  path      String?
-  method    String?
-  status    Int?
-  createdAt DateTime @default(now())
+  id           String        @id @default(cuid())
+  requestId    String?
+  userId       String?
+  source       ErrorSource   @default(API)
+  severity     ErrorSeverity @default(ERROR)
+  /// Error class, e.g. `TypeError`, `PrismaClientKnownRequestError`.
+  name         String?
+  code         String?
+  message      String
+  stack        String?
+  path         String?
+  method       String?
+  status       Int?
+  /// Sanitized context (client route, user agent, job name…).
+  meta         Json?
+  resolvedAt   DateTime?
+  resolvedById String?
+  createdAt    DateTime      @default(now())
+  resolvedBy   User?         @relation("ErrorLogResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
 
   @@index([createdAt])
+  @@index([source, createdAt])
+  @@index([severity, createdAt])
+  @@index([resolvedAt])
   @@map("error_logs")
 }
 

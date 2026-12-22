@@ -178,6 +178,22 @@ Object storage: none configured yet — add an S3-compatible storage service whe
 - **Sensitive-data restrictions**: never log passwords, tokens, refresh tokens, full payment data, or raw PII dumps
 - **Production logging**: API logs JSON to stdout/stderr — Docker collects it on a server; on desktop the main process writes it to `logs/api.log` in the user's app-data folder. No verbose body logging in production; patient data never goes into logs
 
+### The two logging engines — always go through them
+
+The app has exactly two places that persist logs, both shown to SUPER in the portal (sidebar → Monitoring). Never write `activity_logs` / `error_logs` any other way (no direct Prisma, no parallel tables, no ad-hoc `console.log` audit trails).
+
+| Engine | Table | Write API (backend) | Portal page |
+| --- | --- | --- | --- |
+| **Activity** — who did what | `activity_logs` | `ActivityLogger.record(event)` (inject `getActivityLogger()` into the service) or `logActivity(event)` from `modules/activity-logs` | `/activity-logs` |
+| **System errors** — unexpected failures | `error_logs` | `reportError(error, report?)` from `modules/error-logs`; web client: `reportClientError()` (`services/errorReporter.ts`) → `POST /api/v1/error-logs/client` | `/error-logs` |
+
+- **Request info is automatic**: both engines read user id, request id, IP, user agent and path from the request's AsyncLocalStorage context (`middleware/request-context.ts`). Pass `userId` only when nobody is signed in yet (e.g. login).
+- **Activity**: record every state-changing use case in the owning **service**, after the write succeeds (create/update/delete, auth events, admin actions, jobs). Use a name from `ActivityActions` (`<entity>.<verb>`, e.g. `doctor.create`) — add new ones there. Record denied/failed attempts with `outcome: 'FAILURE'` + a short `meta.reason`. Services take the logger as an optional constructor argument so unit tests can omit it.
+- **Errors**: the error middleware reports every 5xx; `server.ts` reports `unhandledRejection` / `uncaughtException` (source `PROCESS`); background jobs report with source `JOB` instead of only logging. 4xx are expected outcomes — never report them. `reportError` already writes the Pino line, so do not log the same error again.
+- **Never throws**: both engines swallow and Pino-log their own storage failures, so logging can never break a request.
+- **`meta` is sanitized** (`logging/sanitize-meta.ts`: secret-looking keys dropped, size capped) — still pass **ids, counts and reasons only, never patient data** (names, phones, notes, medical fields) or secrets.
+- **Retention**: rows older than `LOG_RETENTION_DAYS` are pruned by the daily maintenance job.
+
 ## Testing
 
 - **Unit tests**: services, pure utils, schema validation — fast, no real DB unless using lightweight doubles

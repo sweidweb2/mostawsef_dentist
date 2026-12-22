@@ -1,11 +1,29 @@
+import type { ComponentType } from 'react'
 import { redirect, type RouteObject } from 'react-router-dom'
 
-import { guestOnlyLoader, portalIndexLoader, requireAuthLoader } from '@/features/auth/guards'
+import { RequireRole } from '@/components/auth'
+import {
+  guestOnlyLoader,
+  PORTAL_HOME,
+  portalIndexLoader,
+  requireAuthLoader,
+} from '@/features/auth/guards'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { CLINIC_HOME, CLINIC_PATHS } from '@/features/clinic/paths'
 import { UnexpectedErrorPage } from '@/features/errors/UnexpectedErrorPage'
 
 import { RootLayout } from './RootLayout'
+
+/** UX gate for SUPER-only screens (the API enforces it too): others go to the dashboard. */
+function superOnly(Page: ComponentType) {
+  return function SuperOnlyPage() {
+    return (
+      <RequireRole roles={['SUPER']} fallbackTo={PORTAL_HOME}>
+        <Page />
+      </RequireRole>
+    )
+  }
+}
 
 /**
  * Routes. Sign-in ships in the entry chunk; every other screen is a lazy route, so its code
@@ -32,6 +50,20 @@ export const routes: RouteObject[] = [
             lazy: async () => {
               const { DashboardPage } = await import('@/features/dashboard/DashboardPage')
               return { Component: DashboardPage }
+            },
+          },
+          {
+            path: 'activity-logs',
+            lazy: async () => {
+              const { ActivityLogsPage } = await import('@/features/activity-logs/ActivityLogsPage')
+              return { Component: superOnly(ActivityLogsPage) }
+            },
+          },
+          {
+            path: 'error-logs',
+            lazy: async () => {
+              const { ErrorLogsPage } = await import('@/features/error-logs/ErrorLogsPage')
+              return { Component: superOnly(ErrorLogsPage) }
             },
           },
         ],

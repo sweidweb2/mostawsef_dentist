@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { useI18n } from '@/i18n'
 import { ApiError } from '@/services/api'
 import {
   type Appointment,
@@ -10,7 +11,6 @@ import {
   updateAppointment,
   type UpdateAppointmentInput,
 } from '@/services/appointments'
-import { toastApiError } from '@/services/toast'
 
 import { resolveStatus } from './status'
 
@@ -38,6 +38,7 @@ export const isTempId = (id: string) => id.startsWith(TEMP_PREFIX)
  * and a range reload never drops changes still in flight.
  */
 export function useAppointments() {
+  const { toastError } = useI18n()
   const [items, setItems] = useState<CalendarAppointment[]>([])
   const [range, setRange] = useState<DateRange | null>(null)
   const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
@@ -99,10 +100,10 @@ export function useAppointments() {
       } catch (error) {
         if (ticket !== loadTicket.current) return
         setStatus('error')
-        toastApiError(error, 'Could not load appointments')
+        toastError(error, 'appointments.toast.loadFailed')
       }
     },
-    [commit],
+    [commit, toastError],
   )
 
   useEffect(() => {
@@ -151,11 +152,11 @@ export function useAppointments() {
         replaceItem(id, saved)
       } catch (error) {
         commit((list) => list.filter((a) => a.id !== id))
-        toastApiError(error, 'Could not create the appointment')
+        toastError(error, 'appointments.toast.createFailed')
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refs + stable commit
-    [commit],
+    [commit, toastError],
   )
 
   const update = useCallback(
@@ -202,13 +203,13 @@ export function useAppointments() {
           const back = confirmed.current.get(id) ?? { ...prev, optimistic: false }
           replaceItem(id, back)
         }
-        toastApiError(error, 'Could not save the appointment')
+        toastError(error, 'appointments.toast.saveFailed')
       } finally {
         end(id)
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refs + stable commit
-    [commit],
+    [commit, toastError],
   )
 
   const remove = useCallback(
@@ -231,7 +232,7 @@ export function useAppointments() {
             const back = confirmed.current.get(id) ?? { ...prev, optimistic: false }
             commit((list) => [...list.filter((a) => a.id !== id), back])
           }
-          toastApiError(error, 'Could not delete the appointment')
+          toastError(error, 'appointments.toast.deleteFailed')
         }
       } finally {
         deleting.current.delete(id)
@@ -239,7 +240,7 @@ export function useAppointments() {
       }
     },
 
-    [commit],
+    [commit, toastError],
   )
 
   return { items, status, showRange, reload, create, update, remove }

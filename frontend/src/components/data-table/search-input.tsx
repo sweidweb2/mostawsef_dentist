@@ -3,6 +3,7 @@ import { cn } from 'cn'
 import { SearchIcon } from 'lucide-react'
 
 import { Input } from '@/components/ui/input'
+import { useI18n } from '@/i18n'
 
 type SearchInputProps = {
   value: string
@@ -18,11 +19,12 @@ type SearchInputProps = {
 export function SearchInput({
   value,
   onChange,
-  placeholder = 'Search…',
-  label = 'Search',
+  placeholder,
+  label,
   debounceMs = 350,
   className,
 }: SearchInputProps) {
+  const { t } = useI18n()
   const [draft, setDraft] = useState(value)
   const [synced, setSynced] = useState(value)
 
@@ -42,15 +44,15 @@ export function SearchInput({
     <div className={cn('relative', className)}>
       <SearchIcon
         aria-hidden
-        className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+        className="pointer-events-none absolute top-1/2 start-2.5 size-4 -translate-y-1/2 text-muted-foreground"
       />
       <Input
         type="search"
-        aria-label={label}
-        placeholder={placeholder}
+        aria-label={label ?? t('dataTable.search')}
+        placeholder={placeholder ?? t('dataTable.searchPlaceholder')}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
-        className="pl-8"
+        className="ps-8"
       />
     </div>
   )

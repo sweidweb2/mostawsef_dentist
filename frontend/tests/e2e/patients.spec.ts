@@ -1,0 +1,289 @@
+import { expect, type Page, type Route, test } from '@playwright/test'
+
+import type { AppointmentStatus, BloodType } from '../../src/services/appointments'
+import type {
+  PatientDetails,
+  PatientListItem,
+  PatientsPage,
+  PatientVisit,
+  PatientVisitsPage,
+} from '../../src/services/patients'
+
+/**
+ * Clinic patients (public): paginated/filterable table → patient details with visits.
+ * The API is a fake in the browser that filters and pages like the real one; clock fixed.
+ */
+
+const NOW = new Date(2026, 11, 22, 10, 0)
+const BLOODS: BloodType[] = ['A_POSITIVE', 'O_NEGATIVE', 'B_POSITIVE']
+
+/** Patients 1–3 share some lookup values, so each extra field narrows the result. */
+const LOOKUP: Record<number, { phone: string; motherName: string; dateOfBirth: string }> = {
+  1: { phone: '0991 234 567', motherName: 'Huda', dateOfBirth: '1990-04-02' },
+  2: { phone: '0993 111 222', motherName: 'Huda', dateOfBirth: '1990-04-02' },
+  3: { phone: '0944 234 000', motherName: 'Huda Saleh', dateOfBirth: '1985-07-15' },
+}
+
+const patients: PatientListItem[] = Array.from({ length: 25 }, (_, i) => {
+  const n = i + 1
+  return {
+    id: `p${n}`,
+    fullName: `Patient ${String(n).padStart(2, '0')}`,
+    fileNumber: `F-${String(n).padStart(3, '0')}`,
+    phone: LOOKUP[n]?.phone ?? null,
+    motherName: LOOKUP[n]?.motherName ?? null,
+    dateOfBirth: LOOKUP[n]?.dateOfBirth ?? null,
+    bloodType: BLOODS[i % 3] ?? null,
+    createdAt: NOW.toISOString(),
+    updatedAt: NOW.toISOString(),
+    visitsCount: n === 1 ? 12 : 0,
+    lastVisit: n === 1 ? '2026-12-10' : null,
+  }
+})
+
+const STATUSES: AppointmentStatus[] = ['COMPLETED', 'COMPLETED', 'MISSED', 'CANCELLED']
+const visits: PatientVisit[] = Array.from({ length: 12 }, (_, i) => ({
+  id: `a${i + 1}`,
+  date: `2026-${String(i + 1).padStart(2, '0')}-10`,
+  startTime: '09:00',
+  endTime: '09:30',
+  status: i === 11 ? 'PENDING' : (STATUSES[i % 4] as AppointmentStatus),
+  notes: i === 0 ? 'First check-up' : null,
+  doctor: { id: 'd1', name: 'Dr. Sami' },
+}))
+
+function pageOf<T>(rows: T[], url: URL) {
+  const page = Number(url.searchParams.get('page') ?? 1)
+  const limit = Number(url.searchParams.get('limit') ?? 20)
+  return {
+    data: rows.slice((page - 1) * limit, page * limit),
+    meta: { page, limit, total: rows.length },
+  }
+}
+
+async function mockPatientsApi(page: Page) {
+  const listQueries: URLSearchParams[] = []
+
+  await page.route(/\/api\/v1\/doctors(\?.*)?$/, (route) =>
+    route.fulfill({
+      json: {
+        data: [{ id: 'd1', name: 'Dr. Sami', phone: null, createdAt: '', updatedAt: '' }],
+        meta: { page: 1, limit: 100, total: 1 },
+      },
+    }),
+  )
+
+  await page.route(/\/api\/v1\/patients(\/[^?]*)?(\?.*)?$/, async (route: Route) => {
+    const url = new URL(route.request().url())
+    const [, , , id, sub] = url.pathname.split('/').filter(Boolean)
+
+    if (!id) {
+      listQueries.push(url.searchParams)
+      const param = (key: string) => url.searchParams.get(key)?.toLowerCase()
+      // Same rules as the API: every given field must match; names word by word.
+      const words = (value: string | null, query: string | undefined) =>
+        !query || query.split(/\s+/).every((w) => (value ?? '').toLowerCase().includes(w))
+      const rows = patients.filter(
+        (p) =>
+          words(p.fullName, param('fullName')) &&
+          words(p.motherName, param('motherName')) &&
+          (!param('phone') || (p.phone ?? '').includes(param('phone') ?? '')) &&
+          (!param('dateOfBirth') || p.dateOfBirth === param('dateOfBirth')),
+      )
+      const body: PatientsPage = pageOf(rows, url)
+      return route.fulfill({ json: body })
+    }
+
+    const found = patients.find((p) => p.id === id)
+    if (!found) {
+      return route.fulfill({
+        status: 404,
+        json: { code: 'PATIENT_NOT_FOUND', message: 'Patient not found' },
+      })
+    }
+
+    if (sub === 'appointments') {
+      const status = url.searchParams.get('status')
+      const own = found.id === 'p1' ? visits : []
+      const rows = own
+        .filter((v) => !status || v.status === status)
+        .sort((a, b) => b.date.localeCompare(a.date))
+      const body: PatientVisitsPage = pageOf(rows, url)
+      return route.fulfill({ json: body })
+    }
+
+    const body: PatientDetails = {
+      id: found.id,
+      fullName: found.fullName,
+      fileNumber: found.fileNumber,
+      phone: found.phone,
+      motherName: found.motherName,
+      dateOfBirth: found.dateOfBirth,
+      bloodType: found.bloodType,
+      createdAt: found.createdAt,
+      updatedAt: found.updatedAt,
+      visits: {
+        total: found.id === 'p1' ? 12 : 0,
+        byStatus:
+          found.id === 'p1'
+            ? { PENDING: 1, COMPLETED: 6, MISSED: 3, CANCELLED: 2 }
+            : { PENDING: 0, COMPLETED: 0, MISSED: 0, CANCELLED: 0 },
+        firstVisit: found.id === 'p1' ? '2026-01-10' : null,
+        lastVisit: found.lastVisit,
+        nextVisit: found.id === 'p1' ? '2026-12-10' : null,
+      },
+    }
+    return route.fulfill({ json: body })
+  })
+
+  return { lastListQuery: () => listQueries.at(-1) }
+}
+
+const rows = (page: Page) => page.getByRole('table', { name: 'Patients' }).locator('tbody tr')
+
+test.describe('clinic: patients', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.clock.setFixedTime(NOW)
+  })
+
+  test('opens from the bottom navbar and pages through the table', async ({ page }) => {
+    await mockPatientsApi(page)
+    await page.goto('/clinic/appointments')
+    await page
+      .getByRole('navigation', { name: 'Clinic' })
+      .getByRole('link', { name: 'Patients' })
+      .click()
+
+    await expect(page).toHaveURL(/\/clinic\/patients$/)
+    await expect(page.getByRole('heading', { name: 'Patients' })).toBeVisible()
+    await expect(rows(page)).toHaveCount(20)
+    await expect(rows(page).first()).toContainText('Patient 01')
+    await expect(rows(page).first()).toContainText('F-001')
+    await expect(page.getByText('Showing 1–20 of 25')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Page 2' }).click()
+    await expect(page).toHaveURL(/page=2/)
+    await expect(rows(page)).toHaveCount(5)
+    await expect(page.getByRole('button', { name: 'Page 2' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+
+    await page.getByRole('combobox', { name: 'Rows per page' }).click()
+    await page.getByRole('option', { name: '10', exact: true }).click()
+    await expect(page).toHaveURL(/limit=10/)
+    await expect(page).not.toHaveURL(/page=2/)
+    await expect(rows(page)).toHaveCount(10)
+    await expect(page.getByRole('button', { name: 'Page 3' })).toBeVisible()
+  })
+
+  test('finds a patient by combining name, mother, phone and date of birth', async ({ page }) => {
+    const api = await mockPatientsApi(page)
+    await page.goto('/clinic/patients')
+    await expect(rows(page)).toHaveCount(20)
+    const lookup = page.getByRole('search', { name: 'Find a patient' })
+
+    // Words in any order.
+    await lookup.getByRole('searchbox', { name: 'Full name' }).fill('01 patient')
+    await expect(page).toHaveURL(/fullName=01\+patient/)
+    await expect(rows(page)).toHaveCount(1)
+    await lookup.getByRole('searchbox', { name: 'Full name' }).fill('patient')
+    await expect(rows(page)).toHaveCount(20)
+    await expect(page.getByText('Showing 1–20 of 25')).toBeVisible()
+
+    await lookup.getByRole('searchbox', { name: "Mother's name" }).fill('huda')
+    await expect(page).toHaveURL(/motherName=huda/)
+    await expect(rows(page)).toHaveCount(3)
+
+    await lookup.getByRole('searchbox', { name: 'Phone' }).fill('234')
+    await expect(rows(page)).toHaveCount(2) // patients 01 and 03
+
+    await lookup.getByLabel('Date of birth').fill('1990-04-02')
+    await expect(page).toHaveURL(/dateOfBirth=1990-04-02/)
+    await expect(rows(page)).toHaveCount(1)
+    await expect(rows(page).first()).toContainText('Patient 01')
+
+    const last = api.lastListQuery()
+    expect(last?.get('fullName')).toBe('patient')
+    expect(last?.get('motherName')).toBe('huda')
+    expect(last?.get('phone')).toBe('234')
+    expect(last?.get('dateOfBirth')).toBe('1990-04-02')
+
+    await page.getByRole('button', { name: 'Clear' }).click()
+    await expect(page).toHaveURL(/\/clinic\/patients$/)
+    await expect(rows(page)).toHaveCount(20)
+    await expect(lookup.getByRole('searchbox', { name: 'Full name' })).toHaveValue('')
+    await expect(lookup.getByLabel('Date of birth')).toHaveValue('')
+
+    await lookup.getByRole('searchbox', { name: 'Phone' }).fill('555')
+    await expect(page.getByText('No patients match these filters.')).toBeVisible()
+  })
+
+  test('has no blood type, doctor or visits filters', async ({ page }) => {
+    await mockPatientsApi(page)
+    await page.goto('/clinic/patients')
+    await expect(rows(page)).toHaveCount(20)
+    for (const name of ['Blood', 'Doctor', 'Visits']) {
+      await expect(page.getByRole('combobox', { name })).toHaveCount(0)
+    }
+  })
+
+  test('a row opens the patient with main info and visits; back keeps the list state', async ({
+    page,
+  }) => {
+    await mockPatientsApi(page)
+    await page.goto('/clinic/patients?fullName=patient+01')
+    await rows(page).first().click()
+
+    await expect(page).toHaveURL(/\/clinic\/patients\/p1$/)
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Patient 01')
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('F-001')
+
+    const info = page.locator('[data-slot="card"]', {
+      has: page.getByRole('heading', { name: 'Main information' }),
+    })
+    await expect(info).toContainText('0991 234 567')
+    await expect(info).toContainText('Huda')
+    await expect(info).toContainText('36 years')
+    await expect(info).toContainText('A+')
+
+    const summary = page.getByRole('region', { name: 'Visit summary' })
+    await expect(summary).toContainText('Total visits')
+    await expect(summary).toContainText('12')
+
+    const visitRows = page.getByRole('table', { name: 'Visits' }).locator('tbody tr')
+    await expect(visitRows).toHaveCount(10)
+    await expect(visitRows.first()).toContainText('Dr. Sami')
+    await expect(visitRows.first()).toContainText('Pending')
+    await expect(page.getByText('Showing 1–10 of 12')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Page 2' }).click()
+    await expect(visitRows).toHaveCount(2)
+    await expect(visitRows.last()).toContainText('First check-up')
+
+    await page.getByRole('combobox', { name: 'Status' }).click()
+    await page.getByRole('option', { name: 'Missed' }).click()
+    await expect(page).toHaveURL(/status=MISSED/)
+    await expect(visitRows).toHaveCount(3)
+
+    await page.getByRole('link', { name: 'All patients' }).click()
+    await expect(page).toHaveURL(/\/clinic\/patients\?fullName=patient\+01$/)
+    await expect(page.getByRole('searchbox', { name: 'Full name' })).toHaveValue('patient 01')
+  })
+
+  test('a patient without visits shows an empty visits table', async ({ page }) => {
+    await mockPatientsApi(page)
+    await page.goto('/clinic/patients/p2')
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Patient 02')
+    await expect(page.getByText('No visits match these filters.')).toBeVisible()
+    await expect(page.getByText('No records')).toBeVisible()
+  })
+
+  test('an unknown patient shows not found with a way back', async ({ page }) => {
+    await mockPatientsApi(page)
+    await page.goto('/clinic/patients/nope')
+    await expect(page.getByText('Patient not found')).toBeVisible()
+    await page.getByRole('link', { name: 'All patients' }).click()
+    await expect(page).toHaveURL(/\/clinic\/patients$/)
+  })
+})

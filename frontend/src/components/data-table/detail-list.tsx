@@ -26,6 +26,7 @@ export function CodeBlock({ children, label }: { children: string; label: string
   return (
     <pre
       aria-label={label}
+      dir="ltr"
       className="max-h-72 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs leading-5 whitespace-pre-wrap break-words"
     >
       {children}

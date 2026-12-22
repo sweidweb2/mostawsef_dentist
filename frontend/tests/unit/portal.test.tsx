@@ -175,7 +175,9 @@ describe('clinic (public)', () => {
     const nav = screen.getByRole('navigation', { name: 'Clinic' })
     expect(Array.from(nav.querySelectorAll('a')).map((a) => a.textContent)).toEqual([
       'Appointments',
+      'Patients',
       'Doctors',
+      'Works',
       'Analytics',
       'Settings',
     ])

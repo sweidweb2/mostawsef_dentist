@@ -66,7 +66,7 @@ function ErrorLogPanel({ row, onChanged }: { row: ErrorLog; onChanged: () => voi
   return (
     <>
       <SheetHeader>
-        <div className="flex flex-wrap items-center gap-2 pr-8">
+        <div className="flex flex-wrap items-center gap-2 pe-8">
           <SeverityBadge severity={log.severity} />
           <StateBadge resolved={isResolved} />
         </div>

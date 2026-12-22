@@ -15,12 +15,14 @@ src/
   hooks/
   services/
   stores/
+  i18n/            # useI18n(), LocaleBoundary, locales/en.ts + ar.ts
 ```
 
 - REST `/api/v1` only — never DB/Prisma
 - Zod for UX; backend is the security boundary
 - Zustand for client/UI state only
 - Shared UI in `components/`; feature UI stays in the feature
+- Clinic UI text and layout: English/Arabic (RTL) through `src/i18n/` — read `i18n-rtl.mdc` before touching clinic screens or shared components (logical `ms-/ps-/start-/text-start` classes, `t()` for every string)
 
 ## Desktop compatibility
 

@@ -11,6 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { useI18n } from '@/i18n'
 
 import { splitIntoColumns } from './price'
 
@@ -38,8 +39,8 @@ type SplitTablesProps<T> = {
 }
 
 /**
- * A sorted list split into three compact tables side by side (read top-to-bottom, then
- * left-to-right), each row ending in an edit button. Settings sections share it.
+ * A sorted list split into three compact tables side by side (read top-to-bottom, then in the
+ * reading direction), each row ending in an edit button. Settings sections share it.
  */
 export function SplitTables<T>({
   label,
@@ -49,6 +50,7 @@ export function SplitTables<T>({
   columns,
   onEdit,
 }: SplitTablesProps<T>) {
+  const { t } = useI18n()
   return (
     <div
       role="group"
@@ -58,8 +60,8 @@ export function SplitTables<T>({
       {splitIntoColumns(items, TABLES).map((chunk, index) => (
         <div key={index} className="overflow-hidden rounded-md border">
           <Table
-            aria-label={`${label}, column ${index + 1}`}
-            className="[&_td:not(:last-child)]:border-r [&_th:not(:last-child)]:border-r"
+            aria-label={t('settings.table.column', { label, n: index + 1 })}
+            className="[&_td:not(:last-child)]:border-e [&_th:not(:last-child)]:border-e"
           >
             <TableHeader className={cn('bg-muted/50', index > 0 && 'hidden lg:table-header-group')}>
               <TableRow>
@@ -72,7 +74,7 @@ export function SplitTables<T>({
                   </TableHead>
                 ))}
                 <TableHead className="h-8 w-10">
-                  <span className="sr-only">Actions</span>
+                  <span className="sr-only">{t('settings.table.actions')}</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
@@ -92,7 +94,7 @@ export function SplitTables<T>({
                     <Button
                       variant="ghost"
                       size="icon-xs"
-                      aria-label={`Edit ${getName(item)}`}
+                      aria-label={t('settings.table.edit', { name: getName(item) })}
                       onClick={() => onEdit(item)}
                     >
                       <Pencil aria-hidden />

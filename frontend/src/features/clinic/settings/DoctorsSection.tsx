@@ -4,6 +4,7 @@ import { Plus, Stethoscope } from 'lucide-react'
 import { AsyncState } from '@/components/feedback'
 import { Button } from '@/components/ui/button'
 import { CardContent } from '@/components/ui/card'
+import { type Translate, useI18n } from '@/i18n'
 import type { Doctor } from '@/services/doctors'
 
 import { DoctorDialog, type DoctorDialogState } from '../doctors/DoctorDialog'
@@ -11,17 +12,19 @@ import { useDoctors } from '../doctors/useDoctors'
 import { SettingsSection } from './SettingsSection'
 import { type SplitTableColumn, SplitTables } from './SplitTables'
 
-const DOCTOR_COLUMNS: SplitTableColumn<Doctor>[] = [
-  { header: 'Name', cell: (d) => d.name, dirAuto: true },
+const doctorColumns = (t: Translate): SplitTableColumn<Doctor>[] => [
+  { header: t('doctors.name'), cell: (d) => d.name, dirAuto: true },
   {
-    header: 'Phone',
+    header: t('doctors.phone'),
     className: 'w-36 text-center tabular-nums',
-    cell: (d) => d.phone ?? <span className="text-muted-foreground">—</span>,
+    cell: (d) =>
+      d.phone ? <bdi dir="ltr">{d.phone}</bdi> : <span className="text-muted-foreground">—</span>,
   },
 ]
 
 /** Settings · Doctors — add, edit and delete the clinic's doctors. */
 export function DoctorsSection() {
+  const { t } = useI18n()
   const { doctors, isLoading, error, reload, create, update, remove } = useDoctors()
   const [dialog, setDialog] = useState<DoctorDialogState>(null)
 
@@ -29,12 +32,12 @@ export function DoctorsSection() {
     <>
       <SettingsSection
         id="doctors"
-        title="Doctors"
-        description="The clinic's doctors, as offered in appointments and works."
+        title={t('settings.doctors.title')}
+        description={t('settings.doctors.description')}
         action={
           <Button onClick={() => setDialog({ mode: 'create' })}>
             <Plus aria-hidden />
-            New doctor
+            {t('doctors.newDoctor')}
           </Button>
         }
       >
@@ -43,15 +46,15 @@ export function DoctorsSection() {
             {doctors.length === 0 ? (
               <div className="flex flex-col items-center gap-3 py-8 text-center">
                 <Stethoscope className="size-8 text-muted-foreground" aria-hidden />
-                <p className="text-sm text-muted-foreground">No doctors yet.</p>
+                <p className="text-sm text-muted-foreground">{t('doctors.empty')}</p>
               </div>
             ) : (
               <SplitTables
-                label="Doctors"
+                label={t('doctors.list')}
                 items={doctors}
                 getKey={(d) => d.id}
                 getName={(d) => d.name}
-                columns={DOCTOR_COLUMNS}
+                columns={doctorColumns(t)}
                 onEdit={(doctor) => setDialog({ mode: 'edit', doctor })}
               />
             )}

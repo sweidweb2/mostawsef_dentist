@@ -15,7 +15,7 @@ function PasswordInput({ className, disabled, ...props }: PasswordInputProps) {
     <div data-slot="password-input" className="relative">
       <Input
         type={visible ? 'text' : 'password'}
-        className={cn('pr-9', className)}
+        className={cn('pe-9', className)}
         disabled={disabled}
         {...props}
       />
@@ -25,7 +25,7 @@ function PasswordInput({ className, disabled, ...props }: PasswordInputProps) {
         aria-pressed={visible}
         disabled={disabled}
         onClick={() => setVisible((v) => !v)}
-        className="absolute inset-y-0 right-0 flex w-9 items-center justify-center rounded-r-lg text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+        className="absolute inset-y-0 end-0 flex w-9 items-center justify-center rounded-e-lg text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
       >
         <Icon className="size-4" aria-hidden />
       </button>

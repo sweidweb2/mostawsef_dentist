@@ -38,7 +38,7 @@ export function ActivityLogsTable({ rows, isLoading, onOpen }: ActivityLogsTable
           <TableHead>User</TableHead>
           <TableHead>Record</TableHead>
           <TableHead>IP</TableHead>
-          <TableHead className="w-12 text-right">
+          <TableHead className="w-12 text-end">
             <span className="sr-only">Details</span>
           </TableHead>
         </TableRow>
@@ -78,7 +78,7 @@ export function ActivityLogsTable({ rows, isLoading, onOpen }: ActivityLogsTable
               <TableCell className="font-mono text-xs text-muted-foreground">
                 {log.ip ?? '—'}
               </TableCell>
-              <TableCell className="text-right">
+              <TableCell className="text-end">
                 <Tooltip>
                   <TooltipTrigger
                     render={

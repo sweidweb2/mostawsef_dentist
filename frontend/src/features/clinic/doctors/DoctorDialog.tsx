@@ -13,16 +13,22 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { type MessageKey, type Translate, useI18n } from '@/i18n'
 import { type FieldErrors, parseForm } from '@/lib/form'
 import type { Doctor, DoctorInput } from '@/services/doctors'
-import { toastApiError } from '@/services/toast'
 
 export type DoctorDialogState = { mode: 'create' } | { mode: 'edit'; doctor: Doctor } | null
 
-const formSchema = z.object({
-  name: z.string().trim().min(1, 'Name is required').max(120, 'Name is too long'),
-  phone: z.string().trim().max(40, 'Phone is too long'),
-})
+/** Built per language: the messages are what the form shows. */
+const formSchema = (t: Translate) =>
+  z.object({
+    name: z
+      .string()
+      .trim()
+      .min(1, t('doctors.errors.nameRequired'))
+      .max(120, t('doctors.errors.nameTooLong')),
+    phone: z.string().trim().max(40, t('doctors.errors.phoneTooLong')),
+  })
 
 type FormField = 'name' | 'phone'
 
@@ -35,6 +41,7 @@ type DoctorDialogProps = {
 
 /** Create / edit / delete a doctor. Stays open (with the error) when the server refuses. */
 export function DoctorDialog({ state, onClose, onSubmit, onDelete }: DoctorDialogProps) {
+  const { t, toastError } = useI18n()
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [errors, setErrors] = useState<FieldErrors<FormField>>({})
@@ -54,42 +61,42 @@ export function DoctorDialog({ state, onClose, onSubmit, onDelete }: DoctorDialo
 
   const isEdit = state.mode === 'edit'
 
-  async function run(action: () => Promise<unknown>, failure: string) {
+  async function run(action: () => Promise<unknown>, failure: MessageKey) {
     setIsBusy(true)
     try {
       await action()
       onClose()
     } catch (error) {
-      toastApiError(error, failure)
+      toastError(error, failure)
       setIsBusy(false)
     }
   }
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    const parsed = parseForm(formSchema, { name, phone })
+    const parsed = parseForm(formSchema(t), { name, phone })
     if (!parsed.success) {
       setErrors(parsed.fieldErrors)
       return
     }
     const input = { name: parsed.data.name, phone: parsed.data.phone || null }
-    void run(() => onSubmit(input), 'Could not save the doctor')
+    void run(() => onSubmit(input), 'doctors.toast.saveFailed')
   }
 
   return (
     <Dialog open onOpenChange={(open) => !open && !isBusy && onClose()}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>{isEdit ? 'Edit doctor' : 'New doctor'}</DialogTitle>
+          <DialogTitle>{isEdit ? t('doctors.editDoctor') : t('doctors.newDoctor')}</DialogTitle>
           <DialogDescription>
-            {isEdit ? 'Change the details, or delete the doctor.' : 'Add a doctor to the clinic.'}
+            {isEdit ? t('doctors.editDescription') : t('doctors.createDescription')}
           </DialogDescription>
         </DialogHeader>
 
         <Form onSubmit={submit} noValidate className="gap-4">
           <FieldGroup>
             <Field data-invalid={Boolean(errors.name) || undefined}>
-              <FieldLabel htmlFor="doctor-name">Name</FieldLabel>
+              <FieldLabel htmlFor="doctor-name">{t('doctors.name')}</FieldLabel>
               <Input
                 id="doctor-name"
                 autoFocus
@@ -100,10 +107,12 @@ export function DoctorDialog({ state, onClose, onSubmit, onDelete }: DoctorDialo
               <FieldError>{errors.name}</FieldError>
             </Field>
             <Field data-invalid={Boolean(errors.phone) || undefined}>
-              <FieldLabel htmlFor="doctor-phone">Phone (optional)</FieldLabel>
+              <FieldLabel htmlFor="doctor-phone">{t('doctors.phoneOptional')}</FieldLabel>
               <Input
                 id="doctor-phone"
                 type="tel"
+                dir="ltr"
+                className="rtl:text-right"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 aria-invalid={Boolean(errors.phone) || undefined}
@@ -120,16 +129,16 @@ export function DoctorDialog({ state, onClose, onSubmit, onDelete }: DoctorDialo
                   variant="destructive"
                   disabled={isBusy}
                   onClick={() =>
-                    void run(() => onDelete(state.doctor.id), 'Could not delete the doctor')
+                    void run(() => onDelete(state.doctor.id), 'doctors.toast.deleteFailed')
                   }
                 >
                   <Trash2 aria-hidden />
-                  Confirm delete
+                  {t('common.confirmDelete')}
                 </Button>
               ) : (
                 <Button type="button" variant="ghost" onClick={() => setConfirmDelete(true)}>
                   <Trash2 aria-hidden />
-                  Delete
+                  {t('common.delete')}
                 </Button>
               )
             ) : (
@@ -137,10 +146,10 @@ export function DoctorDialog({ state, onClose, onSubmit, onDelete }: DoctorDialo
             )}
             <div className="flex gap-2">
               <Button type="button" variant="outline" disabled={isBusy} onClick={onClose}>
-                Cancel
+                {t('common.cancel')}
               </Button>
               <Button type="submit" disabled={isBusy}>
-                {isEdit ? 'Save' : 'Create'}
+                {isEdit ? t('common.save') : t('common.create')}
               </Button>
             </div>
           </DialogFooter>

@@ -13,8 +13,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { type MessageKey, type Translate, useI18n } from '@/i18n'
 import { type FieldErrors, parseForm } from '@/lib/form'
-import { toastApiError } from '@/services/toast'
 import type { WorkCategory, WorkCategoryInput } from '@/services/workCategories'
 
 import { parsePrice } from './price'
@@ -22,14 +22,20 @@ import { parsePrice } from './price'
 export type WorkCategoryDialogState =
   { mode: 'create' } | { mode: 'edit'; category: WorkCategory } | null
 
-const formSchema = z.object({
-  name: z.string().trim().min(1, 'Name is required').max(200, 'Name is too long'),
-  price: z
-    .string()
-    .trim()
-    .min(1, 'Price is required')
-    .refine((v) => parsePrice(v) !== null, 'Enter an amount like 25 or 25.50'),
-})
+/** Built per language: the messages are what the form shows. */
+const formSchema = (t: Translate) =>
+  z.object({
+    name: z
+      .string()
+      .trim()
+      .min(1, t('workCategory.errors.nameRequired'))
+      .max(200, t('workCategory.errors.nameTooLong')),
+    price: z
+      .string()
+      .trim()
+      .min(1, t('workCategory.errors.priceRequired'))
+      .refine((v) => parsePrice(v) !== null, t('workCategory.errors.priceFormat')),
+  })
 
 type FormField = 'name' | 'price'
 
@@ -47,6 +53,7 @@ export function WorkCategoryDialog({
   onSubmit,
   onDelete,
 }: WorkCategoryDialogProps) {
+  const { t, toastError } = useI18n()
   const [name, setName] = useState('')
   const [price, setPrice] = useState('')
   const [errors, setErrors] = useState<FieldErrors<FormField>>({})
@@ -66,44 +73,44 @@ export function WorkCategoryDialog({
 
   const isEdit = state.mode === 'edit'
 
-  async function run(action: () => Promise<unknown>, failure: string) {
+  async function run(action: () => Promise<unknown>, failure: MessageKey) {
     setIsBusy(true)
     try {
       await action()
       onClose()
     } catch (error) {
-      toastApiError(error, failure)
+      toastError(error, failure)
       setIsBusy(false)
     }
   }
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    const parsed = parseForm(formSchema, { name, price })
+    const parsed = parseForm(formSchema(t), { name, price })
     if (!parsed.success) {
       setErrors(parsed.fieldErrors)
       return
     }
     const input = { name: parsed.data.name, price: parsePrice(parsed.data.price) ?? 0 }
-    void run(() => onSubmit(input), 'Could not save the work category')
+    void run(() => onSubmit(input), 'workCategory.toast.saveFailed')
   }
 
   return (
     <Dialog open onOpenChange={(open) => !open && !isBusy && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{isEdit ? 'Edit work category' : 'New work category'}</DialogTitle>
+          <DialogTitle>
+            {isEdit ? t('workCategory.editTitle') : t('workCategory.newTitle')}
+          </DialogTitle>
           <DialogDescription>
-            {isEdit
-              ? 'Change the name or the default price, or delete the category.'
-              : 'Add a treatment to the price list.'}
+            {isEdit ? t('workCategory.editDescription') : t('workCategory.createDescription')}
           </DialogDescription>
         </DialogHeader>
 
         <Form onSubmit={submit} noValidate className="gap-4">
           <FieldGroup>
             <Field data-invalid={Boolean(errors.name) || undefined}>
-              <FieldLabel htmlFor="work-category-name">Name</FieldLabel>
+              <FieldLabel htmlFor="work-category-name">{t('workCategory.name')}</FieldLabel>
               <Input
                 id="work-category-name"
                 dir="auto"
@@ -115,10 +122,12 @@ export function WorkCategoryDialog({
               <FieldError>{errors.name}</FieldError>
             </Field>
             <Field data-invalid={Boolean(errors.price) || undefined}>
-              <FieldLabel htmlFor="work-category-price">Price (USD)</FieldLabel>
+              <FieldLabel htmlFor="work-category-price">{t('workCategory.priceUsd')}</FieldLabel>
               <Input
                 id="work-category-price"
                 inputMode="decimal"
+                dir="ltr"
+                className="rtl:text-right"
                 autoComplete="off"
                 placeholder="0.00"
                 value={price}
@@ -137,19 +146,16 @@ export function WorkCategoryDialog({
                   variant="destructive"
                   disabled={isBusy}
                   onClick={() =>
-                    void run(
-                      () => onDelete(state.category.id),
-                      'Could not delete the work category',
-                    )
+                    void run(() => onDelete(state.category.id), 'workCategory.toast.deleteFailed')
                   }
                 >
                   <Trash2 aria-hidden />
-                  Confirm delete
+                  {t('common.confirmDelete')}
                 </Button>
               ) : (
                 <Button type="button" variant="ghost" onClick={() => setConfirmDelete(true)}>
                   <Trash2 aria-hidden />
-                  Delete
+                  {t('common.delete')}
                 </Button>
               )
             ) : (
@@ -157,10 +163,10 @@ export function WorkCategoryDialog({
             )}
             <div className="flex gap-2">
               <Button type="button" variant="outline" disabled={isBusy} onClick={onClose}>
-                Cancel
+                {t('common.cancel')}
               </Button>
               <Button type="submit" disabled={isBusy}>
-                {isEdit ? 'Save' : 'Create'}
+                {isEdit ? t('common.save') : t('common.create')}
               </Button>
             </div>
           </DialogFooter>

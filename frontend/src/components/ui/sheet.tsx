@@ -6,6 +6,13 @@ import { cn } from 'cn'
 import { XIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { useI18n } from '@/i18n'
+
+/** "Close", in the language of where the dialog opened (screen-reader only unless `visible`). */
+function CloseLabel({ visible = false }: { visible?: boolean }) {
+  const { t } = useI18n()
+  return visible ? <>{t('common.close')}</> : <span className="sr-only">{t('common.close')}</span>
+}
 
 function Sheet({ ...props }: SheetPrimitive.Root.Props) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />
@@ -62,10 +69,10 @@ function SheetContent({
         {showCloseButton ? (
           <SheetPrimitive.Close
             data-slot="sheet-close"
-            render={<Button variant="ghost" className="absolute top-3 right-3" size="icon-sm" />}
+            render={<Button variant="ghost" className="absolute top-3 end-3" size="icon-sm" />}
           >
             <XIcon />
-            <span className="sr-only">Close</span>
+            <CloseLabel />
           </SheetPrimitive.Close>
         ) : null}
       </SheetPrimitive.Popup>

@@ -29,16 +29,16 @@ export function daysInMonth(month: string): number {
   return new Date(year, mon, 0).getDate()
 }
 
-/** `2026-01` → `January 2026`. */
-export function formatMonth(month: string): string {
+/** `2026-01` → `January 2026` (`intl`: the BCP 47 tag of the screen's language). */
+export function formatMonth(month: string, intl = 'en-US'): string {
   const [year, mon] = month.split('-').map(Number) as [number, number]
-  return new Date(year, mon - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+  return new Date(year, mon - 1, 1).toLocaleDateString(intl, { month: 'long', year: 'numeric' })
 }
 
 /** `2026-01`, day 5 → `Mon, Jan 5`. */
-export function formatDay(month: string, day: number): string {
+export function formatDay(month: string, day: number, intl = 'en-US'): string {
   const [year, mon] = month.split('-').map(Number) as [number, number]
-  return new Date(year, mon - 1, day).toLocaleDateString('en-US', {
+  return new Date(year, mon - 1, day).toLocaleDateString(intl, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',

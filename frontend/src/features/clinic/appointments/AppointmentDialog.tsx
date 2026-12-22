@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { type Translate, useI18n } from '@/i18n'
 import { type FieldErrors, parseForm } from '@/lib/form'
 import type {
   AppointmentStatus,
@@ -80,41 +81,45 @@ type FormState = {
   notes: string
 }
 
-const formSchema = z
-  .object({
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date is required'),
-    startTime: z.string().regex(/^\d{2}:\d{2}$/, 'Start time is required'),
-    endTime: z.string().regex(/^\d{2}:\d{2}$/, 'End time is required'),
-    patientMode: z.enum(['existing', 'new']),
-    patient: z.object({ id: z.string() }, { message: 'Choose a patient' }).nullable(),
-    newPatient: z.object({
-      fullName: z.string(),
-      fileNumber: z.string(),
-      phone: z.string().max(40, 'Phone is too long'),
-      motherName: z.string().max(120, 'Name is too long'),
-      dateOfBirth: z.string(),
-      bloodType: z.string(),
-    }),
-    doctorId: z.string().min(1, 'Choose a doctor'),
-    status: z.string(),
-    notes: z.string().max(2000, 'Notes are too long'),
-  })
-  .refine((v) => v.patientMode === 'new' || v.patient !== null, {
-    message: 'Choose a patient',
-    path: ['patient'],
-  })
-  .refine((v) => v.patientMode === 'existing' || v.newPatient.fullName.trim() !== '', {
-    message: 'Full name is required',
-    path: ['newFullName'],
-  })
-  .refine((v) => v.patientMode === 'existing' || v.newPatient.fileNumber.trim() !== '', {
-    message: 'File number is required',
-    path: ['newFileNumber'],
-  })
-  .refine((v) => v.endTime > v.startTime, {
-    message: 'End time must be after start time',
-    path: ['endTime'],
-  })
+/** Built per language: the messages are what the form shows. */
+const formSchema = (t: Translate) =>
+  z
+    .object({
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, t('appointments.errors.dateRequired')),
+      startTime: z.string().regex(/^\d{2}:\d{2}$/, t('appointments.errors.startRequired')),
+      endTime: z.string().regex(/^\d{2}:\d{2}$/, t('appointments.errors.endRequired')),
+      patientMode: z.enum(['existing', 'new']),
+      patient: z
+        .object({ id: z.string() }, { message: t('appointments.errors.choosePatient') })
+        .nullable(),
+      newPatient: z.object({
+        fullName: z.string(),
+        fileNumber: z.string(),
+        phone: z.string().max(40, t('appointments.errors.phoneTooLong')),
+        motherName: z.string().max(120, t('appointments.errors.nameTooLong')),
+        dateOfBirth: z.string(),
+        bloodType: z.string(),
+      }),
+      doctorId: z.string().min(1, t('appointments.errors.chooseDoctor')),
+      status: z.string(),
+      notes: z.string().max(2000, t('appointments.errors.notesTooLong')),
+    })
+    .refine((v) => v.patientMode === 'new' || v.patient !== null, {
+      message: t('appointments.errors.choosePatient'),
+      path: ['patient'],
+    })
+    .refine((v) => v.patientMode === 'existing' || v.newPatient.fullName.trim() !== '', {
+      message: t('appointments.errors.fullNameRequired'),
+      path: ['newFullName'],
+    })
+    .refine((v) => v.patientMode === 'existing' || v.newPatient.fileNumber.trim() !== '', {
+      message: t('appointments.errors.fileNumberRequired'),
+      path: ['newFileNumber'],
+    })
+    .refine((v) => v.endTime > v.startTime, {
+      message: t('appointments.errors.endAfterStart'),
+      path: ['endTime'],
+    })
 
 type FormField =
   | 'date'
@@ -172,6 +177,7 @@ export function AppointmentDialog({
   onSubmit,
   onDelete,
 }: AppointmentDialogProps) {
+  const { t } = useI18n()
   const [form, setForm] = useState<FormState | null>(null)
   const [errors, setErrors] = useState<FieldErrors<FormField>>({})
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -206,14 +212,14 @@ export function AppointmentDialog({
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!form) return
-    const parsed = parseForm(formSchema, form)
+    const parsed = parseForm(formSchema(t), form)
     if (!parsed.success) {
       setErrors(parsed.fieldErrors)
       return
     }
     const doctor = doctors.find((d) => d.id === form.doctorId)
     if (!doctor) {
-      setErrors({ doctorId: 'Choose a doctor' })
+      setErrors({ doctorId: t('appointments.errors.chooseDoctor') })
       return
     }
     const common = {
@@ -245,22 +251,25 @@ export function AppointmentDialog({
 
   const isEdit = state.mode === 'edit'
   const isNewPatient = form.patientMode === 'new'
+  const patientToggleLabel = isNewPatient
+    ? t('appointments.pickExistingPatient')
+    : t('appointments.addNewPatient')
   const setNew = <K extends keyof NewPatientState>(key: K, value: NewPatientState[K]) =>
     setForm((prev) => (prev ? { ...prev, newPatient: { ...prev.newPatient, [key]: value } } : prev))
   const doctorItems = Object.fromEntries(doctors.map((d) => [d.id, d.name]))
   const statusItems = Object.fromEntries(
-    statusOptions.map((s) => [s, STATUS_META[s].label]),
+    statusOptions.map((s) => [s, t(`appointmentStatus.${s}`)]),
   ) as Record<string, string>
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{isEdit ? 'Edit appointment' : 'New appointment'}</DialogTitle>
+          <DialogTitle>
+            {isEdit ? t('appointments.editAppointment') : t('appointments.newAppointment')}
+          </DialogTitle>
           <DialogDescription>
-            {isEdit
-              ? 'Change the details, or delete the appointment.'
-              : 'Pick the patient and doctor for this time.'}
+            {isEdit ? t('appointments.editDescription') : t('appointments.createDescription')}
           </DialogDescription>
         </DialogHeader>
 
@@ -268,7 +277,7 @@ export function AppointmentDialog({
           <FieldGroup>
             <Field data-invalid={Boolean(errors.patient) || undefined}>
               <FieldLabel htmlFor={isNewPatient ? 'new-patient-name' : 'appointment-patient'}>
-                {isNewPatient ? 'New patient' : 'Patient'}
+                {isNewPatient ? t('appointments.newPatient') : t('appointments.patient')}
               </FieldLabel>
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1">
@@ -288,8 +297,8 @@ export function AppointmentDialog({
                     type="button"
                     variant="outline"
                     size="icon"
-                    aria-label={isNewPatient ? 'Pick an existing patient' : 'Add a new patient'}
-                    title={isNewPatient ? 'Pick an existing patient' : 'Add a new patient'}
+                    aria-label={patientToggleLabel}
+                    title={patientToggleLabel}
                     aria-pressed={isNewPatient}
                     onClick={() => {
                       set('patientMode', isNewPatient ? 'existing' : 'new')
@@ -304,7 +313,7 @@ export function AppointmentDialog({
             </Field>
 
             <Field data-invalid={Boolean(errors.doctorId) || undefined}>
-              <FieldLabel htmlFor="appointment-doctor">Doctor</FieldLabel>
+              <FieldLabel htmlFor="appointment-doctor">{t('appointments.doctor')}</FieldLabel>
               <Select
                 items={doctorItems}
                 value={form.doctorId || null}
@@ -316,7 +325,11 @@ export function AppointmentDialog({
                   aria-invalid={Boolean(errors.doctorId) || undefined}
                 >
                   <SelectValue
-                    placeholder={doctors.length ? 'Choose a doctor' : 'No doctors yet'}
+                    placeholder={
+                      doctors.length
+                        ? t('appointments.chooseDoctor')
+                        : t('appointments.noDoctorsYet')
+                    }
                   />
                 </SelectTrigger>
                 <SelectContent>
@@ -332,7 +345,7 @@ export function AppointmentDialog({
 
             <div className="grid grid-cols-3 gap-3">
               <Field data-invalid={Boolean(errors.date) || undefined}>
-                <FieldLabel htmlFor="appointment-date">Date</FieldLabel>
+                <FieldLabel htmlFor="appointment-date">{t('appointments.date')}</FieldLabel>
                 <Input
                   id="appointment-date"
                   type="date"
@@ -342,7 +355,7 @@ export function AppointmentDialog({
                 <FieldError>{errors.date}</FieldError>
               </Field>
               <Field data-invalid={Boolean(errors.startTime) || undefined}>
-                <FieldLabel htmlFor="appointment-start">Start</FieldLabel>
+                <FieldLabel htmlFor="appointment-start">{t('appointments.start')}</FieldLabel>
                 <Input
                   id="appointment-start"
                   type="time"
@@ -353,7 +366,7 @@ export function AppointmentDialog({
                 <FieldError>{errors.startTime}</FieldError>
               </Field>
               <Field data-invalid={Boolean(errors.endTime) || undefined}>
-                <FieldLabel htmlFor="appointment-end">End</FieldLabel>
+                <FieldLabel htmlFor="appointment-end">{t('appointments.end')}</FieldLabel>
                 <Input
                   id="appointment-end"
                   type="time"
@@ -366,7 +379,7 @@ export function AppointmentDialog({
             </div>
 
             <Field>
-              <FieldLabel htmlFor="appointment-status">Status</FieldLabel>
+              <FieldLabel htmlFor="appointment-status">{t('appointments.status')}</FieldLabel>
               <Select
                 items={statusItems}
                 value={form.status}
@@ -383,7 +396,7 @@ export function AppointmentDialog({
                         style={{ backgroundColor: STATUS_META[s].color }}
                         aria-hidden
                       />
-                      {STATUS_META[s].label}
+                      {t(`appointmentStatus.${s}`)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -391,7 +404,7 @@ export function AppointmentDialog({
             </Field>
 
             <Field data-invalid={Boolean(errors.notes) || undefined}>
-              <FieldLabel htmlFor="appointment-notes">Notes</FieldLabel>
+              <FieldLabel htmlFor="appointment-notes">{t('appointments.notes')}</FieldLabel>
               <Textarea
                 id="appointment-notes"
                 rows={3}
@@ -411,12 +424,12 @@ export function AppointmentDialog({
                   onClick={() => onDelete(state.appointment.id)}
                 >
                   <Trash2 aria-hidden />
-                  Confirm delete
+                  {t('common.confirmDelete')}
                 </Button>
               ) : (
                 <Button type="button" variant="ghost" onClick={() => setConfirmDelete(true)}>
                   <Trash2 aria-hidden />
-                  Delete
+                  {t('common.delete')}
                 </Button>
               )
             ) : (
@@ -424,9 +437,9 @@ export function AppointmentDialog({
             )}
             <div className="flex gap-2">
               <Button type="button" variant="outline" onClick={onClose}>
-                Cancel
+                {t('common.cancel')}
               </Button>
-              <Button type="submit">{isEdit ? 'Save' : 'Create'}</Button>
+              <Button type="submit">{isEdit ? t('common.save') : t('common.create')}</Button>
             </div>
           </DialogFooter>
         </Form>
@@ -443,11 +456,15 @@ type NewPatientFieldsProps = {
 
 /** Patient details typed in the appointment form; the API creates the patient, then the visit. */
 function NewPatientFields({ value, onChange, errors }: NewPatientFieldsProps) {
-  const bloodItems = Object.fromEntries(Object.entries(BLOOD_TYPE_LABELS))
+  const { t } = useI18n()
+  // Isolated LTR, so "A+" never reads "+A" in Arabic.
+  const bloodItems = Object.fromEntries(
+    Object.entries(BLOOD_TYPE_LABELS).map(([key, label]) => [key, `\u2066${label}\u2069`]),
+  )
   return (
     <div className="grid grid-cols-2 gap-3 rounded-lg border border-dashed border-border p-3">
       <Field className="col-span-2" data-invalid={Boolean(errors.newFullName) || undefined}>
-        <FieldLabel htmlFor="new-patient-name">Full name</FieldLabel>
+        <FieldLabel htmlFor="new-patient-name">{t('appointments.fullName')}</FieldLabel>
         <Input
           id="new-patient-name"
           value={value.fullName}
@@ -458,7 +475,7 @@ function NewPatientFields({ value, onChange, errors }: NewPatientFieldsProps) {
         <FieldError>{errors.newFullName}</FieldError>
       </Field>
       <Field data-invalid={Boolean(errors.newFileNumber) || undefined}>
-        <FieldLabel htmlFor="new-patient-file">File no.</FieldLabel>
+        <FieldLabel htmlFor="new-patient-file">{t('appointments.fileNumber')}</FieldLabel>
         <Input
           id="new-patient-file"
           value={value.fileNumber}
@@ -468,16 +485,18 @@ function NewPatientFields({ value, onChange, errors }: NewPatientFieldsProps) {
         <FieldError>{errors.newFileNumber}</FieldError>
       </Field>
       <Field>
-        <FieldLabel htmlFor="new-patient-phone">Phone</FieldLabel>
+        <FieldLabel htmlFor="new-patient-phone">{t('appointments.phone')}</FieldLabel>
         <Input
           id="new-patient-phone"
           type="tel"
+          dir="ltr"
+          className="rtl:text-right"
           value={value.phone}
           onChange={(e) => onChange('phone', e.target.value)}
         />
       </Field>
       <Field className="col-span-2">
-        <FieldLabel htmlFor="new-patient-mother">Mother&apos;s name</FieldLabel>
+        <FieldLabel htmlFor="new-patient-mother">{t('appointments.motherName')}</FieldLabel>
         <Input
           id="new-patient-mother"
           value={value.motherName}
@@ -485,7 +504,7 @@ function NewPatientFields({ value, onChange, errors }: NewPatientFieldsProps) {
         />
       </Field>
       <Field>
-        <FieldLabel htmlFor="new-patient-dob">Date of birth</FieldLabel>
+        <FieldLabel htmlFor="new-patient-dob">{t('appointments.dateOfBirth')}</FieldLabel>
         <Input
           id="new-patient-dob"
           type="date"
@@ -494,7 +513,7 @@ function NewPatientFields({ value, onChange, errors }: NewPatientFieldsProps) {
         />
       </Field>
       <Field>
-        <FieldLabel htmlFor="new-patient-blood">Blood type</FieldLabel>
+        <FieldLabel htmlFor="new-patient-blood">{t('appointments.bloodType')}</FieldLabel>
         <Select
           items={bloodItems}
           value={value.bloodType || null}
@@ -503,12 +522,12 @@ function NewPatientFields({ value, onChange, errors }: NewPatientFieldsProps) {
           }
         >
           <SelectTrigger id="new-patient-blood" className="w-full">
-            <SelectValue placeholder="Unknown" />
+            <SelectValue placeholder={t('common.unknown')} />
           </SelectTrigger>
           <SelectContent>
             {Object.entries(BLOOD_TYPE_LABELS).map(([key, label]) => (
               <SelectItem key={key} value={key}>
-                {label}
+                <bdi dir="ltr">{label}</bdi>
               </SelectItem>
             ))}
           </SelectContent>

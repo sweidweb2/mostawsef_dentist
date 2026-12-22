@@ -9,6 +9,7 @@ import {
 } from '@/components/calendar'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { useRemoteData } from '@/hooks/useRemoteData'
+import { useI18n } from '@/i18n'
 import { listDoctorOptions } from '@/services/appointments'
 
 import {
@@ -65,7 +66,8 @@ const pickPatient = (p: { id: string; fullName: string; fileNumber: string }) =>
 
 /** Clinic · Appointments — FullCalendar with optimistic create / edit / drag / resize / delete. */
 export function AppointmentsPage() {
-  useDocumentTitle('Appointments')
+  const { t } = useI18n()
+  useDocumentTitle(t('appointments.title'))
   const { items, status, showRange, create, update, remove } = useAppointments()
   const doctors = useRemoteData(listDoctorOptions)
   const [dialog, setDialog] = useState<AppointmentDialogState>(null)
@@ -135,7 +137,7 @@ export function AppointmentsPage() {
     // Edge to edge: pinned to the top, left and right of the window and to the top of the clinic's
     // fixed bottom bar (h-16 + the safe-area inset), with no padding.
     <div className="fixed inset-x-0 top-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] flex flex-col">
-      <h1 className="sr-only">Appointments</h1>
+      <h1 className="sr-only">{t('appointments.title')}</h1>
       <div
         className="min-h-0 flex-1"
         data-testid="appointments-calendar"
@@ -151,7 +153,7 @@ export function AppointmentsPage() {
           }}
           buttons={{
             add: {
-              hint: 'New appointment',
+              hint: t('appointments.newAppointment'),
               display: 'icon',
               iconContent: () => <Plus className="size-5" aria-hidden />,
               click: openCreate,

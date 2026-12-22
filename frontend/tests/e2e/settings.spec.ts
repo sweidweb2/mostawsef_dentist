@@ -267,7 +267,7 @@ test.describe('clinic: settings doctors', () => {
     ])
 
     const headings = page.getByRole('heading', { level: 2 })
-    await expect(headings).toHaveText(['Price list', 'Doctors'])
+    await expect(headings).toHaveText(['Language', 'Price list', 'Doctors'])
     await expect(doctorRows(page)).toHaveCount(2)
     await expect(doctorRows(page).first()).toContainText('Dr. Lina')
     await expect(page.getByRole('row', { name: /Dr. Rami/ })).toContainText('0599 111 222')

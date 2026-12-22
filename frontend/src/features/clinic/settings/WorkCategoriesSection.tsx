@@ -5,6 +5,7 @@ import { SearchInput } from '@/components/data-table'
 import { AsyncState } from '@/components/feedback'
 import { Button } from '@/components/ui/button'
 import { CardContent } from '@/components/ui/card'
+import { type I18n, useI18n } from '@/i18n'
 import type { WorkCategory } from '@/services/workCategories'
 
 import { formatPrice, matchesSearch } from './price'
@@ -13,17 +14,19 @@ import { type SplitTableColumn, SplitTables } from './SplitTables'
 import { useWorkCategories } from './useWorkCategories'
 import { WorkCategoryDialog, type WorkCategoryDialogState } from './WorkCategoryDialog'
 
-const CATEGORY_COLUMNS: SplitTableColumn<WorkCategory>[] = [
-  { header: 'Name', cell: (c) => c.name, dirAuto: true },
+const categoryColumns = ({ t, intl }: I18n): SplitTableColumn<WorkCategory>[] => [
+  { header: t('settings.priceList.name'), cell: (c) => c.name, dirAuto: true },
   {
-    header: 'Price',
+    header: t('settings.priceList.price'),
     className: 'w-24 text-center tabular-nums',
-    cell: (c) => formatPrice(c.price),
+    cell: (c) => formatPrice(c.price, intl),
   },
 ]
 
 /** Settings · Price list — the clinic's work categories and their default prices. */
 export function WorkCategoriesSection() {
+  const i18n = useI18n()
+  const { t, formatNumber } = i18n
   const { categories, isLoading, error, reload, create, update, remove } = useWorkCategories()
   const [dialog, setDialog] = useState<WorkCategoryDialogState>(null)
   const [search, setSearch] = useState('')
@@ -37,12 +40,12 @@ export function WorkCategoriesSection() {
     <>
       <SettingsSection
         id="price-list"
-        title="Price list"
-        description="Work categories and their default price. A treatment can still be charged differently."
+        title={t('settings.priceList.title')}
+        description={t('settings.priceList.description')}
         action={
           <Button onClick={() => setDialog({ mode: 'create' })}>
             <Plus aria-hidden />
-            New work category
+            {t('settings.priceList.new')}
           </Button>
         }
       >
@@ -51,36 +54,39 @@ export function WorkCategoriesSection() {
             {categories.length === 0 ? (
               <div className="flex flex-col items-center gap-3 py-8 text-center">
                 <ListChecks className="size-8 text-muted-foreground" aria-hidden />
-                <p className="text-sm text-muted-foreground">No work categories yet.</p>
+                <p className="text-sm text-muted-foreground">{t('settings.priceList.empty')}</p>
               </div>
             ) : (
               <>
                 <SearchInput
                   value={search}
                   onChange={setSearch}
-                  label="Search work categories"
-                  placeholder="Search by name…"
+                  label={t('settings.priceList.search')}
+                  placeholder={t('settings.priceList.searchPlaceholder')}
                   debounceMs={150}
                   className="sm:max-w-xs"
                 />
                 {visible.length === 0 ? (
                   <p className="rounded-md border py-6 text-center text-sm text-muted-foreground">
-                    No work category matches “{search}”.
+                    {t('settings.priceList.noMatch', { search })}
                   </p>
                 ) : (
                   <SplitTables
-                    label="Work categories"
+                    label={t('settings.priceList.tableLabel')}
                     items={visible}
                     getKey={(c) => c.id}
                     getName={(c) => c.name}
-                    columns={CATEGORY_COLUMNS}
+                    columns={categoryColumns(i18n)}
                     onEdit={(category) => setDialog({ mode: 'edit', category })}
                   />
                 )}
                 <p className="text-xs text-muted-foreground" aria-live="polite">
                   {visible.length === categories.length
-                    ? `${categories.length} work categories`
-                    : `${visible.length} of ${categories.length} work categories`}
+                    ? t('settings.priceList.count', { count: formatNumber(categories.length) })
+                    : t('settings.priceList.filteredCount', {
+                        visible: formatNumber(visible.length),
+                        total: formatNumber(categories.length),
+                      })}
                 </p>
               </>
             )}

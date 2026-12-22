@@ -85,10 +85,33 @@ export const routes: RouteObject[] = [
             },
           },
           {
+            path: 'patients',
+            lazy: async () => {
+              const { PatientsPage } = await import('@/features/clinic/pages/PatientsPage')
+              return { Component: PatientsPage }
+            },
+          },
+          {
+            path: 'patients/:patientId',
+            lazy: async () => {
+              const { PatientDetailsPage } = await import(
+                '@/features/clinic/pages/PatientDetailsPage'
+              )
+              return { Component: PatientDetailsPage }
+            },
+          },
+          {
             path: 'doctors',
             lazy: async () => {
               const { DoctorsPage } = await import('@/features/clinic/pages/DoctorsPage')
               return { Component: DoctorsPage }
+            },
+          },
+          {
+            path: 'works',
+            lazy: async () => {
+              const { WorksPage } = await import('@/features/clinic/pages/WorksPage')
+              return { Component: WorksPage }
             },
           },
           {

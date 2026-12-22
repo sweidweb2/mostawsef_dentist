@@ -14,7 +14,7 @@ function Sidebar({ children, footer, collapsed = false, className }: SidebarProp
       data-slot="sidebar"
       data-collapsed={collapsed || undefined}
       className={cn(
-        'flex h-full shrink-0 flex-col border-r border-border bg-sidebar text-sidebar-foreground',
+        'flex h-full shrink-0 flex-col border-e border-border bg-sidebar text-sidebar-foreground',
         collapsed ? 'w-14' : 'w-60',
         className,
       )}

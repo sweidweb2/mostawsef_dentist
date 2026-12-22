@@ -37,7 +37,7 @@ export function ErrorLogsTable({ rows, isLoading, onOpen }: ErrorLogsTableProps)
           <TableHead>Error</TableHead>
           <TableHead>Where</TableHead>
           <TableHead>Status</TableHead>
-          <TableHead className="w-12 text-right">
+          <TableHead className="w-12 text-end">
             <span className="sr-only">Details</span>
           </TableHead>
         </TableRow>
@@ -85,7 +85,7 @@ export function ErrorLogsTable({ rows, isLoading, onOpen }: ErrorLogsTableProps)
               <TableCell>
                 <StateBadge resolved={log.resolvedAt !== null} />
               </TableCell>
-              <TableCell className="text-right">
+              <TableCell className="text-end">
                 <Tooltip>
                   <TooltipTrigger
                     render={

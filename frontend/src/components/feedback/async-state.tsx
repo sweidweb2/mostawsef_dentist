@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { type Translate, useI18n } from '@/i18n'
 import { ApiError } from '@/services/api'
 
 type AsyncStateProps = {
@@ -14,10 +15,10 @@ type AsyncStateProps = {
   children: ReactNode
 }
 
-function errorMessage(error: unknown): string {
+function errorMessage(error: unknown, t: Translate): string {
   if (error instanceof ApiError) return error.message
   if (error instanceof Error) return error.message
-  return 'Something went wrong'
+  return t('common.somethingWentWrong')
 }
 
 /**
@@ -30,11 +31,17 @@ export function AsyncState({
   loadingFallback,
   children,
 }: AsyncStateProps) {
+  const { t } = useI18n()
   if (isLoading) {
     return (
       <>
         {loadingFallback ?? (
-          <div className="flex flex-col gap-3" role="status" aria-busy="true" aria-label="Loading">
+          <div
+            className="flex flex-col gap-3"
+            role="status"
+            aria-busy="true"
+            aria-label={t('common.loading')}
+          >
             <Skeleton className="h-4 w-2/3" />
             <Skeleton className="h-4 w-1/2" />
             <Skeleton className="h-24 w-full" />
@@ -48,12 +55,12 @@ export function AsyncState({
     return (
       <Alert variant="destructive">
         <AlertCircle />
-        <AlertTitle>Could not load</AlertTitle>
+        <AlertTitle>{t('feedback.couldNotLoad')}</AlertTitle>
         <AlertDescription className="flex flex-col gap-3">
-          <span>{errorMessage(error)}</span>
+          <span>{errorMessage(error, t)}</span>
           {onRetry ? (
             <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-              Try again
+              {t('common.tryAgain')}
             </Button>
           ) : null}
         </AlertDescription>
@@ -64,7 +71,8 @@ export function AsyncState({
   return <>{children}</>
 }
 
-export function InlineSpinner({ label = 'Loading…' }: { label?: string }) {
+export function InlineSpinner({ label }: { label?: string }) {
+  const { t } = useI18n()
   return (
     <div
       className="flex items-center gap-2 text-sm text-muted-foreground"
@@ -72,7 +80,7 @@ export function InlineSpinner({ label = 'Loading…' }: { label?: string }) {
       aria-busy="true"
     >
       <Loader2 className="size-4 animate-spin" aria-hidden />
-      <span>{label}</span>
+      <span>{label ?? t('common.loading')}</span>
     </div>
   )
 }

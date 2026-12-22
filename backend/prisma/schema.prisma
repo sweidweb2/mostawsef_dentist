@@ -183,6 +183,13 @@ model Patient {
 
   @@index([fullName])
   @@index([phone])
+  @@index([dateOfBirth])
+  @@index([createdAt])
+  // Trigram GIN indexes: `contains` + insensitive search is ILIKE '%x%', which btree can't serve.
+  @@index([fullName(ops: raw("gin_trgm_ops"))], map: "patients_fullName_trgm_idx", type: Gin)
+  @@index([motherName(ops: raw("gin_trgm_ops"))], map: "patients_motherName_trgm_idx", type: Gin)
+  @@index([phone(ops: raw("gin_trgm_ops"))], map: "patients_phone_trgm_idx", type: Gin)
+  @@index([fileNumber(ops: raw("gin_trgm_ops"))], map: "patients_fileNumber_trgm_idx", type: Gin)
   @@map("patients")
 }
 
@@ -230,6 +237,8 @@ model Appointment {
   @@index([date, startTime])
   @@index([doctorId, date])
   @@index([patientId, date])
+  // "Past = completed" sweep (status = PENDING AND date/endTime before now) runs on every list.
+  @@index([status, date, endTime])
   @@map("appointments")
 }
 

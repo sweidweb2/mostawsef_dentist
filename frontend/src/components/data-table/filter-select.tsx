@@ -5,6 +5,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { useI18n } from '@/i18n'
 
 export type FilterOption = { value: string; label: string }
 
@@ -15,7 +16,7 @@ type FilterSelectProps = {
   value: string | undefined
   options: readonly FilterOption[]
   onChange: (value: string | undefined) => void
-  /** Text of the "no filter" entry; `null` hides that entry (a value is then required). */
+  /** Text of the "no filter" entry (default "All"); `null` hides it (a value is then required). */
   allLabel?: string | null
   className?: string
 }
@@ -26,10 +27,14 @@ export function FilterSelect({
   value,
   options,
   onChange,
-  allLabel = 'All',
+  allLabel,
   className = 'w-full sm:w-44',
 }: FilterSelectProps) {
-  const entries = allLabel === null ? options : [{ value: ALL, label: allLabel }, ...options]
+  const { t } = useI18n()
+  const entries =
+    allLabel === null
+      ? options
+      : [{ value: ALL, label: allLabel ?? t('dataTable.all') }, ...options]
   const items = Object.fromEntries(entries.map((o) => [o.value, `${label}: ${o.label}`]))
 
   return (

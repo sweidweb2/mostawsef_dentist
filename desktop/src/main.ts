@@ -23,6 +23,7 @@ import {
   utilityProcess,
 } from 'electron'
 
+import { type ErrorPageOptions, errorPageUrl } from './error-page.js'
 import { rotateLog } from './logs.js'
 import { applyMigrations } from './migrate.js'
 import { isExternalWebUrl, isSameOrigin } from './navigation.js'
@@ -124,6 +125,18 @@ function startApi(env: Record<string, string>): Promise<UtilityProcess> {
   })
 }
 
+/** Replace the window's content with the static error page (and make sure it is visible). */
+function showErrorPage(
+  window: BrowserWindow,
+  options: Omit<ErrorPageOptions, 'appName' | 'logsDir'>,
+) {
+  if (window.isDestroyed()) return
+  splash?.destroy()
+  splash = null
+  void window.loadURL(errorPageUrl({ appName: app.getName(), logsDir, ...options }))
+  if (!window.isVisible()) window.show()
+}
+
 function createMainWindow(origin: string) {
   const window = new BrowserWindow({
     width: 1280,
@@ -150,6 +163,34 @@ function createMainWindow(origin: string) {
       event.preventDefault()
       if (isExternalWebUrl(url)) void shell.openExternal(url)
     }
+  })
+
+  // The UI could not be loaded (API unreachable, bad response…). ERR_ABORTED (-3) is a
+  // navigation superseded by another one, not a failure; data: URLs are our own error page.
+  window.webContents.on(
+    'did-fail-load',
+    (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      if (!isMainFrame || errorCode === -3 || validatedURL.startsWith('data:')) return
+      log(`main window failed to load ${validatedURL}: ${errorCode} ${errorDescription}`)
+      showErrorPage(window, {
+        title: 'The app could not be displayed',
+        message: 'The app screen failed to load. Try again; if it still fails, restart the app.',
+        detail: `${errorDescription} (${errorCode})`,
+        retryUrl: `${origin}/`,
+      })
+    },
+  )
+
+  // The renderer crashed or was killed (out of memory, GPU failure…).
+  window.webContents.on('render-process-gone', (_event, details) => {
+    if (details.reason === 'clean-exit') return
+    log(`renderer gone: ${details.reason} (exit code ${details.exitCode})`)
+    showErrorPage(window, {
+      title: 'The app stopped unexpectedly',
+      message: 'The app screen crashed. Your saved data is safe. Try again to reopen it.',
+      detail: `${details.reason}, exit code ${details.exitCode}`,
+      retryUrl: `${origin}/`,
+    })
   })
 
   window.once('ready-to-show', () => {
@@ -224,6 +265,17 @@ async function boot() {
   })
 
   mainWindow = createMainWindow(origin)
+
+  // The local API died after startup: every screen would fail, so say so instead. Restarting
+  // the app restarts the API (and keeps the single-instance + clean Postgres shutdown rules).
+  api.once('exit', (code) => {
+    if (quitting || !mainWindow) return
+    showErrorPage(mainWindow, {
+      title: 'The app’s local service stopped',
+      message: 'The app can no longer reach its data. Close the app and open it again.',
+      detail: `API process exited with code ${code}`,
+    })
+  })
 }
 
 async function shutdown() {

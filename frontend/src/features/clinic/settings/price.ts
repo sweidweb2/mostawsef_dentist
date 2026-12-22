@@ -1,19 +1,17 @@
 /** Largest value the API's `Decimal(12, 2)` price column holds. */
 export const MAX_PRICE = 9_999_999_999.99
 
-const usd = (digits: number) =>
-  new Intl.NumberFormat('en-US', {
+const usd = (intl: string, digits: number) =>
+  new Intl.NumberFormat(intl, {
     style: 'currency',
     currency: 'USD',
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   })
-const wholeUsd = usd(0)
-const centsUsd = usd(2)
 
-/** `25` → `$25`, `30.5` → `$30.50`. */
-export function formatPrice(price: number): string {
-  return (Number.isInteger(price) ? wholeUsd : centsUsd).format(price)
+/** `25` → `$25`, `30.5` → `$30.50` (`intl`: the BCP 47 tag of the screen's language). */
+export function formatPrice(price: number, intl = 'en-US'): string {
+  return usd(intl, Number.isInteger(price) ? 0 : 2).format(price)
 }
 
 /** Typed text → price, or null when it is not a plain amount with up to 2 decimals. */

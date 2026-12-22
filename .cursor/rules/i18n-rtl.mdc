@@ -1,0 +1,62 @@
+---
+description: Clinic languages (English / Arabic) — i18n engine, RTL layout, bidi, icons, typography
+globs: frontend/**/*
+alwaysApply: false
+---
+
+# Languages & RTL (`frontend`)
+
+The **clinic area** is English (LTR) or Arabic (RTL), chosen in clinic **Settings → Language** and saved on this computer (`stores/localeStore.ts`, a preference — losing it means English again). Sign-in, the admin portal and the error pages stay English/LTR.
+
+**Principle: RTL is not a mirror.** Reverse what follows the reading/navigation direction, keep what has its own meaning (logos, media, universal icons, numbers, codes), and give special handling to what is mixed. Arabic must look designed, not flipped. Never `scaleX(-1)` a whole tree or icon set, never blanket `!important` overrides, never a separate Arabic copy of a component.
+
+## The engine (`src/i18n/`) — the only way to put text on a clinic screen
+
+- `const { t, locale, dir, intl, formatDate, formatNumber, toastError } = useI18n()`.
+- `t('feature.key', { name })` — keys are typed from `locales/en.ts`; `locales/ar.ts` must have the same keys (TypeScript enforces it). Add both in the same change. Group keys by feature; shared words go in `common.*`.
+- `LocaleBoundary` (in `ClinicLayout`) gives clinic screens the chosen language, sets `<html lang dir>` (so dialogs, popovers and toasts rendered in portals follow) and Base UI's `DirectionProvider`. It restores English/LTR on unmount. Outside it `useI18n()` is English, so shared components work in both areas unchanged.
+- No hard-coded UI strings in clinic code: titles, labels, placeholders, `aria-label`s, `sr-only` text, `useDocumentTitle`, toasts, empty states and **validation messages** (build Zod schemas as `schema(t)` inside the component).
+- Error toasts: `toastError(error, 'feature.toast.key')` — the title is translated; in Arabic the server's (English) message becomes the detail.
+- Plurals: avoid count-dependent wording ("Doctors: 3", not "3 doctors"); Arabic has six plural forms.
+- Server data (names, notes, API error text) is shown as it is — never translated.
+
+## Layout — logical properties only
+
+- Tailwind logical utilities: `ms-/me-`, `ps-/pe-`, `start-/end-`, `border-s/e`, `rounded-s/e`, `text-start/end`, `inset-inline`. **No new `ml-/mr-/pl-/pr-/left-/right-/text-left/text-right/border-l/r/rounded-l/r`** for anything that follows text direction. Physical is fine only for what must not move (centering with `left-1/2 -translate-x-1/2`, a chart's plot).
+- Flex/grid follow `dir` already (`justify-start/end`, `flex-row`) — don't add `flex-row-reverse` for RTL.
+- `rtl:` variants only where behaviour genuinely differs (e.g. a switch thumb's travel, a phone input's alignment).
+- Reverse: nav order, sidebars/drawers, breadcrumbs, back/forward, prev/next and pagination, steppers, tabs, text/label alignment, input adornments, menu/popover alignment (`side="inline-start|end"`), directional animations, toast corner (bottom-left in RTL).
+- Keep: logos, images, avatars, charts' numeric axes, radial/circular progress, checkbox/radio/switch shapes, media controls, maths.
+- Keep chronological and numeric order: never reverse data because the UI is RTL. The doctors chart's plot stays days left → right (`dir="ltr"` on the plot); its legend and tooltip text follow the language.
+
+## Icons
+
+- Flip only direction-meaning icons with `className="rtl:-scale-x-100"`: chevron/arrow left/right used for navigation, back/forward, sign-in/out arrows, indent/outdent. A collapsed disclosure chevron points to the reading end (`-rotate-90` + `rtl:rotate-90`).
+- Never flip: search, settings, menu, close, plus/minus, check, download/upload, external link, calendar, clock, user, phone, trash, stethoscope… (universal or non-directional).
+
+## Mixed direction (bidi)
+
+- LTR islands inside Arabic: phone numbers, e-mails, URLs, file numbers and IDs, codes, blood types (`A+`), prices with Latin units → `<bdi dir="ltr">…</bdi>` (or `⁦…⁩` inside a plain string, e.g. a Select's `items` map).
+- Inputs: e-mail, URL, phone, codes → `dir="ltr"` plus `rtl:text-right` so they still align with the Arabic form. Free text (names, notes) → leave the default or `dir="auto"` for user-generated mixed content.
+- Code blocks and stack traces stay LTR.
+
+## Numbers, dates, currency
+
+- Always `formatNumber` / `formatDate` / `intl` from `useI18n()` — never `toLocaleString()` without a locale or a hard-coded `'en-US'`. Arabic uses `ar-u-nu-latn`: Arabic words, **Latin digits** (matches file numbers, phones and prices typed in the clinic). Change it in one place (`LOCALES` in `i18n/i18n.ts`) if the clinic ever wants Arabic-Indic digits.
+- Date pickers get `LOCALES[locale].dateFns`; the calendar gets its locale and direction from `AppCalendar` (Arabic: RTL, week starts Saturday).
+
+## Typography
+
+- Arabic uses **IBM Plex Sans Arabic** (bundled `@fontsource/ibm-plex-sans-arabic`, Arabic subset; Latin stays Geist) via `html:lang(ar)` in `index.css`, with a taller base line height. `tracking-*` is neutralised under `:lang(ar)` (letter-spacing breaks joined letters).
+- Don't size containers to English text: no fixed widths on labels/buttons, let Arabic wrap; avoid `leading-none`/`truncate` on Arabic text that can carry diacritics.
+
+## Components
+
+- Shared UI (`components/ui`, `components/*`) is direction-neutral and reads text from `useI18n()`; keep it that way when adding shadcn components (convert their physical classes, translate their `sr-only` text).
+- Third-party: FullCalendar (`AppCalendar`) and react-day-picker get locale + `dir`; sonner gets `dir` from `localeStore.activeLocale`.
+
+## Checklist before calling clinic UI done
+
+- English unchanged (existing e2e specs pass).
+- Switch to Arabic in Settings and walk the screen: text translated, layout reads right → left, directional icons flipped and universal ones not, numbers/IDs/phones readable, dialogs/menus/toasts on the right side, no overflow or clipped diacritics at phone, tablet and desktop widths.
+- Add/extend an e2e case in `tests/e2e/i18n.spec.ts` for new screens (Arabic text + `dir="rtl"`).

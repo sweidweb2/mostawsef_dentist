@@ -1,0 +1,296 @@
+import { useCallback, useState } from 'react'
+import {
+  ArrowLeft,
+  CalendarCheck,
+  CalendarClock,
+  CalendarX,
+  FilterX,
+  History,
+  UserX,
+} from 'lucide-react'
+import { Link, useLocation, useParams } from 'react-router-dom'
+
+import {
+  DataTablePagination,
+  DetailList,
+  type FilterOption,
+  FilterSelect,
+  StatCard,
+} from '@/components/data-table'
+import { AsyncState } from '@/components/feedback'
+import { PageContainer, PageHeader } from '@/components/layout'
+import { Badge } from '@/components/ui/badge'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useDocumentTitle } from '@/hooks/useDocumentTitle'
+import { useLastSuccess } from '@/hooks/useLastSuccess'
+import { useListSearchParams } from '@/hooks/useListSearchParams'
+import { useRemoteData } from '@/hooks/useRemoteData'
+import { type Translate, useI18n } from '@/i18n'
+import { ApiError } from '@/services/api'
+import type { AppointmentStatus } from '@/services/appointments'
+import { getPatient, listPatientVisits, type PatientDetails } from '@/services/patients'
+
+import { BLOOD_TYPE_LABELS } from '../appointments/bloodTypes'
+import { STATUS_ORDER } from '../appointments/status'
+import { CLINIC_PATHS } from '../paths'
+import { ageFrom, formatDateKey } from '../patients/format'
+import { PatientVisitsTable } from '../patients/PatientVisitsTable'
+import { useDoctorOptions } from '../patients/useDoctorOptions'
+
+const statusOptions = (t: Translate): FilterOption[] =>
+  STATUS_ORDER.map((value) => ({ value, label: t(`appointmentStatus.${value}`) }))
+
+const sortOptions = (t: Translate): FilterOption[] => [
+  { value: 'newest', label: t('common.newestFirst') },
+  { value: 'oldest', label: t('common.oldestFirst') },
+]
+
+/** Clinic · Patient details (public) — main info + every appointment of the patient. */
+export function PatientDetailsPage() {
+  const { t } = useI18n()
+  const { patientId = '' } = useParams()
+  const location = useLocation()
+  // Back to the list the user came from (its page + filters), else the plain list. Read once:
+  // changing the visits filters rewrites the URL and drops the router state.
+  const [backTo] = useState(
+    () => (location.state as { from?: string } | null)?.from ?? CLINIC_PATHS.patients,
+  )
+
+  const loadPatient = useCallback(() => getPatient(patientId), [patientId])
+  const patient = useRemoteData(loadPatient)
+  const details = patient.status === 'success' ? patient.data : undefined
+  useDocumentTitle(details?.fullName ?? t('patients.patient'))
+
+  const backLink = (
+    <Link to={backTo} className={buttonVariants({ variant: 'outline' })}>
+      <ArrowLeft aria-hidden className="rtl:-scale-x-100" />
+      {t('patients.allPatients')}
+    </Link>
+  )
+
+  if (patient.isError && patient.error instanceof ApiError && patient.error.status === 404) {
+    return (
+      <PageContainer>
+        <Card>
+          <CardContent className="flex flex-col items-center gap-3 py-10 text-center">
+            <UserX className="size-8 text-muted-foreground" aria-hidden />
+            <p className="font-medium">{t('patients.notFound')}</p>
+            <p className="text-sm text-muted-foreground">{t('patients.notFoundHint')}</p>
+            {backLink}
+          </CardContent>
+        </Card>
+      </PageContainer>
+    )
+  }
+
+  return (
+    <PageContainer>
+      <PageHeader
+        title={
+          details ? (
+            <span className="flex flex-wrap items-center gap-2">
+              {details.fullName}
+              <Badge variant="outline" className="font-mono">
+                <bdi dir="ltr">{details.fileNumber}</bdi>
+              </Badge>
+            </span>
+          ) : (
+            t('patients.patient')
+          )
+        }
+        description={t('patients.detailsDescription')}
+        actions={backLink}
+      />
+
+      <AsyncState
+        isLoading={patient.isLoading}
+        error={patient.error}
+        onRetry={() => void patient.refetch()}
+      >
+        {details ? (
+          <div className="flex flex-col gap-6">
+            <PatientInfo patient={details} />
+            <PatientVisits patientId={details.id} />
+          </div>
+        ) : null}
+      </AsyncState>
+    </PageContainer>
+  )
+}
+
+function PatientInfo({ patient }: { patient: PatientDetails }) {
+  const { t, intl, formatDate, formatNumber } = useI18n()
+  const age = ageFrom(patient.dateOfBirth, new Date())
+  const { visits } = patient
+
+  return (
+    <>
+      <section
+        aria-label={t('patients.visitSummary')}
+        className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+      >
+        <StatCard label={t('patients.totalVisits')} value={visits.total} icon={History} />
+        <StatCard
+          label={t('patients.completed')}
+          value={visits.byStatus.COMPLETED}
+          icon={CalendarCheck}
+          tone="success"
+          hint={
+            visits.lastVisit
+              ? t('patients.lastOn', { date: formatDateKey(visits.lastVisit, intl) })
+              : undefined
+          }
+        />
+        <StatCard
+          label={t('patients.upcoming')}
+          value={visits.byStatus.PENDING}
+          icon={CalendarClock}
+          tone="warning"
+          hint={
+            visits.nextVisit
+              ? t('patients.nextOn', { date: formatDateKey(visits.nextVisit, intl) })
+              : undefined
+          }
+        />
+        <StatCard
+          label={t('patients.missedCancelled')}
+          value={visits.byStatus.MISSED + visits.byStatus.CANCELLED}
+          icon={CalendarX}
+          tone="danger"
+        />
+      </section>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            <h2>{t('patients.mainInfo')}</h2>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <DetailList
+            className="sm:grid-cols-[10rem_1fr]"
+            items={[
+              { label: t('patients.fullName'), value: patient.fullName },
+              {
+                label: t('patients.fileNumber'),
+                value: <bdi dir="ltr">{patient.fileNumber}</bdi>,
+                mono: true,
+              },
+              {
+                label: t('patients.phone'),
+                value: patient.phone ? <bdi dir="ltr">{patient.phone}</bdi> : null,
+              },
+              { label: t('patients.motherName'), value: patient.motherName },
+              {
+                label: t('patients.dateOfBirth'),
+                value: patient.dateOfBirth
+                  ? age !== null
+                    ? t('patients.dateWithAge', {
+                        date: formatDateKey(patient.dateOfBirth, intl),
+                        age: formatNumber(age),
+                      })
+                    : formatDateKey(patient.dateOfBirth, intl)
+                  : null,
+              },
+              {
+                label: t('patients.bloodType'),
+                value: patient.bloodType ? (
+                  <bdi dir="ltr">{BLOOD_TYPE_LABELS[patient.bloodType]}</bdi>
+                ) : null,
+              },
+              {
+                label: t('patients.firstVisit'),
+                value: visits.firstVisit && formatDateKey(visits.firstVisit, intl),
+              },
+              {
+                label: t('patients.patientSince'),
+                value: formatDate(new Date(patient.createdAt), {
+                  year: 'numeric',
+                  month: 'short',
+                  day: 'numeric',
+                }),
+              },
+            ]}
+          />
+        </CardContent>
+      </Card>
+    </>
+  )
+}
+
+/** The patient's appointments — paginated, filters and page kept in the URL. */
+function PatientVisits({ patientId }: { patientId: string }) {
+  const { t } = useI18n()
+  const { page, limit, get, update, reset, hasFilters } = useListSearchParams(10)
+  const status = get('status') as AppointmentStatus | undefined
+  const doctorId = get('doctorId')
+  const sort = (get('sort') as 'newest' | 'oldest' | undefined) ?? 'newest'
+
+  const load = useCallback(
+    () => listPatientVisits(patientId, { page, limit, status, doctorId, sort }),
+    [patientId, page, limit, status, doctorId, sort],
+  )
+  const visits = useRemoteData(load)
+  const result = useLastSuccess(visits)
+  const doctorOptions = useDoctorOptions()
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>{t('patients.visits')}</h2>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <div
+          role="search"
+          aria-label={t('patients.filterVisits')}
+          className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center"
+        >
+          <FilterSelect
+            label={t('patients.status')}
+            value={status}
+            options={statusOptions(t)}
+            onChange={(value) => update({ status: value })}
+          />
+          <FilterSelect
+            label={t('patients.doctor')}
+            value={doctorId}
+            options={doctorOptions}
+            onChange={(value) => update({ doctorId: value })}
+          />
+          <FilterSelect
+            label={t('common.sort')}
+            value={sort}
+            allLabel={null}
+            options={sortOptions(t)}
+            onChange={(value) => update({ sort: value === 'newest' ? undefined : value })}
+          />
+          {hasFilters ? (
+            <Button variant="ghost" onClick={reset}>
+              <FilterX aria-hidden />
+              {t('common.reset')}
+            </Button>
+          ) : null}
+        </div>
+
+        <AsyncState
+          error={visits.isError && !result ? visits.error : undefined}
+          onRetry={() => void visits.refetch()}
+        >
+          <PatientVisitsTable rows={result?.data} isLoading={visits.isLoading} />
+          {result ? (
+            <DataTablePagination
+              page={page}
+              limit={limit}
+              total={result.meta.total}
+              onPageChange={(next) => update({ page: next })}
+              onLimitChange={(next) => update({ limit: next })}
+            />
+          ) : null}
+        </AsyncState>
+      </CardContent>
+    </Card>
+  )
+}

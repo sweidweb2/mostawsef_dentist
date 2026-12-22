@@ -15,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { useI18n } from '@/i18n'
 
 import { DEFAULT_PAGE_SIZES, getPageItems, totalPagesFor } from './page-items'
 
@@ -38,6 +39,7 @@ export function DataTablePagination({
   pageSizes = DEFAULT_PAGE_SIZES,
   className,
 }: DataTablePaginationProps) {
+  const { t, formatNumber } = useI18n()
   const totalPages = totalPagesFor(total, limit)
   const first = total === 0 ? 0 : (page - 1) * limit + 1
   const last = Math.min(page * limit, total)
@@ -51,8 +53,14 @@ export function DataTablePagination({
         className,
       )}
     >
-      <p className="text-center md:text-left" aria-live="polite">
-        {total === 0 ? 'No records' : `Showing ${first}–${last} of ${total.toLocaleString()}`}
+      <p className="text-center md:text-start" aria-live="polite">
+        {total === 0
+          ? t('dataTable.noRecords')
+          : t('dataTable.showing', {
+              from: formatNumber(first),
+              to: formatNumber(last),
+              total: formatNumber(total),
+            })}
       </p>
 
       <Pagination className="md:w-auto">
@@ -61,11 +69,11 @@ export function DataTablePagination({
             <Button
               variant="ghost"
               size="icon"
-              aria-label="Previous page"
+              aria-label={t('dataTable.previousPage')}
               disabled={page <= 1}
               onClick={() => onPageChange(page - 1)}
             >
-              <ChevronLeftIcon />
+              <ChevronLeftIcon className="rtl:-scale-x-100" />
             </Button>
           </PaginationItem>
           {getPageItems(page, totalPages).map((item) =>
@@ -74,7 +82,7 @@ export function DataTablePagination({
                 <Button
                   variant={item === page ? 'outline' : 'ghost'}
                   size="icon"
-                  aria-label={`Page ${item}`}
+                  aria-label={t('dataTable.page', { page: item })}
                   aria-current={item === page ? 'page' : undefined}
                   onClick={() => item !== page && onPageChange(item)}
                 >
@@ -91,18 +99,18 @@ export function DataTablePagination({
             <Button
               variant="ghost"
               size="icon"
-              aria-label="Next page"
+              aria-label={t('dataTable.nextPage')}
               disabled={page >= totalPages}
               onClick={() => onPageChange(page + 1)}
             >
-              <ChevronRightIcon />
+              <ChevronRightIcon className="rtl:-scale-x-100" />
             </Button>
           </PaginationItem>
         </PaginationContent>
       </Pagination>
 
       <div className="flex items-center justify-center gap-2 md:justify-end">
-        <span id="rows-per-page">Rows per page</span>
+        <span id="rows-per-page">{t('dataTable.rowsPerPage')}</span>
         <Select
           items={sizeItems}
           value={String(limit)}

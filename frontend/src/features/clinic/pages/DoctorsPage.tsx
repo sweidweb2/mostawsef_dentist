@@ -9,6 +9,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { useRemoteData } from '@/hooks/useRemoteData'
+import { useI18n } from '@/i18n'
 import { getDoctorsMonthStats } from '@/services/doctors'
 
 import { DoctorStatsChart } from '../doctors/DoctorStatsChart'
@@ -18,7 +19,8 @@ import { CLINIC_PATHS } from '../paths'
 
 /** Clinic · Doctors (public) — each doctor's appointments for a month. Managed in Settings. */
 export function DoctorsPage() {
-  useDocumentTitle('Doctors')
+  const { t, intl } = useI18n()
+  useDocumentTitle(t('doctors.title'))
 
   const { doctors, isLoading, error, reload } = useDoctors()
   const [month, setMonth] = useState(() => toMonthKey(new Date()))
@@ -37,12 +39,12 @@ export function DoctorsPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="Doctors"
-        description="The clinic's doctors and their appointments per day."
+        title={t('doctors.title')}
+        description={t('doctors.description')}
         actions={
           <Link to={CLINIC_PATHS.settings} className={buttonVariants({ variant: 'outline' })}>
             <Settings aria-hidden />
-            Manage doctors
+            {t('doctors.manage')}
           </Link>
         }
       />
@@ -52,14 +54,14 @@ export function DoctorsPage() {
           <Card>
             <CardContent className="flex flex-col items-center gap-3 py-10 text-center">
               <Stethoscope className="size-8 text-muted-foreground" aria-hidden />
-              <p className="text-sm text-muted-foreground">No doctors yet.</p>
-              <p className="text-sm text-muted-foreground">Add them in Settings.</p>
+              <p className="text-sm text-muted-foreground">{t('doctors.empty')}</p>
+              <p className="text-sm text-muted-foreground">{t('doctors.emptyHint')}</p>
             </CardContent>
           </Card>
         ) : (
           <div className="flex flex-col gap-6">
             <ul
-              aria-label="Doctors"
+              aria-label={t('doctors.list')}
               className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
             >
               {doctors.map((doctor) => (
@@ -70,7 +72,7 @@ export function DoctorsPage() {
                       {doctor.phone ? (
                         <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
                           <Phone className="size-3" aria-hidden />
-                          {doctor.phone}
+                          <bdi dir="ltr">{doctor.phone}</bdi>
                         </p>
                       ) : null}
                     </CardContent>
@@ -83,25 +85,25 @@ export function DoctorsPage() {
               <Button
                 variant="outline"
                 size="icon"
-                aria-label="Previous month"
+                aria-label={t('doctors.previousMonth')}
                 onClick={() => setMonth((m) => shiftMonth(m, -1))}
               >
-                <ChevronLeft aria-hidden />
+                <ChevronLeft aria-hidden className="rtl:-scale-x-100" />
               </Button>
               <h2 className="min-w-36 text-center font-medium" aria-live="polite">
-                {formatMonth(month)}
+                {formatMonth(month, intl)}
               </h2>
               <Button
                 variant="outline"
                 size="icon"
-                aria-label="Next month"
+                aria-label={t('doctors.nextMonth')}
                 onClick={() => setMonth((m) => shiftMonth(m, 1))}
               >
-                <ChevronRight aria-hidden />
+                <ChevronRight aria-hidden className="rtl:-scale-x-100" />
               </Button>
               {!isCurrentMonth ? (
                 <Button variant="ghost" onClick={() => setMonth(toMonthKey(new Date()))}>
-                  This month
+                  {t('doctors.thisMonth')}
                 </Button>
               ) : null}
             </div>
@@ -112,7 +114,7 @@ export function DoctorsPage() {
               </AsyncState>
             ) : (
               <ul
-                aria-label="Appointments per doctor"
+                aria-label={t('doctors.perDoctor')}
                 aria-busy={stats.isLoading}
                 className={cn(
                   'flex flex-col gap-4 transition-opacity',

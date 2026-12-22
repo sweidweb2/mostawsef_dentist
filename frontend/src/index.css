@@ -2,6 +2,11 @@
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
 @import '@fontsource-variable/geist';
+/* Arabic glyphs only (the Latin subset stays Geist), bundled for the offline desktop app. */
+@import '@fontsource/ibm-plex-sans-arabic/arabic-400.css';
+@import '@fontsource/ibm-plex-sans-arabic/arabic-500.css';
+@import '@fontsource/ibm-plex-sans-arabic/arabic-600.css';
+@import '@fontsource/ibm-plex-sans-arabic/arabic-700.css';
 
 @custom-variant dark (&:is(.dark *));
 
@@ -129,4 +134,16 @@
   html {
     @apply font-sans;
   }
+  /* Arabic (clinic area, set by LocaleBoundary): Arabic glyphs from IBM Plex Sans Arabic, Latin
+     words and digits stay Geist. Arabic letters + diacritics need a little more line height. */
+  html:lang(ar) {
+    font-family: 'IBM Plex Sans Arabic', 'Geist Variable', sans-serif;
+    line-height: 1.6;
+  }
+}
+
+/* Arabic has no letter-spacing convention: tracking breaks the joined letter forms. Unlayered so
+   it beats the `tracking-*` utilities. */
+:lang(ar) [class*='tracking-'] {
+  letter-spacing: normal;
 }

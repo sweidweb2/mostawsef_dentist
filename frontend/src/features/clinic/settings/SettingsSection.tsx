@@ -71,7 +71,8 @@ export function SettingsSection({
                 aria-hidden
                 className={cn(
                   'size-4 text-muted-foreground transition-transform duration-300 motion-reduce:transition-none',
-                  !isOpen && '-rotate-90',
+                  // Closed: points to the reading end (right in LTR, left in RTL).
+                  !isOpen && '-rotate-90 rtl:rotate-90',
                 )}
               />
               {title}

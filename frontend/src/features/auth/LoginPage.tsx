@@ -1,11 +1,13 @@
 import { type FormEvent, useState } from 'react'
-import { Loader2 } from 'lucide-react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Loader2, Stethoscope } from 'lucide-react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 
 import { Field, FieldError, FieldGroup, FieldLabel, Form } from '@/components/forms'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/ui/password-input'
+import { CLINIC_HOME } from '@/features/clinic/paths'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { APP_NAME } from '@/lib/appConfig'
 import { type FieldErrors, parseForm } from '@/lib/form'
@@ -72,9 +74,8 @@ export function LoginPage() {
 
           <Field data-invalid={Boolean(fieldErrors.password) || undefined}>
             <FieldLabel htmlFor="password">Password</FieldLabel>
-            <Input
+            <PasswordInput
               id="password"
-              type="password"
               autoComplete="current-password"
               value={values.password}
               aria-invalid={Boolean(fieldErrors.password) || undefined}
@@ -94,6 +95,20 @@ export function LoginPage() {
             'Sign in'
           )}
         </Button>
+
+        <div className="flex items-center gap-3 text-xs text-muted-foreground">
+          <span className="h-px flex-1 bg-border" />
+          or
+          <span className="h-px flex-1 bg-border" />
+        </div>
+
+        <Link
+          to={CLINIC_HOME}
+          className={buttonVariants({ variant: 'outline', className: 'w-full' })}
+        >
+          <Stethoscope aria-hidden />
+          Enter clinic
+        </Link>
       </Form>
     </div>
   )

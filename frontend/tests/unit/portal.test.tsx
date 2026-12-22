@@ -1,6 +1,6 @@
 /**
- * App-level flow on the real route table: guards, sign-in, portal navbar, sign-out spinner,
- * and the navigation top loader.
+ * App-level flow on the real route table: guards, sign-in, portal sidebar, public clinic area,
+ * sign-out spinner, and the navigation top loader.
  */
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -100,7 +100,7 @@ describe('sign in', () => {
 })
 
 describe('portal', () => {
-  it('shows the navbar with Dashboard and the user avatar', async () => {
+  it('shows the sidebar with Dashboard and the user avatar', async () => {
     useAuthStore.setState({ user: owner, tokens })
     renderApp('/dashboard')
 
@@ -146,6 +146,61 @@ describe('portal', () => {
 
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
     expect(useAuthStore.getState().user).toBeNull()
+  })
+})
+
+describe('sign-in password field', () => {
+  it('shows and hides the password with the eye button', async () => {
+    renderApp('/login')
+    const user = userEvent.setup()
+    const password = await screen.findByLabelText('Password')
+    await user.type(password, 'secret')
+    expect(password).toHaveAttribute('type', 'password')
+
+    await user.click(screen.getByRole('button', { name: 'Show password' }))
+    expect(password).toHaveAttribute('type', 'text')
+    expect(password).toHaveValue('secret')
+
+    await user.click(screen.getByRole('button', { name: 'Hide password' }))
+    expect(password).toHaveAttribute('type', 'password')
+  })
+})
+
+describe('clinic (public)', () => {
+  it('opens on Appointments without signing in', async () => {
+    const router = renderApp('/clinic')
+
+    expect(await screen.findByRole('heading', { name: 'Appointments' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/clinic/appointments')
+    const nav = screen.getByRole('navigation', { name: 'Clinic' })
+    expect(Array.from(nav.querySelectorAll('a')).map((a) => a.textContent)).toEqual([
+      'Appointments',
+      'Analytics',
+      'Settings',
+    ])
+  })
+
+  it('switches pages from the bottom navbar', async () => {
+    const router = renderApp('/clinic/appointments')
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('link', { name: 'Analytics' }))
+    expect(await screen.findByRole('heading', { name: 'Analytics' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/clinic/analytics')
+
+    await user.click(screen.getByRole('link', { name: 'Settings' }))
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('is reachable from sign-in via "Enter clinic"', async () => {
+    const router = renderApp('/login')
+
+    await userEvent.setup().click(await screen.findByRole('link', { name: 'Enter clinic' }))
+
+    expect(await screen.findByRole('heading', { name: 'Appointments' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/clinic/appointments')
+    expect(authApi.login).not.toHaveBeenCalled()
   })
 })
 

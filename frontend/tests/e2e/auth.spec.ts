@@ -99,6 +99,20 @@ test.describe('auth: sign-in & guards', () => {
     await expect(page).toHaveURL(/\/dashboard$/)
   })
 
+  test('the eye button shows and hides the password', async ({ page }) => {
+    await page.goto('/login')
+    const password = page.getByLabel('Password', { exact: true })
+    await password.fill('secret')
+    await expect(password).toHaveAttribute('type', 'password')
+
+    await page.getByRole('button', { name: 'Show password' }).click()
+    await expect(password).toHaveAttribute('type', 'text')
+    await expect(password).toHaveValue('secret')
+
+    await page.getByRole('button', { name: 'Hide password' }).click()
+    await expect(password).toHaveAttribute('type', 'password')
+  })
+
   test('unknown routes show the 404 page', async ({ page }) => {
     await page.goto('/does-not-exist')
     await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible()

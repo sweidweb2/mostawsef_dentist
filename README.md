@@ -29,7 +29,7 @@ cd backend
 cp .env.example .env
 npm install
 npm run prisma:migrate:deploy   # apply migrations
-npm run prisma:seed             # optional: super@example.com / admin@example.com (password: "password")
+npm run prisma:seed             # optional: super@example.com (password: "password")
 npm run dev
 
 # 3. Frontend — http://localhost:5173 (in a second terminal)
@@ -71,7 +71,7 @@ Root `npm install` sets up Husky + lint-staged (Prettier + ESLint on staged file
 | `npm run test:e2e`              | E2E against a real Postgres (Docker or embedded)             |
 | `npm run prisma:migrate:dev`    | Create a new migration from `schema.prisma`                  |
 | `npm run prisma:migrate:deploy` | Apply migrations                                             |
-| `npm run prisma:seed`           | Seed example SUPER + ADMIN users                             |
+| `npm run prisma:seed`           | Seed the example SUPER user                                 |
 | `npm run prisma:studio`         | Prisma Studio                                                |
 
 ### Frontend (`frontend/`)
@@ -157,12 +157,14 @@ then mount it in `src/routes/v1.ts`. Add Prisma models in `prisma/schema.prisma`
 
 ## Roles
 
-`SUPER`, `ADMIN`, `USER`. By default registration is closed: the first account registered on a
+`SUPER` (clinic owner, the only admin role) and `USER`. By default registration is closed: the first account registered on a
 new install becomes the clinic owner (`SUPER`) and later registrations are refused. Set
 `ALLOW_PUBLIC_REGISTRATION=true` for open sign-up (new accounts are `USER`).
 
-Frontend: `/login` is the only public screen (no register page). Signing in opens the portal
-(`/dashboard`): a navbar with Dashboard and an avatar menu (Sign out). Route loaders guard it
+Frontend: `/login` has no register page. Signing in (SUPER) opens the admin portal (`/dashboard`):
+the shadcn sidebar (collapsible, Ctrl/⌘+B) with Dashboard and an avatar menu (Sign out).
+**Enter clinic** on sign-in opens the clinic area (`/clinic`) — public on purpose, since the app
+runs on the clinic's own machine — with a bottom navbar: Appointments, Analytics, Settings. Route loaders guard it
 (`frontend/src/features/auth/guards.ts`); unknown paths show a 404.
 
 Refresh tokens are stored in the `refresh_tokens` table: every refresh rotates the token, logout

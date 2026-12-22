@@ -2,9 +2,9 @@ import { expect, test } from '@playwright/test'
 
 import { mockAuthApi, signIn } from './helpers/mockApi'
 
-/** Signed-in portal: navbar, avatar menu, sign-out, navigation top loader. */
-test.describe('portal: navbar, sign-out & top loader', () => {
-  test('the navbar shows Dashboard and the user avatar', async ({ page }) => {
+/** Signed-in portal: sidebar, avatar menu, sign-out, navigation top loader. */
+test.describe('portal: sidebar, sign-out & top loader', () => {
+  test('the sidebar shows Dashboard and the user avatar', async ({ page }) => {
     await mockAuthApi(page)
     await page.goto('/login')
     await signIn(page)
@@ -16,6 +16,21 @@ test.describe('portal: navbar, sign-out & top loader', () => {
     )
     await expect(nav.getByRole('link')).toHaveCount(1)
     await expect(page.getByRole('button', { name: 'Account menu' })).toHaveText('SH')
+  })
+
+  test('the sidebar collapses and expands with its trigger', async ({ page }) => {
+    await mockAuthApi(page)
+    await page.goto('/login')
+    await signIn(page)
+
+    const sidebar = page.locator('[data-slot="sidebar"]')
+    await expect(sidebar).toHaveAttribute('data-state', 'expanded')
+
+    await page.locator('[data-slot="sidebar-trigger"]').click()
+    await expect(sidebar).toHaveAttribute('data-state', 'collapsed')
+
+    await page.locator('[data-slot="sidebar-trigger"]').click()
+    await expect(sidebar).toHaveAttribute('data-state', 'expanded')
   })
 
   test('the avatar menu has Sign out only', async ({ page }) => {

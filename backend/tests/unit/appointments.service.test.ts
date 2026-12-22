@@ -235,6 +235,15 @@ describe('appointments service', () => {
     expect(fake.settled).toEqual([{ date: '2026-12-22', time: '10:00' }])
   })
 
+  it('completePast settles against the local clock and returns the count', async () => {
+    fake.repo.completePastPending = async (now) => {
+      fake.settled.push(now)
+      return 3
+    }
+    await expect(service.completePast()).resolves.toBe(3)
+    expect(fake.settled).toEqual([{ date: '2026-12-22', time: '10:00' }])
+  })
+
   it('404s on unknown ids for update and delete', async () => {
     await expectAppError(service.update('missing', { notes: 'x' }), 404)
     await expectAppError(service.remove('missing'), 404)

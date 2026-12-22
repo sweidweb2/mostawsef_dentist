@@ -16,6 +16,8 @@ import type {
 
 export type AppointmentsService = {
   list: (query: ListAppointmentsQuery) => Promise<Appointment[]>
+  /** "Past = completed": PENDING visits whose end has passed → COMPLETED. Returns the count. */
+  completePast: () => Promise<number>
   create: (input: CreateAppointmentBody) => Promise<Appointment>
   update: (id: string, input: UpdateAppointmentBody) => Promise<Appointment>
   remove: (id: string) => Promise<void>
@@ -52,10 +54,17 @@ export function createAppointmentsService(
     return status
   }
 
+  function completePast() {
+    return repository.completePastPending(localClock(clock()))
+  }
+
   return {
+    completePast,
+
     async list(query) {
-      // "Past = completed": settle pending visits whose time has passed before reading.
-      await repository.completePastPending(localClock(clock()))
+      // Settle pending visits whose time has passed before reading (the scheduled sweep in
+      // jobs/appointment-sweep.ts keeps the table current between reads).
+      await completePast()
       return repository.findInRange(query.from, query.to)
     },
 

@@ -4,6 +4,7 @@ import pg from 'pg'
 
 import { createApp } from './app.js'
 import { loadConfig } from './config/index.js'
+import { startAppointmentSweep } from './jobs/appointment-sweep.js'
 import { startMaintenance } from './jobs/maintenance.js'
 import { getLogger } from './logging/index.js'
 import { reportError } from './modules/error-logs/index.js'
@@ -16,6 +17,7 @@ const pool = config.databaseUrl
   : undefined
 const app = createApp({ config, pool })
 const stopMaintenance = config.databaseUrl ? startMaintenance(config) : undefined
+const stopAppointmentSweep = config.databaseUrl ? startAppointmentSweep() : undefined
 
 const onListening = () => {
   logger.info({ host: config.host ?? '0.0.0.0', port: config.port }, 'API listening')
@@ -27,6 +29,7 @@ const server = config.host
 function shutdown(signal: string) {
   logger.info({ signal }, 'shutting down')
   stopMaintenance?.()
+  stopAppointmentSweep?.()
   server.close(() => {
     void Promise.allSettled([pool?.end()]).finally(() => {
       process.exit(0)

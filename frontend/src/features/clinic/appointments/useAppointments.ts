@@ -25,6 +25,12 @@ export type AppointmentDisplay = {
   doctor?: Appointment['doctor']
 }
 
+/**
+ * Background reload while the calendar is open, matching the server's 30-minute appointment sweep
+ * (PENDING → COMPLETED once a visit's end has passed). Each list call also runs that sweep.
+ */
+export const APPOINTMENTS_REFRESH_MS = 30 * 60 * 1000
+
 const TEMP_PREFIX = 'tmp-'
 export const isTempId = (id: string) => id.startsWith(TEMP_PREFIX)
 
@@ -54,6 +60,8 @@ export function useAppointments() {
   const deleting = useRef(new Set<string>())
   const seq = useRef(0)
   const loadTicket = useRef(0)
+  /** True while the latest range load is in flight. */
+  const loading = useRef(false)
 
   const commit = useCallback((update: (list: CalendarAppointment[]) => CalendarAppointment[]) => {
     itemsRef.current = update(itemsRef.current)
@@ -77,9 +85,13 @@ export function useAppointments() {
     commit((list) => list.map((a) => (a.id === id ? next : a)))
 
   const load = useCallback(
-    async (target: DateRange) => {
+    /** `silent`: background refresh — no loading state, and a failure keeps the current data. */
+    async (target: DateRange, { silent = false } = {}) => {
+      // A background refresh never supersedes a load already on its way.
+      if (silent && loading.current) return
       const ticket = ++loadTicket.current
-      setStatus('loading')
+      loading.current = true
+      if (!silent) setStatus('loading')
       try {
         const data = await listAppointments(target)
         if (ticket !== loadTicket.current) return
@@ -98,9 +110,11 @@ export function useAppointments() {
         })
         setStatus('ready')
       } catch (error) {
-        if (ticket !== loadTicket.current) return
+        if (ticket !== loadTicket.current || silent) return
         setStatus('error')
         toastError(error, 'appointments.toast.loadFailed')
+      } finally {
+        if (ticket === loadTicket.current) loading.current = false
       }
     },
     [commit, toastError],
@@ -108,6 +122,12 @@ export function useAppointments() {
 
   useEffect(() => {
     if (range) void load(range)
+  }, [range, load])
+
+  useEffect(() => {
+    if (!range) return
+    const timer = setInterval(() => void load(range, { silent: true }), APPOINTMENTS_REFRESH_MS)
+    return () => clearInterval(timer)
   }, [range, load])
 
   /** Called by the calendar when its visible dates change. */

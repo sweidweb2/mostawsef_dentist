@@ -5,10 +5,14 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { useAppointments } from '@/features/clinic/appointments/useAppointments'
+import {
+  APPOINTMENTS_REFRESH_MS,
+  useAppointments,
+} from '@/features/clinic/appointments/useAppointments'
 import { ApiError } from '@/services/api'
 import type { Appointment } from '@/services/appointments'
 import * as api from '@/services/appointments'
+import { toastApiError } from '@/services/toast'
 
 vi.mock('@/services/appointments', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/appointments')>()),
@@ -215,5 +219,56 @@ describe('useAppointments — optimistic mutations', () => {
       await hook.result.current.remove('a1')
     })
     expect(find(hook, 'a1')).toBeUndefined()
+  })
+})
+
+describe('useAppointments — background refresh', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(NOW)
+  })
+
+  async function tick(ms: number) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms)
+    })
+  }
+
+  async function renderOpen(rows: Appointment[]) {
+    vi.mocked(api.listAppointments).mockResolvedValue(rows)
+    const hook = renderHook(() => useAppointments())
+    act(() => hook.result.current.showRange(RANGE))
+    await tick(0)
+    expect(hook.result.current.status).toBe('ready')
+    return hook
+  }
+
+  it('reloads the range every 30 minutes and picks up swept statuses', async () => {
+    const hook = await renderOpen([appt()])
+    expect(api.listAppointments).toHaveBeenCalledTimes(1)
+
+    vi.mocked(api.listAppointments).mockResolvedValue([appt({ status: 'COMPLETED' })])
+    await tick(APPOINTMENTS_REFRESH_MS)
+    expect(api.listAppointments).toHaveBeenCalledTimes(2)
+    expect(api.listAppointments).toHaveBeenLastCalledWith(RANGE)
+    expect(find(hook, 'a1')?.status).toBe('COMPLETED')
+    expect(hook.result.current.status).toBe('ready')
+  })
+
+  it('a failed background refresh keeps the data and shows no error', async () => {
+    const hook = await renderOpen([appt()])
+    vi.mocked(api.listAppointments).mockRejectedValue(new ApiError(500, 'boom'))
+
+    await tick(APPOINTMENTS_REFRESH_MS)
+    expect(hook.result.current.status).toBe('ready')
+    expect(find(hook, 'a1')).toMatchObject({ id: 'a1', status: 'PENDING' })
+    expect(toastApiError).not.toHaveBeenCalled()
+  })
+
+  it('stops refreshing once the calendar unmounts', async () => {
+    const hook = await renderOpen([appt()])
+    hook.unmount()
+    await tick(APPOINTMENTS_REFRESH_MS * 2)
+    expect(api.listAppointments).toHaveBeenCalledTimes(1)
   })
 })

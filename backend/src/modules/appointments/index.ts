@@ -12,3 +12,8 @@ export function createAppointmentsModule() {
   )
   return createAppointmentsRoutes(createAppointmentsController(service))
 }
+
+/** Scheduled sweep entry point (jobs/appointment-sweep.ts): settles past PENDING visits. */
+export function completePastAppointments(): Promise<number> {
+  return createAppointmentsService(createAppointmentsRepository()).completePast()
+}

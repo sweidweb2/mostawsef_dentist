@@ -13,6 +13,7 @@ import {
 import { Link } from 'react-router-dom'
 
 import { AsyncState } from '@/components/feedback'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -138,6 +139,9 @@ function WorkSheetBody({ workId, onEdit }: { workId: string; onEdit: (work: Work
               </h3>
               <PaymentStatus work={data} />
               {data.balance === 'due' ? <PaymentForm key={data.paid} work={data} /> : null}
+              {data.balance === 'refund' ? (
+                <PaymentForm key={data.paid} work={data} type="REFUND" />
+              ) : null}
               <PaymentsList work={data} />
             </section>
           </div>
@@ -307,7 +311,19 @@ function PaymentRow({
   return (
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
-        <p className="font-semibold tabular-nums">{formatPrice(payment.amount, intl)}</p>
+        {payment.type === 'REFUND' ? (
+          <p className="flex flex-wrap items-center gap-2">
+            {/* A refund is money going back: shown as a negative, in the refund colour. */}
+            <span className={cn('font-semibold tabular-nums', BALANCE_TONE.refund.text)}>
+              <bdi dir="ltr">−{formatPrice(payment.amount, 'en-US')}</bdi>
+            </span>
+            <Badge variant="outline" className={BALANCE_TONE.refund.badge}>
+              {t('works.payments.refundBadge')}
+            </Badge>
+          </p>
+        ) : (
+          <p className="font-semibold tabular-nums">{formatPrice(payment.amount, intl)}</p>
+        )}
         <p className="text-xs text-muted-foreground">{date}</p>
         {payment.notes ? (
           <p dir="auto" className="mt-1 text-sm break-words text-muted-foreground">

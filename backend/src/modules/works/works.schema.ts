@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 import { moneySchema, positiveMoneySchema } from '../_shared/money.schema.js'
 import { paginationQuerySchema } from '../_shared/pagination.schema.js'
-import { WORK_BALANCES, WORK_SORTS } from './works.types.js'
+import { PAYMENT_TYPES, WORK_BALANCES, WORK_SORTS } from './works.types.js'
 
 const idSchema = z.string().trim().min(1).max(64)
 const dateSchema = z.iso.date({ message: 'Date must be YYYY-MM-DD' })
@@ -57,6 +57,8 @@ const notesSchema = z
   .transform((v) => (v ? v : null))
 
 export const createPaymentBodySchema = z.object({
+  /** Money received (default) or given back. Fixed once recorded. */
+  type: z.enum(PAYMENT_TYPES).default('PAYMENT'),
   amount: positiveMoneySchema,
   paidAt: dateSchema,
   notes: notesSchema,

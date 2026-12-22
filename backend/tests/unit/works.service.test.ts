@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { balanceOf, maxPaymentAmount } from '../../../shared/src/works.js'
+import {
+  balanceOf,
+  maxPaymentAmount,
+  maxRefundAmount,
+  paymentChangeRefusal,
+} from '../../../shared/src/works.js'
 import { AppError } from '../../src/errors/app-error.js'
 import type { WorksRepository } from '../../src/modules/works/works.repository.js'
 import {
@@ -10,8 +15,8 @@ import {
   updatePaymentBodySchema,
   updateWorkBodySchema,
 } from '../../src/modules/works/works.schema.js'
-import { createWorksService, isPaymentAllowed } from '../../src/modules/works/works.service.js'
-import type { PaymentLedger, Work } from '../../src/modules/works/works.types.js'
+import { createWorksService } from '../../src/modules/works/works.service.js'
+import type { PaymentType, Work } from '../../src/modules/works/works.types.js'
 
 const work: Work = {
   id: 'w1',
@@ -29,12 +34,17 @@ const work: Work = {
   updatedAt: 'x',
 }
 
-/** Runs the service's rule against a fixed ledger, like the real repository does. */
-function ledgerWrite(ledger: Omit<PaymentLedger, 'nextAmount' | 'previousAmount'>) {
-  return vi.fn<WorksRepository['writePayment']>(async (_workId, write, allow) => {
+/**
+ * Runs the service's rule against fixed totals, like the real repository does. An existing row
+ * (edit/delete) is 30 of `existingType`.
+ */
+function ruleWrite(totals: { total: number; paid: number }, existingType: PaymentType = 'PAYMENT') {
+  return vi.fn<WorksRepository['writePayment']>(async (_workId, write, refuse) => {
     const previousAmount = write.kind === 'create' ? 0 : 30
     const nextAmount = write.kind === 'delete' ? 0 : (write.input.amount ?? previousAmount)
-    if (!allow({ ...ledger, previousAmount, nextAmount })) return { status: 'refused' }
+    const type = write.kind === 'create' ? write.input.type : existingType
+    const reason = refuse({ ...totals, type, previousAmount, nextAmount })
+    if (reason) return { status: 'refused', reason }
     return { status: 'ok', payment: null, work }
   })
 }
@@ -48,12 +58,16 @@ function fakeRepository(overrides: Partial<WorksRepository> = {}): WorksReposito
     update: async (id) => (id === 'w1' ? work : null),
     delete: async () => 'deleted',
     findPaymentsPage: async () => ({ items: [], total: 0 }),
-    writePayment: ledgerWrite({ total: 100, paid: 40 }),
+    writePayment: ruleWrite({ total: 100, paid: 40 }),
     ...overrides,
   }
 }
 
 const NOW = () => new Date(2026, 11, 23, 10, 0)
+const pay = (amount: number, paidAt = '2026-12-23') =>
+  ({ type: 'PAYMENT', amount, paidAt, notes: null }) as const
+const refund = (amount: number, paidAt = '2026-12-23') =>
+  ({ type: 'REFUND', amount, paidAt, notes: null }) as const
 
 const failureOf = async (promise: Promise<unknown>) => {
   try {
@@ -82,18 +96,49 @@ describe('money rules (shared)', () => {
   it('lets an edited payment use its own amount back', () => {
     expect(maxPaymentAmount({ total: 100, paid: 100 }, 30)).toBe(30)
     expect(maxPaymentAmount({ total: 100, paid: 40 }, 30)).toBe(90)
-    // Refund due: the payment may stay as it is, never grow.
     expect(maxPaymentAmount({ total: 50, paid: 80 }, 30)).toBe(30)
   })
 
-  it('isPaymentAllowed: never above the total, lowering always allowed', () => {
-    const base = { total: 100, paid: 40, previousAmount: 0 }
-    expect(isPaymentAllowed({ ...base, nextAmount: 60 })).toBe(true)
-    expect(isPaymentAllowed({ ...base, nextAmount: 60.01 })).toBe(false)
-    const refund = { total: 50, paid: 80, previousAmount: 30 }
-    expect(isPaymentAllowed({ ...refund, nextAmount: 10 })).toBe(true)
-    expect(isPaymentAllowed({ ...refund, nextAmount: 0 })).toBe(true)
-    expect(isPaymentAllowed({ ...refund, nextAmount: 31 })).toBe(false)
+  it('caps a refund at what was paid above the total', () => {
+    expect(maxRefundAmount({ total: 50, paid: 80 })).toBe(30)
+    expect(maxRefundAmount({ total: 50.1, paid: 80.3 })).toBe(30.2)
+    expect(maxRefundAmount({ total: 50, paid: 50 })).toBe(0)
+    expect(maxRefundAmount({ total: 100, paid: 40 })).toBe(0)
+    // Editing an existing refund of 10 while 30 more is still overpaid.
+    expect(maxRefundAmount({ total: 50, paid: 80 }, 10)).toBe(40)
+  })
+
+  it('payments: never above the total; lowering never below what was refunded', () => {
+    const due = { total: 100, paid: 40, type: 'PAYMENT' as const }
+    expect(paymentChangeRefusal({ ...due, previousAmount: 0, nextAmount: 60 })).toBeNull()
+    expect(paymentChangeRefusal({ ...due, previousAmount: 0, nextAmount: 60.01 })).toBe(
+      'exceeds-remaining',
+    )
+    // Refund due: an existing payment may stay or shrink, never grow.
+    const over = { total: 50, paid: 80, type: 'PAYMENT' as const }
+    expect(paymentChangeRefusal({ ...over, previousAmount: 30, nextAmount: 10 })).toBeNull()
+    expect(paymentChangeRefusal({ ...over, previousAmount: 30, nextAmount: 31 })).toBe(
+      'exceeds-remaining',
+    )
+    // 80 paid − 70 refunded = 10 net: deleting a 30 payment would leave −20.
+    const refunded = { total: 0, paid: 10, type: 'PAYMENT' as const }
+    expect(paymentChangeRefusal({ ...refunded, previousAmount: 30, nextAmount: 0 })).toBe(
+      'below-refunded',
+    )
+    expect(paymentChangeRefusal({ ...refunded, previousAmount: 30, nextAmount: 20 })).toBeNull()
+  })
+
+  it('refunds: only what was overpaid; lowering or deleting one is always fine', () => {
+    const over = { total: 50, paid: 80, type: 'REFUND' as const }
+    expect(paymentChangeRefusal({ ...over, previousAmount: 0, nextAmount: 30 })).toBeNull()
+    expect(paymentChangeRefusal({ ...over, previousAmount: 0, nextAmount: 30.01 })).toBe(
+      'exceeds-refund-due',
+    )
+    const due = { total: 100, paid: 40, type: 'REFUND' as const }
+    expect(paymentChangeRefusal({ ...due, previousAmount: 0, nextAmount: 1 })).toBe(
+      'exceeds-refund-due',
+    )
+    expect(paymentChangeRefusal({ ...due, previousAmount: 30, nextAmount: 0 })).toBeNull()
   })
 })
 
@@ -116,18 +161,28 @@ describe('works schemas', () => {
     expect(updateWorkBodySchema.safeParse({ total: 0 }).success).toBe(true)
   })
 
-  it('a payment needs an amount above 0 and a real date; blank notes become null', () => {
+  it('a payment defaults to PAYMENT, needs an amount above 0 and a real date', () => {
     expect(createPaymentBodySchema.parse({ amount: 5, paidAt: '2026-12-01', notes: '  ' })).toEqual(
-      { amount: 5, paidAt: '2026-12-01', notes: null },
+      { type: 'PAYMENT', amount: 5, paidAt: '2026-12-01', notes: null },
     )
+    expect(
+      createPaymentBodySchema.parse({ type: 'REFUND', amount: 5, paidAt: '2026-12-01' }),
+    ).toEqual({ type: 'REFUND', amount: 5, paidAt: '2026-12-01', notes: null })
+    expect(
+      createPaymentBodySchema.safeParse({ type: 'GIFT', amount: 5, paidAt: '2026-12-01' }).success,
+    ).toBe(false)
     expect(createPaymentBodySchema.safeParse({ amount: 0, paidAt: '2026-12-01' }).success).toBe(
       false,
     )
     expect(createPaymentBodySchema.safeParse({ amount: 5, paidAt: '01/12/2026' }).success).toBe(
       false,
     )
+  })
+
+  it('a payment update needs a field, clears blank notes and ignores the type', () => {
     expect(updatePaymentBodySchema.safeParse({}).success).toBe(false)
     expect(updatePaymentBodySchema.parse({ notes: '' })).toEqual({ notes: null })
+    expect(updatePaymentBodySchema.parse({ amount: 3, type: 'REFUND' })).toEqual({ amount: 3 })
   })
 
   it('list query: defaults, balance filter, blank search dropped', () => {
@@ -146,12 +201,7 @@ describe('works service', () => {
     const record = vi.fn(async () => {})
     const service = createWorksService(fakeRepository(), { record }, NOW)
     await service.create({ patientId: 'p1', doctorId: 'd1', workCategoryId: 'c1', total: 100 })
-    expect(record).toHaveBeenCalledWith({
-      action: 'work.create',
-      entity: 'work',
-      entityId: 'w1',
-      meta: undefined,
-    })
+    expect(record).toHaveBeenCalledWith({ action: 'work.create', entity: 'work', entityId: 'w1' })
   })
 
   it('refuses unknown patient / doctor / category with 400', async () => {
@@ -190,39 +240,68 @@ describe('works service', () => {
 
   it('accepts a payment up to what is left, refuses one above it', async () => {
     const service = createWorksService(fakeRepository(), undefined, NOW)
-    await expect(
-      service.createPayment('w1', { amount: 60, paidAt: '2026-12-23', notes: null }),
-    ).resolves.toMatchObject({ work: { id: 'w1' } })
-    expect(
-      await failureOf(
-        service.createPayment('w1', { amount: 60.01, paidAt: '2026-12-23', notes: null }),
-      ),
-    ).toEqual([409, 'PAYMENT_EXCEEDS_REMAINING'])
+    await expect(service.createPayment('w1', pay(60))).resolves.toMatchObject({
+      work: { id: 'w1' },
+    })
+    expect(await failureOf(service.createPayment('w1', pay(60.01)))).toEqual([
+      409,
+      'PAYMENT_EXCEEDS_REMAINING',
+    ])
   })
 
-  it('refuses any new payment on a settled or refund work', async () => {
-    const service = createWorksService(
-      fakeRepository({ writePayment: ledgerWrite({ total: 50, paid: 80 }) }),
+  it('refunds only what was overpaid, and none while money is still due', async () => {
+    const overpaid = createWorksService(
+      fakeRepository({ writePayment: ruleWrite({ total: 50, paid: 80 }) }),
       undefined,
       NOW,
     )
-    expect(
-      await failureOf(service.createPayment('w1', { amount: 1, paidAt: '2026-12-01', notes: null })),
-    ).toEqual([409, 'PAYMENT_EXCEEDS_REMAINING'])
-    // …but lowering or deleting an existing payment settles the refund.
-    await expect(service.updatePayment('w1', 'pay1', { amount: 10 })).resolves.toBeTruthy()
-    await expect(service.removePayment('w1', 'pay1')).resolves.toMatchObject({ payment: null })
+    await expect(overpaid.createPayment('w1', refund(30))).resolves.toBeTruthy()
+    expect(await failureOf(overpaid.createPayment('w1', refund(31)))).toEqual([
+      409,
+      'REFUND_EXCEEDS_DUE',
+    ])
+    expect(await failureOf(overpaid.createPayment('w1', pay(1)))).toEqual([
+      409,
+      'PAYMENT_EXCEEDS_REMAINING',
+    ])
+
+    const due = createWorksService(fakeRepository(), undefined, NOW)
+    expect(await failureOf(due.createPayment('w1', refund(1)))).toEqual([409, 'REFUND_EXCEEDS_DUE'])
   })
 
-  it('refuses a payment dated after today, before touching the database', async () => {
-    const writePayment = ledgerWrite({ total: 100, paid: 0 })
-    const service = createWorksService(fakeRepository({ writePayment }), undefined, NOW)
-    expect(
-      await failureOf(service.createPayment('w1', { amount: 1, paidAt: '2026-12-24', notes: null })),
-    ).toEqual([400, 'VALIDATION_ERROR'])
-    expect(await failureOf(service.updatePayment('w1', 'pay1', { paidAt: '2027-01-01' }))).toEqual(
-      [400, 'VALIDATION_ERROR'],
+  it("won't let a payment drop below what was already refunded", async () => {
+    const service = createWorksService(
+      fakeRepository({ writePayment: ruleWrite({ total: 0, paid: 10 }) }),
+      undefined,
+      NOW,
     )
+    expect(await failureOf(service.removePayment('w1', 'pay1'))).toEqual([
+      409,
+      'PAYMENT_BELOW_REFUNDED',
+    ])
+  })
+
+  it('lowering or deleting a refund is always allowed', async () => {
+    const service = createWorksService(
+      fakeRepository({ writePayment: ruleWrite({ total: 50, paid: 50 }, 'REFUND') }),
+      undefined,
+      NOW,
+    )
+    await expect(service.updatePayment('w1', 'r1', { amount: 10 })).resolves.toBeTruthy()
+    await expect(service.removePayment('w1', 'r1')).resolves.toMatchObject({ payment: null })
+  })
+
+  it('refuses a date after today, before touching the database', async () => {
+    const writePayment = ruleWrite({ total: 100, paid: 0 })
+    const service = createWorksService(fakeRepository({ writePayment }), undefined, NOW)
+    expect(await failureOf(service.createPayment('w1', pay(1, '2026-12-24')))).toEqual([
+      400,
+      'VALIDATION_ERROR',
+    ])
+    expect(await failureOf(service.updatePayment('w1', 'pay1', { paidAt: '2027-01-01' }))).toEqual([
+      400,
+      'VALIDATION_ERROR',
+    ])
     expect(writePayment).not.toHaveBeenCalled()
   })
 
@@ -235,22 +314,38 @@ describe('works service', () => {
       undefined,
       NOW,
     )
-    expect(await failureOf(service.removePayment('w1', 'nope'))).toEqual([
-      404,
-      'PAYMENT_NOT_FOUND',
-    ])
+    expect(await failureOf(service.removePayment('w1', 'nope'))).toEqual([404, 'PAYMENT_NOT_FOUND'])
     expect(await failureOf(service.removePayment('nope', 'pay1'))).toEqual([404, 'WORK_NOT_FOUND'])
   })
 
-  it('records payment activity with the work id only (no amounts)', async () => {
+  it('records payment activity with the work id and type only (no amounts)', async () => {
     const record = vi.fn(async () => {})
-    const service = createWorksService(fakeRepository(), { record }, NOW)
-    await service.removePayment('w1', 'pay1')
+    const service = createWorksService(
+      fakeRepository({
+        writePayment: async () => ({
+          status: 'ok',
+          payment: {
+            id: 'r9',
+            workId: 'w1',
+            type: 'REFUND',
+            amount: 5,
+            paidAt: '2026-12-23',
+            notes: null,
+            createdAt: 'x',
+            updatedAt: 'x',
+          },
+          work,
+        }),
+      }),
+      { record },
+      NOW,
+    )
+    await service.createPayment('w1', refund(5))
     expect(record).toHaveBeenCalledWith({
-      action: 'payment.delete',
+      action: 'payment.create',
       entity: 'payment',
-      entityId: 'pay1',
-      meta: { workId: 'w1' },
+      entityId: 'r9',
+      meta: { workId: 'w1', type: 'REFUND' },
     })
   })
 })

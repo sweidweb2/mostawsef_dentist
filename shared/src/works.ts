@@ -39,18 +39,33 @@ export type WorkInput = {
 
 export type WorksPage = Page<Work>
 
+/** PAYMENT = money received from the patient; REFUND = money given back to them. */
+export const PAYMENT_TYPES = ['PAYMENT', 'REFUND'] as const
+export type PaymentType = (typeof PAYMENT_TYPES)[number]
+
 export type Payment = {
   id: string
   workId: string
+  type: PaymentType
+  /** Always positive; a REFUND counts against the work's `paid`. */
   amount: number
-  /** Wall-clock `YYYY-MM-DD` the money was received. */
+  /** Wall-clock `YYYY-MM-DD` the money changed hands. */
   paidAt: string
   notes: string | null
   createdAt: string
   updatedAt: string
 }
 
-export type PaymentInput = { amount: number; paidAt: string; notes: string | null }
+/** Create body. The type is fixed once recorded (delete and re-record to change it). */
+export type PaymentInput = {
+  type: PaymentType
+  amount: number
+  paidAt: string
+  notes: string | null
+}
+
+/** Update body: any of the fields except the type. */
+export type PaymentUpdate = Partial<Omit<PaymentInput, 'type'>>
 
 export type PaymentsPage = Page<Payment>
 
@@ -79,4 +94,46 @@ export function maxPaymentAmount(
   const othersCents = toCents(work.paid) - toCents(previousAmount)
   const roomCents = toCents(work.total) - othersCents
   return fromCents(Math.max(roomCents, toCents(previousAmount), 0))
+}
+
+/**
+ * Largest amount a refund may have: never more than what was paid above the total, so a refund
+ * can't push the work back into "still to pay". `previousAmount` is the refund's current amount
+ * when editing it (0 for a new refund); lowering one is always allowed.
+ */
+export function maxRefundAmount(work: { total: number; paid: number }, previousAmount = 0): number {
+  const overpaidCents = toCents(work.paid) - toCents(work.total)
+  return fromCents(toCents(previousAmount) + Math.max(overpaidCents, 0))
+}
+
+/** One payment/refund write as the money rule sees it (`paid` = net paid before the write). */
+export type PaymentChange = {
+  total: number
+  paid: number
+  type: PaymentType
+  /** Current amount of the row being edited/deleted; 0 for a new one. */
+  previousAmount: number
+  /** Amount after the write; 0 for a delete. */
+  nextAmount: number
+}
+
+/**
+ * Why a payment/refund write is refused, or null when it is allowed:
+ * - `exceeds-remaining`: a payment would make the work paid more than its total;
+ * - `exceeds-refund-due`: a refund would give back more than was overpaid;
+ * - `below-refunded`: lowering/deleting a payment would leave less paid than was refunded.
+ * Lowering or deleting a refund is always allowed (it can't exceed what was paid).
+ */
+export type PaymentRefusal = 'exceeds-remaining' | 'exceeds-refund-due' | 'below-refunded'
+
+export function paymentChangeRefusal(change: PaymentChange): PaymentRefusal | null {
+  const delta = toCents(change.nextAmount) - toCents(change.previousAmount)
+  const paid = toCents(change.paid)
+  const total = toCents(change.total)
+  if (change.type === 'PAYMENT') {
+    if (delta > 0 && paid + delta > total) return 'exceeds-remaining'
+    if (delta < 0 && paid + delta < 0) return 'below-refunded'
+    return null
+  }
+  return delta > 0 && paid - delta < total ? 'exceeds-refund-due' : null
 }

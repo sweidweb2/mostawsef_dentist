@@ -246,7 +246,7 @@ model Appointment {
 // works — WorkCategory (price list) + Work (a treatment done) + Payment (money paid for a work)
 // Money is Decimal(12,2), USD. `price` is the category's default; a work's `total` is its own copy.
 // `paid` / `remaining` are cached totals kept by the works service, in the same transaction as
-// every payment write: paid = SUM(payments.amount), remaining = total - paid.
+// every payment write: paid = SUM(PAYMENT amounts) - SUM(REFUND amounts), remaining = total - paid.
 // remaining > 0 → still due · 0 → settled · < 0 → refund due (total lowered after paying).
 // =============================================================================
 
@@ -283,15 +283,22 @@ model Work {
   @@map("works")
 }
 
+/// PAYMENT = money received from the patient; REFUND = money given back (counts against `paid`).
+enum PaymentType {
+  PAYMENT
+  REFUND
+}
+
 model Payment {
-  id        String   @id @default(cuid())
+  id        String      @id @default(cuid())
   workId    String
-  amount    Decimal  @db.Decimal(12, 2) // USD, > 0 (DB check constraint)
-  paidAt    DateTime @db.Date
+  type      PaymentType @default(PAYMENT)
+  amount    Decimal     @db.Decimal(12, 2) // USD, > 0 (DB check constraint), for both types
+  paidAt    DateTime    @db.Date
   notes     String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  work      Work     @relation(fields: [workId], references: [id], onDelete: Restrict)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  work      Work        @relation(fields: [workId], references: [id], onDelete: Restrict)
 
   @@index([workId, paidAt])
   @@map("payments")

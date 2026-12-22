@@ -9,7 +9,9 @@ import { type FieldErrors, parseForm } from '@/lib/form'
 import {
   createPayment,
   maxPaymentAmount,
+  maxRefundAmount,
   type Payment,
+  type PaymentType,
   updatePayment,
   type Work,
 } from '@/services/works'
@@ -42,28 +44,53 @@ const formSchema = (t: Translate, max: number, today: string, money: (n: number)
 
 type PaymentFormProps = {
   work: Work
-  /** The payment being edited; absent = a new payment. */
+  /** The payment/refund being edited; absent = a new one of `type`. */
   payment?: Payment
+  /** Kind of a new row (default: a payment). An edited row keeps its own type. */
+  type?: PaymentType
   /** After the server accepted the write. */
   onDone?: () => void
   onCancel?: () => void
 }
 
-/** Add or edit one payment of a work. The server checks the same limits again. */
-export function PaymentForm({ work, payment, onDone, onCancel }: PaymentFormProps) {
+/**
+ * Add or edit one payment or refund of a work. A payment is capped at what is left to pay, a
+ * refund at what was paid above the total. The server checks the same limits again.
+ */
+export function PaymentForm({
+  work,
+  payment,
+  type = 'PAYMENT',
+  onDone,
+  onCancel,
+}: PaymentFormProps) {
   const { t, intl, toastError } = useI18n()
   const syncCache = useWorkCache()
   const today = toDateKey(new Date())
-  const max = maxPaymentAmount(work, payment?.amount ?? 0)
+  const kind = payment?.type ?? type
+  const isRefund = kind === 'REFUND'
+  const max = isRefund
+    ? maxRefundAmount(work, payment?.amount ?? 0)
+    : maxPaymentAmount(work, payment?.amount ?? 0)
 
-  const [amount, setAmount] = useState(payment ? String(payment.amount) : '')
+  // A new refund starts at the full amount owed back — the usual case.
+  const [amount, setAmount] = useState(
+    payment ? String(payment.amount) : isRefund && max > 0 ? String(max) : '',
+  )
   const [paidAt, setPaidAt] = useState(payment?.paidAt ?? today)
   const [notes, setNotes] = useState(payment?.notes ?? '')
   const [errors, setErrors] = useState<FieldErrors<FormField>>({})
   const [isBusy, setIsBusy] = useState(false)
 
-  const idPrefix = payment ? `payment-${payment.id}` : 'payment-new'
+  const idPrefix = payment ? `payment-${payment.id}` : `${kind.toLowerCase()}-new`
   const money = (n: number) => formatPrice(n, intl)
+  const title = isRefund
+    ? payment
+      ? t('works.payments.editRefund')
+      : t('works.payments.addRefund')
+    : payment
+      ? t('works.payments.edit')
+      : t('works.payments.add')
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -82,7 +109,7 @@ export function PaymentForm({ work, payment, onDone, onCancel }: PaymentFormProp
     try {
       const result = payment
         ? await updatePayment(work.id, payment.id, input)
-        : await createPayment(work.id, input)
+        : await createPayment(work.id, { ...input, type: kind })
       syncCache(result.work)
       if (!payment) {
         setAmount('')
@@ -98,15 +125,12 @@ export function PaymentForm({ work, payment, onDone, onCancel }: PaymentFormProp
   }
 
   return (
-    <Form
-      onSubmit={(e) => void submit(e)}
-      noValidate
-      aria-label={payment ? t('works.payments.edit') : t('works.payments.add')}
-      className="gap-3"
-    >
+    <Form onSubmit={(e) => void submit(e)} noValidate aria-label={title} className="gap-3">
       <div className="grid gap-3 sm:grid-cols-2">
         <Field data-invalid={Boolean(errors.amount) || undefined}>
-          <FieldLabel htmlFor={`${idPrefix}-amount`}>{t('works.payments.amount')}</FieldLabel>
+          <FieldLabel htmlFor={`${idPrefix}-amount`}>
+            {isRefund ? t('works.payments.refundAmount') : t('works.payments.amount')}
+          </FieldLabel>
           <Input
             id={`${idPrefix}-amount`}
             inputMode="decimal"
@@ -151,7 +175,7 @@ export function PaymentForm({ work, payment, onDone, onCancel }: PaymentFormProp
           </Button>
         ) : null}
         <Button type="submit" disabled={isBusy}>
-          {payment ? t('common.save') : t('works.payments.add')}
+          {payment ? t('common.save') : title}
         </Button>
       </div>
     </Form>

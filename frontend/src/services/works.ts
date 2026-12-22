@@ -2,6 +2,7 @@ import type {
   PaymentInput,
   PaymentResult,
   PaymentsPage,
+  PaymentUpdate,
   Work,
   WorkBalance,
   WorkInput,
@@ -16,13 +17,15 @@ export type {
   PaymentInput,
   PaymentResult,
   PaymentsPage,
+  PaymentType,
+  PaymentUpdate,
   Work,
   WorkBalance,
   WorkInput,
   WorkSort,
   WorksPage,
 } from '@shared/works'
-export { balanceOf, maxPaymentAmount, WORK_BALANCES } from '@shared/works'
+export { balanceOf, maxPaymentAmount, maxRefundAmount, WORK_BALANCES } from '@shared/works'
 
 /** Filters are AND-ed; `search` matches the patient's name or file number. */
 export type ListWorksParams = {
@@ -85,7 +88,7 @@ export function createPayment(workId: string, input: PaymentInput) {
   })
 }
 
-export function updatePayment(workId: string, paymentId: string, input: Partial<PaymentInput>) {
+export function updatePayment(workId: string, paymentId: string, input: PaymentUpdate) {
   return apiRequest<PaymentResult>(paymentUrl(workId, paymentId), {
     method: 'PATCH',
     body: JSON.stringify(input),

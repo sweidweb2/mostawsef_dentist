@@ -21,8 +21,8 @@ import type {
   UpdateWorkBody,
 } from './works.schema.js'
 import {
-  maxPaymentAmount,
-  type PaymentLedger,
+  paymentChangeRefusal,
+  type PaymentRefusal,
   type PaymentResult,
   type PaymentsPage,
   type Work,
@@ -54,13 +54,20 @@ const REF_ERRORS: Record<keyof WorkRefs, string> = {
   workCategoryId: 'Work category not found',
 }
 
-/**
- * The payment rule: a work is never paid more than its total. Lowering or deleting a payment is
- * always allowed (that is how a refund is settled); raising one must stay within the total.
- */
-export function isPaymentAllowed(ledger: PaymentLedger): boolean {
-  if (ledger.nextAmount <= ledger.previousAmount) return true
-  return ledger.nextAmount <= maxPaymentAmount(ledger, ledger.previousAmount)
+/** HTTP answer for each way the money rule (`paymentChangeRefusal`) can refuse a write. */
+const REFUSALS: Record<PaymentRefusal, [message: string, code: string]> = {
+  'exceeds-remaining': [
+    'The payment is more than what is left to pay on this work',
+    'PAYMENT_EXCEEDS_REMAINING',
+  ],
+  'exceeds-refund-due': [
+    'The refund is more than what was paid above the total of this work',
+    'REFUND_EXCEEDS_DUE',
+  ],
+  'below-refunded': [
+    'Less would be paid than was already refunded. Lower or delete the refunds first.',
+    'PAYMENT_BELOW_REFUNDED',
+  ],
 }
 
 export function createWorksService(
@@ -70,8 +77,8 @@ export function createWorksService(
   /** Clock for "payment date can't be in the future" (the clinic's local day). */
   now: () => Date = () => new Date(),
 ): WorksService {
-  const audit = (action: ActivityAction, entity: string, id: string, workId?: string) =>
-    activity?.record({ action, entity, entityId: id, meta: workId ? { workId } : undefined })
+  const audit = (action: ActivityAction, entity: string, id: string) =>
+    activity?.record({ action, entity, entityId: id })
 
   const assertRefsExist = async (refs: Partial<WorkRefs>) => {
     const [missing] = await repository.missingRefs(refs)
@@ -87,17 +94,16 @@ export function createWorksService(
   const finish = (result: PaymentWriteResult): Extract<PaymentWriteResult, { status: 'ok' }> => {
     if (result.status === 'work-not-found') throw workNotFound()
     if (result.status === 'payment-not-found') throw paymentNotFound()
-    if (result.status === 'refused') {
-      throw conflict(
-        'The payment is more than what is left to pay on this work',
-        'PAYMENT_EXCEEDS_REMAINING',
-      )
-    }
+    if (result.status === 'refused') throw conflict(...REFUSALS[result.reason])
     return result
   }
 
   const writePayment = (workId: string, write: PaymentWrite) =>
-    repository.writePayment(workId, write, isPaymentAllowed).then(finish)
+    repository.writePayment(workId, write, paymentChangeRefusal).then(finish)
+
+  /** Payment activity: ids and the row's type only — never amounts (payment data). */
+  const auditPayment = (action: ActivityAction, id: string, workId: string, type?: string) =>
+    activity?.record({ action, entity: 'payment', entityId: id, meta: { workId, type } })
 
   return {
     async list(query) {
@@ -130,10 +136,7 @@ export function createWorksService(
       const result = await repository.delete(id)
       if (result === 'not-found') throw workNotFound()
       if (result === 'has-payments') {
-        throw conflict(
-          'This work has payments. Delete its payments first.',
-          'WORK_HAS_PAYMENTS',
-        )
+        throw conflict('This work has payments. Delete its payments first.', 'WORK_HAS_PAYMENTS')
       }
       await audit(ActivityActions.WORK_DELETE, 'work', id)
     },
@@ -147,20 +150,22 @@ export function createWorksService(
     async createPayment(workId, input) {
       assertNotFuture(input.paidAt)
       const { payment, work } = await writePayment(workId, { kind: 'create', input })
-      if (payment) await audit(ActivityActions.PAYMENT_CREATE, 'payment', payment.id, workId)
+      if (payment) {
+        await auditPayment(ActivityActions.PAYMENT_CREATE, payment.id, workId, payment.type)
+      }
       return { payment, work }
     },
 
     async updatePayment(workId, paymentId, input) {
       assertNotFuture(input.paidAt)
-      const result = await writePayment(workId, { kind: 'update', paymentId, input })
-      await audit(ActivityActions.PAYMENT_UPDATE, 'payment', paymentId, workId)
-      return { payment: result.payment, work: result.work }
+      const { payment, work } = await writePayment(workId, { kind: 'update', paymentId, input })
+      await auditPayment(ActivityActions.PAYMENT_UPDATE, paymentId, workId, payment?.type)
+      return { payment, work }
     },
 
     async removePayment(workId, paymentId) {
       const { work } = await writePayment(workId, { kind: 'delete', paymentId })
-      await audit(ActivityActions.PAYMENT_DELETE, 'payment', paymentId, workId)
+      await auditPayment(ActivityActions.PAYMENT_DELETE, paymentId, workId)
       return { payment: null, work }
     },
   }

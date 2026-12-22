@@ -3,9 +3,11 @@ import { expect, type Page, type Route, test } from '@playwright/test'
 // The pure money rules come from the shared contract (the app's services pull in Vite env).
 import {
   balanceOf,
-  maxPaymentAmount,
   type Payment,
+  paymentChangeRefusal,
   type PaymentInput,
+  type PaymentRefusal,
+  type PaymentUpdate,
   type Work,
 } from '../../../shared/src/works'
 
@@ -28,6 +30,14 @@ const categories = [
 ]
 
 type Store = { works: Work[]; payments: Payment[] }
+
+/** The server's 409 messages (backend works.service). */
+const REFUSAL_MESSAGES: Record<PaymentRefusal, string> = {
+  'exceeds-remaining': 'The payment is more than what is left to pay on this work',
+  'exceeds-refund-due': 'The refund is more than what was paid above the total of this work',
+  'below-refunded':
+    'Less would be paid than was already refunded. Lower or delete the refunds first.',
+}
 
 function makeWork(
   id: string,
@@ -70,6 +80,7 @@ function seed(): Store {
       {
         id: 'pay1',
         workId: 'w1',
+        type: 'PAYMENT',
         amount: 60,
         paidAt: '2026-12-01',
         notes: 'Cash',
@@ -79,6 +90,7 @@ function seed(): Store {
       {
         id: 'pay2',
         workId: 'w2',
+        type: 'PAYMENT',
         amount: 80,
         paidAt: '2026-12-02',
         notes: null,
@@ -88,6 +100,7 @@ function seed(): Store {
       {
         id: 'pay3',
         workId: 'w3',
+        type: 'PAYMENT',
         amount: 20,
         paidAt: '2026-12-03',
         notes: null,
@@ -111,9 +124,10 @@ const pageOf = <T>(rows: T[], url: URL) => {
 function sync(store: Store, workId: string): Work {
   const index = store.works.findIndex((w) => w.id === workId)
   const work = store.works[index]!
+  // Net paid: money received minus money refunded.
   const paidCents = store.payments
     .filter((p) => p.workId === workId)
-    .reduce((sum, p) => sum + Math.round(p.amount * 100), 0)
+    .reduce((sum, p) => sum + (p.type === 'REFUND' ? -1 : 1) * Math.round(p.amount * 100), 0)
   const paid = paidCents / 100
   const updated = makeWork(work.id, work.patientId as 'p1', work.workCategoryId, work.total, paid)
   store.works[index] = updated
@@ -188,18 +202,20 @@ async function mockWorksApi(page: Page) {
         ),
       })
     }
-    const refused = () =>
-      route.fulfill({
-        status: 409,
-        json: {
-          code: 'PAYMENT_EXCEEDS_REMAINING',
-          message: 'The payment is more than what is left to pay on this work',
-        },
-      })
+    // The same rule as the server, with the server's 409.
+    const refused = (
+      change: Omit<Parameters<typeof paymentChangeRefusal>[0], 'total' | 'paid'>,
+    ) => {
+      const reason = paymentChangeRefusal({ total: work.total, paid: work.paid, ...change })
+      return reason
+        ? route.fulfill({ status: 409, json: { code: reason, message: REFUSAL_MESSAGES[reason] } })
+        : null
+    }
 
     if (method === 'POST') {
       const input = body() as PaymentInput
-      if (input.amount > maxPaymentAmount(work)) return refused()
+      const refusal = refused({ type: input.type, previousAmount: 0, nextAmount: input.amount })
+      if (refusal) return refusal
       const payment: Payment = {
         id: `pay-new${nextId++}`,
         workId,
@@ -212,12 +228,18 @@ async function mockWorksApi(page: Page) {
     }
     const payment = store.payments.find((p) => p.id === paymentId)!
     if (method === 'PATCH') {
-      const input = body() as Partial<PaymentInput>
-      const next = input.amount ?? payment.amount
-      if (next > payment.amount && next > maxPaymentAmount(work, payment.amount)) return refused()
+      const input = body() as PaymentUpdate
+      const refusal = refused({
+        type: payment.type,
+        previousAmount: payment.amount,
+        nextAmount: input.amount ?? payment.amount,
+      })
+      if (refusal) return refusal
       Object.assign(payment, input)
       return route.fulfill({ json: { payment, work: sync(store, workId) } })
     }
+    const refusal = refused({ type: payment.type, previousAmount: payment.amount, nextAmount: 0 })
+    if (refusal) return refusal
     store.payments = store.payments.filter((p) => p.id !== paymentId)
     return route.fulfill({ json: { payment: null, work: sync(store, workId) } })
   })
@@ -341,7 +363,7 @@ test.describe('clinic: works', () => {
     await expect(sheet(page)).toContainText('$40')
   })
 
-  test('a refund work shows the refund hint and only allows lowering payments', async ({
+  test('a refund work records the refund it owes, capped at what was overpaid', async ({
     page,
   }) => {
     await mockWorksApi(page)
@@ -351,17 +373,45 @@ test.describe('clinic: works', () => {
     await expect(sheet(page)).toContainText('Paid $30 more than the total')
     await expect(sheet(page).getByRole('form', { name: 'Add payment' })).toHaveCount(0)
 
-    const payments = sheet(page).getByRole('list', { name: 'Payments of this work' })
-    await payments.getByRole('button', { name: /^Edit payment of/ }).click()
-    const edit = sheet(page).getByRole('form', { name: 'Edit payment' })
-    await edit.getByLabel('Amount (USD)').fill('81')
-    await edit.getByRole('button', { name: 'Save' }).click()
-    await expect(edit).toContainText('At most $80')
+    // The refund form starts at the full amount owed back, and can't go above it.
+    const refund = sheet(page).getByRole('form', { name: 'Record refund' })
+    await expect(refund.getByLabel('Refund (USD)')).toHaveValue('30')
+    await expect(refund).toContainText('Up to $30')
+    await refund.getByLabel('Refund (USD)').fill('30.01')
+    await refund.getByRole('button', { name: 'Record refund' }).click()
+    await expect(refund).toContainText('At most $30')
 
-    await edit.getByLabel('Amount (USD)').fill('50')
-    await edit.getByRole('button', { name: 'Save' }).click()
+    await refund.getByLabel('Refund (USD)').fill('30')
+    await refund.getByLabel('Notes (optional)').fill('Cash back')
+    await refund.getByRole('button', { name: 'Record refund' }).click()
+
+    // Settled; both rows stay in the history, the refund shown as money going back.
     await expect(sheet(page)).toContainText('Fully paid')
+    await expect(sheet(page).getByRole('form', { name: 'Record refund' })).toHaveCount(0)
+    const payments = sheet(page).getByRole('list', { name: 'Payments of this work' })
+    await expect(payments.getByRole('listitem')).toHaveCount(2)
+    await expect(payments.getByRole('listitem').first()).toContainText('−$30')
+    await expect(payments.getByRole('listitem').first()).toContainText('Refund')
+    await expect(payments.getByRole('listitem').first()).toContainText('Cash back')
     await expect(rows(page).nth(1)).toHaveAttribute('data-balance', 'settled')
+
+    // The original payment can't drop below what was already refunded.
+    await payments
+      .getByRole('button', { name: /^Delete payment of/ })
+      .last()
+      .click()
+    await payments.getByRole('button', { name: 'Confirm delete' }).click()
+    await expect(page.getByText(/than was already refunded/)).toBeVisible()
+    await expect(payments.getByRole('listitem')).toHaveCount(2)
+
+    // Deleting the refund (a mistake) brings the refund due back.
+    await payments
+      .getByRole('button', { name: /^Delete payment of/ })
+      .first()
+      .click()
+    await payments.getByRole('button', { name: 'Confirm delete' }).click()
+    await expect(sheet(page)).toContainText('Paid $30 more than the total')
+    await expect(rows(page).nth(1)).toHaveAttribute('data-balance', 'refund')
   })
 
   test('creates a work at the list price, then lowering its total below paid turns it blue', async ({

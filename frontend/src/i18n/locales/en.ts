@@ -170,6 +170,10 @@ export const en = {
       list: 'Payments of this work',
       add: 'Add payment',
       edit: 'Edit payment',
+      addRefund: 'Record refund',
+      editRefund: 'Edit refund',
+      refundAmount: 'Refund (USD)',
+      refundBadge: 'Refund',
       amount: 'Amount (USD)',
       date: 'Date',
       notes: 'Notes (optional)',
@@ -177,7 +181,7 @@ export const en = {
       upTo: 'Up to {amount}',
       fullyPaid: 'Fully paid. No payment is needed.',
       refundHint:
-        'Paid {amount} more than the total. Once that money is given back, lower or delete payments to match.',
+        'Paid {amount} more than the total. Record the refund once that money is given back.',
       editLabel: 'Edit payment of {date}',
       deleteLabel: 'Delete payment of {date}',
       errors: {

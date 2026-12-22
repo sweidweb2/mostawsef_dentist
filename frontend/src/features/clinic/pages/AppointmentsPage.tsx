@@ -132,11 +132,12 @@ export function AppointmentsPage() {
   const openCreate = () => setDialog({ mode: 'create', ...nextHalfHourSlot() })
 
   return (
-    // Fills the page above the clinic's fixed bottom bar (the layout pads the bottom by 5rem).
-    <div className="flex h-[calc(100svh-5rem)] flex-col px-3 pt-3">
+    // Edge to edge: pinned to the top, left and right of the window and to the top of the clinic's
+    // fixed bottom bar (h-16 + the safe-area inset), with no padding.
+    <div className="fixed inset-x-0 top-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] flex flex-col">
       <h1 className="sr-only">Appointments</h1>
       <div
-        className="min-h-[420px] flex-1"
+        className="min-h-0 flex-1"
         data-testid="appointments-calendar"
         aria-busy={status === 'loading'}
       >

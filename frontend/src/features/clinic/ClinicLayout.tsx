@@ -1,5 +1,5 @@
 import { cn } from 'cn'
-import { CalendarDays, ChartColumn, type LucideIcon, Settings } from 'lucide-react'
+import { CalendarDays, ChartColumn, type LucideIcon, Settings, Stethoscope } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router-dom'
 
 import { CLINIC_PATHS } from './paths'
@@ -8,6 +8,7 @@ type ClinicNavItem = { to: string; label: string; icon: LucideIcon }
 
 const NAV_ITEMS: readonly ClinicNavItem[] = [
   { to: CLINIC_PATHS.appointments, label: 'Appointments', icon: CalendarDays },
+  { to: CLINIC_PATHS.doctors, label: 'Doctors', icon: Stethoscope },
   { to: CLINIC_PATHS.analytics, label: 'Analytics', icon: ChartColumn },
   { to: CLINIC_PATHS.settings, label: 'Settings', icon: Settings },
 ]
@@ -29,7 +30,7 @@ export function ClinicLayout() {
         aria-label="Clinic"
         className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur supports-[backdrop-filter]:bg-background/80"
       >
-        <ul className="mx-auto grid h-16 max-w-md grid-cols-3">
+        <ul className="mx-auto grid h-16 max-w-md grid-cols-4">
           {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
             <li key={to} className="flex">
               <NavLink

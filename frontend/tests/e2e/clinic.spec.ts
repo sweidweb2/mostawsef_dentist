@@ -11,12 +11,13 @@ test.describe('clinic: public area', () => {
     await expect(page.getByRole('heading', { name: 'Appointments' })).toBeVisible()
   })
 
-  test('the bottom navbar has Appointments, Analytics and Settings', async ({ page }) => {
+  test('the bottom navbar has Appointments, Doctors, Analytics and Settings', async ({ page }) => {
     await page.goto('/clinic')
 
     const nav = page.getByRole('navigation', { name: 'Clinic' })
     await expect(nav.getByRole('link')).toHaveText([
       'Appointments',
+      'Doctors',
       'Analytics',
       'Settings',
     ])

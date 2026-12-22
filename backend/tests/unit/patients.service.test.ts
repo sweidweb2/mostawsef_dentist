@@ -142,9 +142,7 @@ describe('patients service', () => {
     const service = createPatientsService(
       fakeRepository({
         findPage: async () => ({
-          items: [
-            { ...patient, visitsCount: 2, lastVisit: null, balance: { due: 0, refund: 0 } },
-          ],
+          items: [{ ...patient, visitsCount: 2, lastVisit: null, balance: { due: 0, refund: 0 } }],
           total: 41,
         }),
       }),

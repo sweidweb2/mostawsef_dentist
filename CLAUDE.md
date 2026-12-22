@@ -10,13 +10,13 @@ Mostawsef Dentist — an offline **Windows desktop app** (Electron) with a local
 
 ## Area rules — read the matching file before editing that area
 
-| Editing                                            | Read first                  |
-| -------------------------------------------------- | --------------------------- |
-| `desktop/**` (Electron, local Postgres, packaging) | `.cursor/rules/desktop.mdc` |
-| `backend/**`                                       | `.cursor/rules/backend.mdc` |
-| `frontend/**`                                      | `.cursor/rules/web.mdc`     |
+| Editing                                            | Read first                   |
+| -------------------------------------------------- | ---------------------------- |
+| `desktop/**` (Electron, local Postgres, packaging) | `.cursor/rules/desktop.mdc`  |
+| `backend/**`                                       | `.cursor/rules/backend.mdc`  |
+| `frontend/**`                                      | `.cursor/rules/web.mdc`      |
 | Clinic screens, UI text, shared UI components      | `.cursor/rules/i18n-rtl.mdc` |
-| Dockerfiles, Compose, Nginx                        | `.cursor/rules/docker.mdc`  |
+| Dockerfiles, Compose, Nginx                        | `.cursor/rules/docker.mdc`   |
 
 Decisions already taken: `Docs/` (e.g. `Docs/1-tech-stack-decision.md`). Setup and scripts: `README.md`.
 

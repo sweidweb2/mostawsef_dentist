@@ -140,16 +140,14 @@ describe.skipIf(!hasDb)('appointments API (integration)', () => {
     expect(await prisma.appointment.count()).toBe(1)
 
     // Both an existing and a new patient: rejected.
-    const both = await request(app)
-      .post('/api/v1/appointments')
-      .send({
-        patientId,
-        doctorId,
-        date: tomorrow,
-        startTime: '11:00',
-        endTime: '11:30',
-        newPatient,
-      })
+    const both = await request(app).post('/api/v1/appointments').send({
+      patientId,
+      doctorId,
+      date: tomorrow,
+      startTime: '11:00',
+      endTime: '11:30',
+      newPatient,
+    })
     expect(both.status).toBe(400)
   })
 

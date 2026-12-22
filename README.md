@@ -71,7 +71,7 @@ Root `npm install` sets up Husky + lint-staged (Prettier + ESLint on staged file
 | `npm run test:e2e`              | E2E against a real Postgres (Docker or embedded)             |
 | `npm run prisma:migrate:dev`    | Create a new migration from `schema.prisma`                  |
 | `npm run prisma:migrate:deploy` | Apply migrations                                             |
-| `npm run prisma:seed`           | Seed the example SUPER user                                 |
+| `npm run prisma:seed`           | Seed the example SUPER user                                  |
 | `npm run prisma:studio`         | Prisma Studio                                                |
 
 ### Frontend (`frontend/`)

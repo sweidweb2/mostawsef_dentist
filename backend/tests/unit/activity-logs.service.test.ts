@@ -18,7 +18,13 @@ function fakeRepository(overrides: Partial<ActivityLogsRepository> = {}) {
     },
     findPage: async () => ({ items: [], total: 0 }),
     findById: async () => null,
-    countStats: async () => ({ total: 9, recent: 4, recentFailed: 1, recentUsers: 2, actions: ['a'] }),
+    countStats: async () => ({
+      total: 9,
+      recent: 4,
+      recentFailed: 1,
+      recentUsers: 2,
+      actions: ['a'],
+    }),
     deleteOlderThan: async () => 3,
     ...overrides,
   }

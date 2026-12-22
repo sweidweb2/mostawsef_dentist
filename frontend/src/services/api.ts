@@ -67,6 +67,21 @@ export type AuthSessionBridge = {
   getRefreshToken: () => string | null | undefined
   setTokens: (tokens: AuthTokens) => void
   clearSession: () => void
+  /** Re-read the persisted session (another tab may have rotated or cleared the tokens). */
+  syncFromStorage?: () => Promise<void> | void
+}
+
+/**
+ * Refresh tokens are single-use: the API treats a replayed one as theft and ends every session.
+ * Tabs share one refresh token through localStorage, so refreshes are serialized across tabs
+ * (Web Locks); inside the lock each tab re-reads storage and skips its own refresh when another
+ * tab already rotated the token. Without Web Locks (old browsers, jsdom) it runs unlocked.
+ */
+const REFRESH_LOCK = 'my-app-auth-refresh'
+
+function withRefreshLock<T>(run: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined
+  return locks ? locks.request(REFRESH_LOCK, run) : run()
 }
 
 let authSession: AuthSessionBridge | null = null
@@ -114,17 +129,23 @@ async function tryRefreshSession(): Promise<boolean> {
   }
 
   refreshInFlight = (async () => {
-    const refreshToken = authSession?.getRefreshToken()
-    if (!refreshToken || !authSession) {
+    const session = authSession
+    const staleToken = session?.getRefreshToken()
+    if (!staleToken || !session) {
       return false
     }
 
     try {
-      const tokens = await exchangeRefreshToken(refreshToken)
-      authSession.setTokens(tokens)
-      return true
+      return await withRefreshLock(async () => {
+        await session.syncFromStorage?.()
+        const current = session.getRefreshToken()
+        if (!current) return false // another tab signed out
+        if (current !== staleToken) return true // another tab already refreshed
+        session.setTokens(await exchangeRefreshToken(current))
+        return true
+      })
     } catch {
-      authSession.clearSession()
+      session.clearSession()
       return false
     } finally {
       refreshInFlight = null

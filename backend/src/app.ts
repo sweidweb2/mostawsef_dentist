@@ -7,6 +7,7 @@ import type { Pool } from 'pg'
 import { type AppConfig, loadConfig } from './config/index.js'
 import { errorHandler, notFoundHandler } from './errors/error.middleware.js'
 import { createHostAllowlist } from './middleware/host-allowlist.js'
+import { createLocalAccessGuard } from './middleware/local-access.js'
 import { createApiRateLimiter } from './middleware/rate-limit.js'
 import { bindRequestContext, requestContext } from './middleware/request-context.js'
 import { createRequestLogger } from './middleware/request-logger.js'
@@ -28,6 +29,8 @@ export function createApp(deps: AppDeps = {}) {
   app.use(createHostAllowlist(config.allowedHosts))
   app.use(requestContext)
   app.use(createRequestLogger())
+  // After the access log, so rejected callers still show up in api.log.
+  app.use(createLocalAccessGuard(config.localAccessToken))
   app.use(helmet())
   app.use(
     cors({

@@ -80,6 +80,50 @@ describe('apiRequest refresh', () => {
     expect(clearSession).toHaveBeenCalled()
   })
 
+  it('reuses tokens another tab already rotated instead of replaying the old refresh token', async () => {
+    const fetchMock = vi.mocked(fetch)
+    bindAuthSession({
+      getAccessToken: () => sessionTokens?.accessToken,
+      getRefreshToken: () => sessionTokens?.refreshToken,
+      setTokens,
+      clearSession,
+      // Storage now holds the tokens the other tab got.
+      syncFromStorage: () => {
+        sessionTokens = { accessToken: 'access-other-tab', refreshToken: 'refresh-other-tab' }
+      },
+    })
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ code: 'UNAUTHORIZED', message: 'expired' }, 401))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
+
+    await expect(apiRequest('/activity-logs')).resolves.toEqual({ ok: true })
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(String(fetchMock.mock.calls[1]?.[0])).not.toContain('/auth/refresh')
+    expect(fetchMock.mock.calls[1]?.[1]?.headers).toMatchObject({
+      Authorization: 'Bearer access-other-tab',
+    })
+    expect(setTokens).not.toHaveBeenCalled()
+    expect(clearSession).not.toHaveBeenCalled()
+  })
+
+  it('does not refresh when another tab signed out meanwhile', async () => {
+    const fetchMock = vi.mocked(fetch)
+    bindAuthSession({
+      getAccessToken: () => sessionTokens?.accessToken,
+      getRefreshToken: () => sessionTokens?.refreshToken,
+      setTokens,
+      clearSession,
+      syncFromStorage: () => {
+        sessionTokens = null
+      },
+    })
+    fetchMock.mockResolvedValueOnce(jsonResponse({ code: 'UNAUTHORIZED', message: 'expired' }, 401))
+
+    await expect(apiRequest('/activity-logs')).rejects.toMatchObject({ status: 401 })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('does not refresh auth endpoints', async () => {
     const fetchMock = vi.mocked(fetch)
     fetchMock.mockResolvedValueOnce(jsonResponse({ code: 'UNAUTHORIZED', message: 'nope' }, 401))

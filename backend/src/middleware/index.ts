@@ -1,6 +1,7 @@
 export { createAuthenticate } from './authenticate.js'
 export { authorize } from './authorize.js'
 export { createHostAllowlist } from './host-allowlist.js'
+export { createLocalAccessGuard, LOCAL_ACCESS_COOKIE } from './local-access.js'
 export {
   createApiRateLimiter,
   createAuthRateLimiter,

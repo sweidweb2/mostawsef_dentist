@@ -77,6 +77,8 @@ bindAuthSession({
   getRefreshToken: () => useAuthStore.getState().tokens?.refreshToken,
   setTokens: (tokens) => useAuthStore.getState().setTokens(tokens),
   clearSession: () => useAuthStore.getState().clearSession(),
+  // Another tab may have rotated the refresh token in localStorage since this tab loaded it.
+  syncFromStorage: () => useAuthStore.persist.rehydrate(),
 })
 
 if (typeof window !== 'undefined') {

@@ -27,6 +27,7 @@ const baseEnvSchema = z.object({
     .default('false')
     .transform((value) => value === 'true'),
   ALLOWED_HOSTS: z.string().trim().optional(),
+  LOCAL_ACCESS_TOKEN: z.string().trim().min(32).optional(),
   LOG_RETENTION_DAYS: z.coerce.number().int().positive().default(90),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   STATIC_DIR: z.string().trim().min(1).optional(),
@@ -60,6 +61,12 @@ export type AppConfig = {
   allowPublicRegistration: boolean
   /** Host header allowlist (`host:port`, lowercase). Empty = no check. Desktop sets it (DNS-rebinding guard). */
   allowedHosts: string[]
+  /**
+   * Desktop only: per-launch secret the shell sets as a cookie on its window. When set, `/api/*`
+   * (except health) requires it, so other local processes can't reach the unauthenticated
+   * clinic routes. Unset (web/dev) = no check.
+   */
+  localAccessToken?: string
   /** Activity/error logs and expired refresh tokens older than this are deleted daily. */
   logRetentionDays: number
   logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent'
@@ -162,6 +169,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     authRefreshRateLimitMax: data.AUTH_REFRESH_RATE_LIMIT_MAX,
     allowPublicRegistration: data.ALLOW_PUBLIC_REGISTRATION,
     allowedHosts: parseAllowedHosts(data.ALLOWED_HOSTS),
+    localAccessToken: data.LOCAL_ACCESS_TOKEN,
     logRetentionDays: data.LOG_RETENTION_DAYS,
     logLevel: data.LOG_LEVEL,
     staticDir: data.STATIC_DIR,

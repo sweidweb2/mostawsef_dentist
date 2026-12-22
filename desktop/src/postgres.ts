@@ -58,9 +58,66 @@ export class LocalPostgres {
     return path.join(this.options.binDir, 'bin', exe(name))
   }
 
+  /** Superuser connection — migrations and role setup only, never handed to the API. */
   get connectionString(): string {
-    const { user, password, port, database } = this.options
+    const { user, password } = this.options
+    return this.connectionStringAs(user, password)
+  }
+
+  connectionStringAs(user: string, password: string): string {
+    const { port, database } = this.options
     return `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@127.0.0.1:${port}/${database}`
+  }
+
+  /**
+   * Least-privilege login role for the API: data reads/writes only (no DDL, no superuser
+   * powers such as `COPY … PROGRAM`). Idempotent — run after every migration pass so tables
+   * added by new migrations are granted too; the password is re-synced from settings.
+   */
+  async ensureAppRole(role: string, rolePassword: string): Promise<void> {
+    const { user, password, port, database } = this.options
+    const connect = async (db: string) => {
+      const client = new pg.Client({ host: '127.0.0.1', port, user, password, database: db })
+      await client.connect()
+      return client
+    }
+    const ident = (name: string) => `"${name.replaceAll('"', '""')}"`
+
+    const admin = await connect('postgres')
+    try {
+      const { rowCount } = await admin.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [role])
+      const verb = rowCount ? 'ALTER' : 'CREATE'
+      await admin.query(
+        `${verb} ROLE ${ident(role)} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE ` +
+          `NOREPLICATION NOBYPASSRLS PASSWORD ${admin.escapeLiteral(rolePassword)}`,
+      )
+    } finally {
+      await admin.end()
+    }
+
+    const app = await connect(database)
+    try {
+      const r = ident(role)
+      await app.query(`
+        GRANT CONNECT ON DATABASE ${ident(database)} TO ${r};
+        GRANT USAGE ON SCHEMA public TO ${r};
+        GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${r};
+        GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${r};
+        ALTER DEFAULT PRIVILEGES IN SCHEMA public
+          GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${r};
+        ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${r};
+      `)
+      // Migration bookkeeping is the shell's business, not the API's.
+      await app.query(`
+        DO $$ BEGIN
+          IF to_regclass('public."_prisma_migrations"') IS NOT NULL THEN
+            EXECUTE 'REVOKE ALL ON "_prisma_migrations" FROM ${r.replaceAll("'", "''")}';
+          END IF;
+        END $$;
+      `)
+    } finally {
+      await app.end()
+    }
   }
 
   isInitialised(): boolean {

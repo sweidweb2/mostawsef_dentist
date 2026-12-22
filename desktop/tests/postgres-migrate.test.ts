@@ -130,6 +130,48 @@ describe.skipIf(!hasBinaries)('LocalPostgres + applyMigrations', () => {
       expect(log).toContain('database system is shut down')
     })
 
+    it('creates a least-privilege app role: data access only, no DDL', async () => {
+      await server.ensureDatabase()
+      await query(
+        'app',
+        `CREATE TABLE IF NOT EXISTS app_data (id serial PRIMARY KEY, value text);
+         CREATE TABLE IF NOT EXISTS "_prisma_migrations" (id text)`,
+      )
+      await server.ensureAppRole('app_user', 'first-pw')
+      // Idempotent, and re-syncs a changed password.
+      await server.ensureAppRole('app_user', 'second-pw')
+
+      const client = new pg.Client({
+        connectionString: server.connectionStringAs('app_user', 'second-pw'),
+      })
+      await client.connect()
+      try {
+        await client.query("INSERT INTO app_data (value) VALUES ('x')")
+        const { rows } = await client.query('SELECT value FROM app_data')
+        expect(rows).toEqual([{ value: 'x' }])
+        await client.query('UPDATE app_data SET value = $1', ['y'])
+        await client.query('DELETE FROM app_data')
+
+        await expect(client.query('CREATE TABLE sneaky (id int)')).rejects.toThrow(
+          /permission denied/,
+        )
+        await expect(client.query('DROP TABLE app_data')).rejects.toThrow(/must be owner/)
+        await expect(client.query('SELECT * FROM "_prisma_migrations"')).rejects.toThrow(
+          /permission denied/,
+        )
+        await expect(client.query("COPY app_data FROM PROGRAM 'echo 1'")).rejects.toThrow(
+          /permission denied|must be superuser/,
+        )
+      } finally {
+        await client.end()
+      }
+
+      const stale = new pg.Client({
+        connectionString: server.connectionStringAs('app_user', 'first-pw'),
+      })
+      await expect(stale.connect()).rejects.toThrow(/password authentication failed/)
+    })
+
     it('recovers when a previous session left the server running', async () => {
       // start() while already running = app crashed without stopping Postgres.
       await server.start()

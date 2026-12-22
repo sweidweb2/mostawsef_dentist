@@ -9,6 +9,7 @@
  * development and in `<resources>/runtime` once packaged. User data (database, secrets, logs)
  * lives in Electron's userData folder, e.g. %APPDATA%\MyApp on Windows.
  */
+import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -17,6 +18,7 @@ import {
   BrowserWindow,
   dialog,
   Menu,
+  safeStorage,
   session,
   shell,
   type UtilityProcess,
@@ -29,12 +31,25 @@ import { applyMigrations } from './migrate.js'
 import { isExternalWebUrl, isSameOrigin } from './navigation.js'
 import { pickPort } from './ports.js'
 import { LocalPostgres } from './postgres.js'
-import { loadOrCreateSettings } from './settings.js'
+import { loadOrCreateSettings, type SettingsCipher } from './settings.js'
 
 const PREFERRED_API_PORT = 47_831
 const PREFERRED_DB_PORT = 54_329
 const DB_NAME = 'my_app'
 const DB_USER = 'postgres'
+/** Least-privilege role the API connects as (the superuser only runs migrations). */
+const DB_APP_ROLE = 'app_user'
+/** Must match backend `LOCAL_ACCESS_COOKIE` (middleware/local-access.ts). */
+const ACCESS_COOKIE = 'app_access'
+
+/** settings.json encrypted with DPAPI (this Windows account only), when the OS offers it. */
+function settingsCipher(): SettingsCipher | undefined {
+  if (!safeStorage.isEncryptionAvailable()) return undefined
+  return {
+    encrypt: (plain) => safeStorage.encryptString(plain),
+    decrypt: (data) => safeStorage.decryptString(data),
+  }
+}
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const runtimeDir = app.isPackaged
@@ -220,7 +235,7 @@ async function boot() {
 
   showSplash()
 
-  const settings = loadOrCreateSettings(path.join(userData, 'settings.json'))
+  const settings = loadOrCreateSettings(path.join(userData, 'settings.json'), settingsCipher())
   const [dbPort, apiPort] = await Promise.all([
     pickPort(PREFERRED_DB_PORT),
     pickPort(PREFERRED_API_PORT),
@@ -244,15 +259,19 @@ async function boot() {
   await postgres.start()
   await postgres.ensureDatabase()
   await applyMigrations(postgres.connectionString, path.join(runtimeDir, 'migrations'), log)
+  await postgres.ensureAppRole(DB_APP_ROLE, settings.appDbPassword)
 
   const origin = `http://127.0.0.1:${apiPort}`
+  // Per-launch secret: only our window's session carries it, so other local processes
+  // can't use the API (the clinic routes have no sign-in). Never written to disk or logged.
+  const accessToken = randomBytes(32).toString('hex')
   log(`starting api on ${origin}`)
   api = await startApi({
     NODE_ENV: 'production',
     APP_NAME: 'my-app-desktop-api',
     HOST: '127.0.0.1',
     PORT: String(apiPort),
-    DATABASE_URL: postgres.connectionString,
+    DATABASE_URL: postgres.connectionStringAs(DB_APP_ROLE, settings.appDbPassword),
     JWT_ACCESS_SECRET: settings.jwtAccessSecret,
     JWT_REFRESH_SECRET: settings.jwtRefreshSecret,
     CORS_ORIGINS: origin,
@@ -262,8 +281,16 @@ async function boot() {
     LOG_LEVEL: 'info',
     // Single local user — keep the brute-force limit on /auth, relax the general one.
     RATE_LIMIT_MAX: '100000',
+    LOCAL_ACCESS_TOKEN: accessToken,
   })
 
+  await session.defaultSession.cookies.set({
+    url: origin,
+    name: ACCESS_COOKIE,
+    value: accessToken,
+    httpOnly: true,
+    sameSite: 'strict',
+  })
   mainWindow = createMainWindow(origin)
 
   // The local API died after startup: every screen would fail, so say so instead. Restarting

@@ -47,7 +47,7 @@ export const ar: Messages = {
       label: 'العيادة',
       appointments: 'المواعيد',
       patients: 'المرضى',
-      doctors: 'الأطباء',
+      accounting: 'المحاسبة',
       works: 'الأعمال',
       analytics: 'الإحصائيات',
       settings: 'الإعدادات',
@@ -106,6 +106,10 @@ export const ar: Messages = {
   },
   analytics: {
     title: 'الإحصائيات',
+    description: 'مواعيد كل طبيب في كل يوم، شهرًا بشهر.',
+  },
+  accounting: {
+    title: 'المحاسبة',
   },
   works: {
     title: 'إدارة الأعمال',
@@ -214,9 +218,6 @@ export const ar: Messages = {
     },
   },
   doctors: {
-    title: 'الأطباء',
-    description: 'أطباء العيادة ومواعيدهم في كل يوم.',
-    manage: 'إدارة الأطباء',
     empty: 'لا يوجد أطباء بعد.',
     emptyHint: 'أضفهم من الإعدادات.',
     list: 'الأطباء',

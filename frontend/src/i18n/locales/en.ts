@@ -48,7 +48,7 @@ export const en = {
       label: 'Clinic',
       appointments: 'Appointments',
       patients: 'Patients',
-      doctors: 'Doctors',
+      accounting: 'Accounting',
       works: 'Works',
       analytics: 'Analytics',
       settings: 'Settings',
@@ -108,6 +108,10 @@ export const en = {
   },
   analytics: {
     title: 'Analytics',
+    description: "Each doctor's appointments per day, month by month.",
+  },
+  accounting: {
+    title: 'Accounting',
   },
   works: {
     title: 'Manage works',
@@ -216,9 +220,6 @@ export const en = {
     },
   },
   doctors: {
-    title: 'Doctors',
-    description: "The clinic's doctors and their appointments per day.",
-    manage: 'Manage doctors',
     empty: 'No doctors yet.',
     emptyHint: 'Add them in Settings.',
     list: 'Doctors',

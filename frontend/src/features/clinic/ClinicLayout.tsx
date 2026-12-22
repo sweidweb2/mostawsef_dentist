@@ -5,8 +5,8 @@ import {
   ClipboardList,
   type LucideIcon,
   Settings,
-  Stethoscope,
   Users,
+  Wallet,
 } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router-dom'
 
@@ -19,7 +19,7 @@ type ClinicNavItem = { to: string; label: MessageKey; icon: LucideIcon }
 const NAV_ITEMS: readonly ClinicNavItem[] = [
   { to: CLINIC_PATHS.appointments, label: 'clinic.nav.appointments', icon: CalendarDays },
   { to: CLINIC_PATHS.patients, label: 'clinic.nav.patients', icon: Users },
-  { to: CLINIC_PATHS.doctors, label: 'clinic.nav.doctors', icon: Stethoscope },
+  { to: CLINIC_PATHS.accounting, label: 'clinic.nav.accounting', icon: Wallet },
   { to: CLINIC_PATHS.works, label: 'clinic.nav.works', icon: ClipboardList },
   { to: CLINIC_PATHS.analytics, label: 'clinic.nav.analytics', icon: ChartColumn },
   { to: CLINIC_PATHS.settings, label: 'clinic.nav.settings', icon: Settings },

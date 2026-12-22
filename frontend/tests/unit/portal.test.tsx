@@ -183,7 +183,7 @@ describe('clinic (public)', () => {
     expect(Array.from(nav.querySelectorAll('a')).map((a) => a.textContent)).toEqual([
       'Appointments',
       'Patients',
-      'Doctors',
+      'Accounting',
       'Works',
       'Analytics',
       'Settings',

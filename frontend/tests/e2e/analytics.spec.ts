@@ -4,7 +4,7 @@ import type { AppointmentStatus } from '../../src/services/appointments'
 import type { Doctor, DoctorsMonthStats } from '../../src/services/doctors'
 
 /**
- * Doctors page (clinic, public, read-only): cards row + monthly status charts. CRUD lives in
+ * Clinic Analytics (public, read-only): a monthly status chart per doctor. Doctors are managed in
  * Settings (`settings.spec.ts`).
  * The API is a stateful fake in the browser; the clock is fixed to Tue 2026-12-22.
  */
@@ -62,20 +62,19 @@ async function mockDoctorsApi(page: Page, initial: Doctor[]) {
   return { rows, monthsRequested }
 }
 
-async function openDoctors(page: Page, initial: Doctor[]) {
+async function openAnalytics(page: Page, initial: Doctor[]) {
   await page.clock.setFixedTime(NOW)
   const api = await mockDoctorsApi(page, initial)
-  await page.goto('/clinic/doctors')
-  await expect(page.getByRole('heading', { name: 'Doctors' })).toBeVisible()
+  await page.goto('/clinic/analytics')
+  await expect(page.getByRole('heading', { level: 1, name: 'Analytics' })).toBeVisible()
   return api
 }
 
 // Direct children only — each chart also holds a legend list.
-const cards = (page: Page) => page.getByRole('list', { name: 'Doctors' }).locator('> li')
 const charts = (page: Page) =>
   page.getByRole('list', { name: 'Appointments per doctor' }).locator('> li')
 
-test.describe('clinic: doctors', () => {
+test.describe('clinic: analytics', () => {
   test('opens from the bottom navbar', async ({ page }) => {
     await page.clock.setFixedTime(NOW)
     await mockDoctorsApi(page, [])
@@ -83,26 +82,23 @@ test.describe('clinic: doctors', () => {
 
     await page
       .getByRole('navigation', { name: 'Clinic' })
-      .getByRole('link', { name: 'Doctors' })
+      .getByRole('link', { name: 'Analytics' })
       .click()
 
-    await expect(page).toHaveURL(/\/clinic\/doctors$/)
+    await expect(page).toHaveURL(/\/clinic\/analytics$/)
     await expect(page.getByText('No doctors yet.')).toBeVisible()
   })
 
-  test('shows a card and a monthly chart per doctor', async ({ page }) => {
-    const api = await openDoctors(page, [
+  test('shows a monthly chart per doctor', async ({ page }) => {
+    const api = await openAnalytics(page, [
       doctor('d1', 'Dr. Rami', '0599 111 222'),
       doctor('d2', 'Dr. Lina'),
     ])
 
-    await expect(cards(page)).toHaveCount(2)
-    await expect(cards(page).first()).toContainText('Dr. Lina')
-    await expect(cards(page).nth(1)).toContainText('0599 111 222')
-
     await expect(page.getByRole('heading', { name: 'December 2026' })).toBeVisible()
     expect(api.monthsRequested()).toEqual(['2026-12'])
     await expect(charts(page)).toHaveCount(2)
+    await expect(charts(page).first()).toContainText('Dr. Lina')
 
     // Legend totals for the month (Dr. Rami is second, alphabetically).
     const rami = charts(page).nth(1)
@@ -123,7 +119,7 @@ test.describe('clinic: doctors', () => {
   })
 
   test('moves between months', async ({ page }) => {
-    const api = await openDoctors(page, [doctor('d1', 'Dr. Rami')])
+    const api = await openAnalytics(page, [doctor('d1', 'Dr. Rami')])
 
     await page.getByRole('button', { name: 'Previous month' }).click()
     await expect(page.getByRole('heading', { name: 'November 2026' })).toBeVisible()
@@ -137,12 +133,9 @@ test.describe('clinic: doctors', () => {
   })
 
   test('is read-only: doctors are managed in Settings', async ({ page }) => {
-    await openDoctors(page, [doctor('d1', 'Dr. Rami')])
+    await openAnalytics(page, [doctor('d1', 'Dr. Rami')])
 
     await expect(page.getByRole('button', { name: 'New doctor' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Edit Dr. Rami' })).toHaveCount(0)
-
-    await page.getByRole('link', { name: 'Manage doctors' }).click()
-    await expect(page).toHaveURL(/\/clinic\/settings$/)
   })
 })

@@ -96,20 +96,21 @@ test.describe('clinic language', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'الإعدادات' })).toBeVisible()
   })
 
-  test('Arabic pages: doctors, with Latin digits and an LTR phone number', async ({ page }) => {
+  test('Arabic pages: analytics with Latin digits, and an LTR phone number', async ({ page }) => {
     await openSettings(page)
     await page.getByRole('radio', { name: 'العربية' }).click()
+    // The doctors table in Settings keeps the phone number left-to-right.
+    await expect(page.locator('bdi[dir="ltr"]', { hasText: '+963 11 555 0101' })).toBeVisible()
 
     await page
       .getByRole('navigation', { name: 'العيادة' })
-      .getByRole('link', { name: 'الأطباء' })
+      .getByRole('link', { name: 'الإحصائيات' })
       .click()
 
-    await expect(page.getByRole('heading', { level: 1, name: 'الأطباء' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'الإحصائيات' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'الشهر السابق' })).toBeVisible()
     // Arabic month name, Latin digits.
     await expect(page.getByRole('heading', { level: 2, name: /ديسمبر 2026/ })).toBeVisible()
-    await expect(page.locator('bdi[dir="ltr"]', { hasText: '+963 11 555 0101' })).toBeVisible()
   })
 
   test('Arabic appointment form: translated labels and validation', async ({ page }) => {

@@ -85,6 +85,14 @@ export function createAppointmentsService(
           newPatient: Boolean(input.newPatient),
         },
       })
+      if (input.newPatient) {
+        await activity?.record({
+          action: ActivityActions.PATIENT_CREATE,
+          entity: 'patient',
+          entityId: created.patientId,
+          meta: { appointmentId: created.id },
+        })
+      }
       return created
     },
 

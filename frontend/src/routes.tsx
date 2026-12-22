@@ -94,17 +94,16 @@ export const routes: RouteObject[] = [
           {
             path: 'patients/:patientId',
             lazy: async () => {
-              const { PatientDetailsPage } = await import(
-                '@/features/clinic/pages/PatientDetailsPage'
-              )
+              const { PatientDetailsPage } =
+                await import('@/features/clinic/pages/PatientDetailsPage')
               return { Component: PatientDetailsPage }
             },
           },
           {
-            path: 'doctors',
+            path: 'accounting',
             lazy: async () => {
-              const { DoctorsPage } = await import('@/features/clinic/pages/DoctorsPage')
-              return { Component: DoctorsPage }
+              const { AccountingPage } = await import('@/features/clinic/pages/AccountingPage')
+              return { Component: AccountingPage }
             },
           },
           {

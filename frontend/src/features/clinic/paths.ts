@@ -5,7 +5,7 @@ export const CLINIC_HOME = '/clinic'
 export const CLINIC_PATHS = {
   appointments: `${CLINIC_HOME}/appointments`,
   patients: `${CLINIC_HOME}/patients`,
-  doctors: `${CLINIC_HOME}/doctors`,
+  accounting: `${CLINIC_HOME}/accounting`,
   works: `${CLINIC_HOME}/works`,
   analytics: `${CLINIC_HOME}/analytics`,
   settings: `${CLINIC_HOME}/settings`,

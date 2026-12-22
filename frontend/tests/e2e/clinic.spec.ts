@@ -11,7 +11,7 @@ test.describe('clinic: public area', () => {
     await expect(page.getByRole('heading', { name: 'Appointments' })).toBeVisible()
   })
 
-  test('the bottom navbar has Appointments, Patients, Doctors, Works, Analytics and Settings', async ({
+  test('the bottom navbar has Appointments, Patients, Accounting, Works, Analytics and Settings', async ({
     page,
   }) => {
     await page.goto('/clinic')
@@ -20,7 +20,7 @@ test.describe('clinic: public area', () => {
     await expect(nav.getByRole('link')).toHaveText([
       'Appointments',
       'Patients',
-      'Doctors',
+      'Accounting',
       'Works',
       'Analytics',
       'Settings',
@@ -30,6 +30,10 @@ test.describe('clinic: public area', () => {
     const box = await nav.boundingBox()
     const viewport = page.viewportSize()
     expect(box && viewport && Math.round(box.y + box.height)).toBe(viewport?.height)
+
+    await nav.getByRole('link', { name: 'Accounting' }).click()
+    await expect(page).toHaveURL(/\/clinic\/accounting$/)
+    await expect(page.getByRole('heading', { name: 'Accounting' })).toBeVisible()
 
     await nav.getByRole('link', { name: 'Works' }).click()
     await expect(page).toHaveURL(/\/clinic\/works$/)

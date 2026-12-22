@@ -5,10 +5,15 @@ export const OUTCOME_LABELS: Record<ActivityOutcome, string> = {
   FAILURE: 'Failed',
 }
 
-/** Who did it: the user's email, or what kind of actor it was. */
+/**
+ * Who did it: the user's email, or what kind of actor it was. The clinic screens work without
+ * signing in, so their changes have no user: they are the clinic's, not anonymous.
+ */
 export function actorLabel(log: Pick<ActivityLog, 'user' | 'action'>): string {
   if (log.user) return log.user.email
-  return log.action.startsWith('system.') ? 'System' : 'Anonymous'
+  if (log.action.startsWith('system.')) return 'System'
+  if (log.action.startsWith('auth.')) return 'Anonymous'
+  return 'Clinic'
 }
 
 /** `appointment` + `cmx…9f2a` → `appointment #9f2a…` style short reference. */

@@ -5,15 +5,27 @@ import { useAuthStore } from '@/stores/authStore'
 /** Where a signed-in user lands by default. */
 export const PORTAL_HOME = '/dashboard'
 
+/** Placeholder origin: `?next=` must resolve against it and stay on it. */
+const SAME_APP = 'http://same-app.invalid'
+
 /**
  * Accept only same-app paths for `?next=` (blocks open redirects such as `//evil.com`,
- * `/\evil.com` or `https://…`). Anything else falls back to the portal home.
+ * `/\evil.com`, `https://…`, or `/<TAB>/evil.com` — browsers strip tabs/newlines from URLs,
+ * turning it into `//evil.com`). Returns the parsed path, so what is followed is exactly what
+ * was checked. Anything else falls back to the portal home.
  */
 export function safeNextPath(raw: string | null | undefined): string {
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) {
+  // eslint-disable-next-line no-control-regex -- control characters are exactly what we reject
+  if (!raw || !raw.startsWith('/') || raw.includes('\\') || /[\s\u0000-\u001f\u007f]/.test(raw)) {
     return PORTAL_HOME
   }
-  return raw
+  try {
+    const url = new URL(raw, SAME_APP)
+    if (url.origin !== SAME_APP) return PORTAL_HOME
+    return `${url.pathname}${url.search}${url.hash}`
+  } catch {
+    return PORTAL_HOME
+  }
 }
 
 /**

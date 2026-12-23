@@ -1,9 +1,13 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
+import { queryClient } from '@/lib/query'
 import { bindAuthSession } from '@/services/api'
 import type { AuthTokens, AuthUser } from '@/services/auth'
 import * as authApi from '@/services/auth'
+
+/** localStorage key of the persisted session (shared by every tab). */
+const AUTH_STORAGE_KEY = 'my-app-auth'
 
 type AuthState = {
   user: AuthUser | null
@@ -55,7 +59,7 @@ export const useAuthStore = create<AuthState>()(
       },
     }),
     {
-      name: 'my-app-auth',
+      name: AUTH_STORAGE_KEY,
       partialize: (state) => ({
         user: state.user,
         tokens: state.tokens,
@@ -81,7 +85,21 @@ bindAuthSession({
   syncFromStorage: () => useAuthStore.persist.rehydrate(),
 })
 
+// When a session ends (sign-out, failed refresh, or sign-out in another tab), drop every cached
+// API response from memory so nothing from it stays on screen or is shown to the next user.
+useAuthStore.subscribe((state, previous) => {
+  if (previous.user && !state.user) queryClient.clear()
+})
+
 if (typeof window !== 'undefined') {
+  // Another tab signed out, signed in, or rotated the tokens: adopt its session right away
+  // (signed out → the portal layout sends this tab to sign-in too).
+  window.addEventListener('storage', (event) => {
+    if (event.key === AUTH_STORAGE_KEY || event.key === null) {
+      void useAuthStore.persist.rehydrate()
+    }
+  })
+
   queueMicrotask(() => {
     if (!useAuthStore.getState().isHydrated) {
       useAuthStore.setState({ isHydrated: true })

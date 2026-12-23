@@ -37,12 +37,27 @@ describe('safeNextPath', () => {
     expect(safeNextPath('/dashboard?tab=1')).toBe('/dashboard?tab=1')
   })
 
-  it.each([null, undefined, '', 'dashboard', '//evil.com', '/\\evil.com', 'https://evil.com'])(
-    'falls back to the portal home for %s',
-    (raw) => {
-      expect(safeNextPath(raw)).toBe(PORTAL_HOME)
-    },
-  )
+  it('keeps the hash of an in-app path', () => {
+    expect(safeNextPath('/clinic/patients?q=a#top')).toBe('/clinic/patients?q=a#top')
+  })
+
+  it.each([
+    null,
+    undefined,
+    '',
+    'dashboard',
+    '//evil.com',
+    '/\\evil.com',
+    'https://evil.com',
+    // Browsers strip tab / newline / CR from URLs: these would become `//evil.com`.
+    '/\t/evil.com',
+    '/\n/evil.com',
+    '/\r/evil.com',
+    '/ /evil.com',
+    '/\u0000/evil.com',
+  ])('falls back to the portal home for %s', (raw) => {
+    expect(safeNextPath(raw)).toBe(PORTAL_HOME)
+  })
 })
 
 describe('requireAuthLoader', () => {

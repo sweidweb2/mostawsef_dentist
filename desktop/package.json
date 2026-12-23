@@ -44,7 +44,8 @@
       }
     ],
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "icon": "installer/icon.ico"
     },
     "electronFuses": {
       "runAsNode": false,
@@ -60,7 +61,10 @@
       "allowToChangeInstallationDirectory": true,
       "perMachine": false,
       "artifactName": "${productName}-Setup-${version}.${ext}",
-      "deleteAppDataOnUninstall": false
+      "deleteAppDataOnUninstall": false,
+      "installerIcon": "installer/icon.ico",
+      "uninstallerIcon": "installer/icon.ico",
+      "installerHeaderIcon": "installer/icon.ico"
     }
   },
   "devDependencies": {

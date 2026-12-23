@@ -31,6 +31,7 @@ Quit: kill API → pg_ctl stop -m fast → exit
 | `src/update-guard.ts` | Downgrade guard (`last-run.json`) + safety copy of the data folder before a new version migrates it |
 | `src/version.ts` | Semver compare + next release / local-build version (also imported by `scripts/package.mjs`) |
 | `installer/installer.nsh` | NSIS hook: refuse to install over a newer installed version |
+| `installer/icon.ico` | App + installer icon (16–256 px), made from the logo; the web favicon is `frontend/public/favicon.png` |
 | `scripts/build.mjs` | Bundle main/preload/API (esbuild), build web (`--mode desktop`), copy migrations + Postgres binaries |
 | `scripts/package.mjs` | electron-builder with the version from GitHub Releases: `release` (CI, draft upload) · `local` (test build) |
 | `scripts/launch.mjs` | Local launcher (clears `ELECTRON_RUN_AS_NODE` inherited from VS Code shells) |
@@ -81,4 +82,4 @@ Releases and auto-update: `Docs/2-desktop-release-and-auto-update.md`.
 
 ## Still open (do not invent as locked)
 
-Automatic daily backups copied to a second place, first-run admin setup, app icon/branding, code signing (none for now), beta channel, multi-PC (central server) mode. Ask before adding Electron dependencies or new IPC channels.
+Automatic daily backups copied to a second place, first-run admin setup, code signing (none for now), beta channel, multi-PC (central server) mode. Ask before adding Electron dependencies or new IPC channels.

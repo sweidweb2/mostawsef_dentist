@@ -1,0 +1,88 @@
+# Release — Windows installer → GitHub Releases (as a DRAFT)
+#
+# - Automatic: CI calls this after every successful push to `main` that changed the app
+#   (backend/, frontend/, desktop/, shared/). Patch bump.
+# - Manual: Actions → Release → Run workflow (on `main` only), to choose a minor/major bump.
+#
+# The version is the next one after the newest release on GitHub (drafts included) — see
+# desktop/scripts/package.mjs. Installed apps only see a release once a human PUBLISHES the
+# draft, so test the installer first, then press "Publish release" on GitHub.
+
+name: Release
+
+on:
+  workflow_call:
+    inputs:
+      bump:
+        type: string
+        default: patch
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version to increase
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build installer · upload draft release
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    # One release at a time, never cancelled half-way (a version number must not be reused).
+    concurrency:
+      group: desktop-release
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+    env:
+      # electron-builder downloads its own Electron copy for packaging.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # ≥ 22.18: scripts/package.mjs imports src/version.ts through Node's type stripping.
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            desktop/package-lock.json
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          (cd backend && npm ci)
+          (cd frontend && npm ci)
+          (cd desktop && npm ci)
+
+      # Automatic runs come after CI already passed on this commit; manual runs check here.
+      - name: Desktop checks (manual runs)
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: desktop
+        run: |
+          npm run lint
+          npm run typecheck
+          npm test
+
+      - name: Build, package and upload the draft release
+        id: package
+        working-directory: desktop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_BUMP: ${{ inputs.bump }}
+        run: npm run release
+
+      - name: Summary
+        run: |
+          {
+            echo "### Draft release v${{ steps.package.outputs.version }} is ready"
+            echo ""
+            echo "Installed apps will NOT see it yet. Install it on a test PC, then open"
+            echo "GitHub → Releases → v${{ steps.package.outputs.version }} → Edit → **Publish release**."
+          } >> "$GITHUB_STEP_SUMMARY"

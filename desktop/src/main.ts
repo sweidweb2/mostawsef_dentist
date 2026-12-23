@@ -1,13 +1,14 @@
 /**
  * Desktop entry (Electron main process).
  *
- * Startup:  local PostgreSQL (initdb on first run) → migrations → API (utility process,
- *           also serves the built frontend) → main window on http://127.0.0.1:<port>/
+ * Startup:  downgrade guard → local PostgreSQL (initdb on first run; safety copy of the data on
+ *           the first start of a new version) → migrations → API (utility process, also serves
+ *           the built frontend) → main window on http://127.0.0.1:<port>/ → update checks
  * Shutdown: API process → `pg_ctl stop -m fast` → exit
  *
  * Runtime files (api bundle, web build, migrations, postgres binaries) live in `build/` during
- * development and in `<resources>/runtime` once packaged. User data (database, secrets, logs)
- * lives in Electron's userData folder, e.g. %APPDATA%\MyApp on Windows.
+ * development and in `<resources>/runtime` once packaged. User data (database, secrets, logs,
+ * update safety copies) lives in Electron's userData folder, e.g. %APPDATA%\mostawsef-dentist.
  */
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
@@ -32,6 +33,13 @@ import { isExternalWebUrl, isSameOrigin } from './navigation.js'
 import { pickPort } from './ports.js'
 import { LocalPostgres } from './postgres.js'
 import { loadOrCreateSettings, type SettingsCipher } from './settings.js'
+import {
+  assertNotDowngrade,
+  readLastRunVersion,
+  takeSnapshot,
+  writeLastRunVersion,
+} from './update-guard.js'
+import { startUpdater } from './updater.js'
 
 const PREFERRED_API_PORT = 47_831
 const PREFERRED_DB_PORT = 54_329
@@ -246,15 +254,22 @@ async function boot() {
 
   showSplash()
 
+  // No downgrades: an older app must not open data a newer version may have migrated.
+  const appVersion = app.getVersion()
+  const runStateFile = path.join(userData, 'last-run.json')
+  const lastRunVersion = readLastRunVersion(runStateFile)
+  assertNotDowngrade(lastRunVersion, appVersion)
+
   const settings = loadOrCreateSettings(path.join(userData, 'settings.json'), settingsCipher())
   const [dbPort, apiPort] = await Promise.all([
     pickPort(PREFERRED_DB_PORT),
     pickPort(PREFERRED_API_PORT),
   ])
 
+  const dataDir = path.join(userData, 'database')
   postgres = new LocalPostgres({
     binDir: path.join(runtimeDir, 'postgres'),
-    dataDir: path.join(userData, 'database'),
+    dataDir,
     logFile: path.join(logsDir, 'postgres.log'),
     port: dbPort,
     user: DB_USER,
@@ -262,15 +277,36 @@ async function boot() {
     database: DB_NAME,
   })
 
+  // First start of a new version on existing data: copy the data before anything changes it.
+  let safetyCopy: string | null = null
   if (!postgres.isInitialised()) {
     log('initialising database cluster (first run)')
     await postgres.initialise()
+  } else if (lastRunVersion !== appVersion) {
+    await postgres.stopIfRunning()
+    log(`safety copy of the data before updating ${lastRunVersion ?? 'unknown'} → ${appVersion}`)
+    safetyCopy = takeSnapshot({
+      dataDir,
+      snapshotsDir: path.join(userData, 'update-snapshots'),
+      from: lastRunVersion,
+      to: appVersion,
+    })
+    log(`safety copy ready: ${safetyCopy}`)
   }
   log(`starting postgres on 127.0.0.1:${dbPort}`)
   await postgres.start()
   await postgres.ensureDatabase()
-  await applyMigrations(postgres.connectionString, path.join(runtimeDir, 'migrations'), log)
+  try {
+    await applyMigrations(postgres.connectionString, path.join(runtimeDir, 'migrations'), log)
+  } catch (error) {
+    if (!safetyCopy) throw error
+    throw new Error(
+      `${(error as Error).message}\n\nA copy of your data from before this update is in:\n${safetyCopy}`,
+      { cause: error },
+    )
+  }
   await postgres.ensureAppRole(DB_APP_ROLE, settings.appDbPassword)
+  writeLastRunVersion(runStateFile, appVersion)
 
   const origin = `http://127.0.0.1:${apiPort}`
   // Per-launch secret: only our window's session carries it, so other local processes
@@ -304,6 +340,15 @@ async function boot() {
     sameSite: 'strict',
   })
   mainWindow = createMainWindow(origin)
+
+  startUpdater({
+    log,
+    getWindow: () => mainWindow,
+    beforeInstall: async () => {
+      quitting = true
+      await shutdown()
+    },
+  })
 
   // The local API died after startup: every screen would fail, so say so instead. Restarting
   // the app restarts the API (and keeps the single-instance + clean Postgres shutdown rules).

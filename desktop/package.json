@@ -1,9 +1,9 @@
 {
-  "name": "my-app-desktop",
-  "productName": "MyApp",
+  "name": "mostawsef-dentist-desktop",
+  "productName": "mostawsef-dentist",
   "private": true,
-  "version": "0.1.0",
-  "description": "MyApp desktop shell — Electron + local PostgreSQL + bundled API",
+  "version": "0.0.0-dev",
+  "description": "mostawsef-dentist desktop app — Electron + local PostgreSQL + bundled API",
   "type": "module",
   "main": "dist/main.js",
   "scripts": {
@@ -13,13 +13,16 @@
     "dist": "node scripts/build.mjs && electron-builder --publish never",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit --pretty false",
-    "test": "vitest run"
+    "test": "vitest run",
+    "local-build": "node scripts/build.mjs && node scripts/package.mjs local",
+    "release": "node scripts/build.mjs && node scripts/package.mjs release"
   },
   "build": {
-    "appId": "com.myapp.desktop",
-    "productName": "MyApp",
+    "appId": "com.mostawsef.dentist",
+    "productName": "mostawsef-dentist",
     "directories": {
-      "output": "release"
+      "output": "release",
+      "buildResources": "installer"
     },
     "files": [
       "dist/**",
@@ -30,6 +33,14 @@
       {
         "from": "build",
         "to": "runtime"
+      }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "sweidweb2",
+        "repo": "mostawsef_dentist",
+        "releaseType": "draft"
       }
     ],
     "win": {
@@ -47,7 +58,9 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "perMachine": false
+      "perMachine": false,
+      "artifactName": "${productName}-Setup-${version}.${ext}",
+      "deleteAppDataOnUninstall": false
     }
   },
   "devDependencies": {
@@ -56,6 +69,7 @@
     "@types/pg": "^8.23.1",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
+    "electron-updater": "^6.8.11",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "eslint-plugin-simple-import-sort": "^14.0.0",

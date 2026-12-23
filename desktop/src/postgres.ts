@@ -171,13 +171,17 @@ export class LocalPostgres {
     }
   }
 
-  async start(): Promise<void> {
-    const { dataDir, port, logFile } = this.options
-
-    // A previous session that crashed may have left the server running — stop it cleanly first.
+  /** A previous session that crashed may have left the server running — stop it cleanly. */
+  async stopIfRunning(): Promise<void> {
     if (await this.isRunning()) {
       await this.stop()
     }
+  }
+
+  async start(): Promise<void> {
+    const { dataDir, port, logFile } = this.options
+
+    await this.stopIfRunning()
 
     await run(
       this.bin('pg_ctl'),

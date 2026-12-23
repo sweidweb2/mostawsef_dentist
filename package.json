@@ -10,6 +10,7 @@
     "typecheck": "npm run typecheck --prefix frontend && npm run typecheck --prefix backend && npm run typecheck --prefix desktop",
     "desktop:dev": "npm run dev --prefix desktop",
     "desktop:dist": "npm run dist --prefix desktop",
+    "desktop:local-build": "npm run local-build --prefix desktop",
     "desktop:start": "npm start --prefix desktop",
     "dev:api": "npm run dev --prefix backend",
     "dev:web": "npm run dev --prefix frontend",

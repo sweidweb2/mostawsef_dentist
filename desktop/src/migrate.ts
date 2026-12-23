@@ -54,6 +54,16 @@ export async function applyMigrations(
       rows.filter((row) => row.finished_at).map((row) => [row.migration_name, row.checksum]),
     )
 
+    // A migration this app doesn't ship was applied by a newer app version: the schema is
+    // ahead of this code, which must not run against it (no downgrades).
+    const unknown = [...applied.keys()].filter((name) => !names.includes(name))
+    if (unknown.length) {
+      throw new Error(
+        'The database was updated by a newer version of the app ' +
+          `(unknown migration "${unknown.sort().at(-1)}"). Install the newest version.`,
+      )
+    }
+
     for (const name of names) {
       const sql = fs.readFileSync(path.join(migrationsDir, name, 'migration.sql'), 'utf8')
       const checksum = createHash('sha256').update(sql).digest('hex')

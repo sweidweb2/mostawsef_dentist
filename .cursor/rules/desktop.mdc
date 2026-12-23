@@ -27,12 +27,19 @@ Quit: kill API → pg_ctl stop -m fast → exit
 | `src/settings.ts` | Per-install secrets (DB password, JWT secrets) in `settings.json` |
 | `src/ports.ts` | Preferred fixed port with free-port fallback |
 | `src/preload.ts` | The only renderer ↔ Electron bridge (`window.desktop`) |
+| `src/updater.ts` | Auto-update from GitHub Releases (electron-updater): check, download, "Restart now / Later" |
+| `src/update-guard.ts` | Downgrade guard (`last-run.json`) + safety copy of the data folder before a new version migrates it |
+| `src/version.ts` | Semver compare + next release / local-build version (also imported by `scripts/package.mjs`) |
+| `installer/installer.nsh` | NSIS hook: refuse to install over a newer installed version |
 | `scripts/build.mjs` | Bundle main/preload/API (esbuild), build web (`--mode desktop`), copy migrations + Postgres binaries |
+| `scripts/package.mjs` | electron-builder with the version from GitHub Releases: `release` (CI, draft upload) · `local` (test build) |
 | `scripts/launch.mjs` | Local launcher (clears `ELECTRON_RUN_AS_NODE` inherited from VS Code shells) |
 
 Build output: `dist/` (main + preload → `app.asar`), `build/` (api, web, migrations, postgres → `resources/runtime`, outside asar so the binaries can run). Both, plus `release/`, are git-ignored.
 
-User data: `%APPDATA%\<productName>\` (installed) or `%APPDATA%\<productName> (dev)\` (unpackaged) → `database/`, `logs/{main,api,postgres,postgres-ctl}.log`, `settings.json`.
+User data: `%APPDATA%\mostawsef-dentist\` (installed) or `%APPDATA%\mostawsef-dentist (dev)\` (unpackaged) → `database/`, `logs/{main,api,postgres,postgres-ctl}.log`, `settings.json`, `backups/`, `update-snapshots/`, `last-run.json`.
+
+Releases and auto-update: `Docs/2-desktop-release-and-auto-update.md`.
 
 ## Hard rules
 
@@ -46,6 +53,10 @@ User data: `%APPDATA%\<productName>\` (installed) or `%APPDATA%\<productName> (d
 8. **Dev and installed data never mix.** Keep the `(dev)` userData split for unpackaged runs.
 9. **Startup failures are visible.** Any boot error → log to `main.log`, show `dialog.showErrorBox` with the logs path, stop what was started, exit non-zero.
 10. **No runtime `node_modules` in the package.** Everything the app runs is bundled by esbuild or copied into `build/`; `package.json` → `build.files` excludes `node_modules`. Runtime libraries are `devDependencies` (bundled); platform binaries are `optionalDependencies`.
+11. **Never rename `productName` / `appId`.** The name decides the user-data folder; a rename makes updates lose the clinic's data.
+12. **Versions come from GitHub Releases, never from `package.json`** (`0.0.0-dev` placeholder). Releases are built only by CI on `main`, as drafts.
+13. **No downgrades.** Keep both locks (installer `customInit` + `update-guard.ts`/`migrate.ts` unknown-migration check). The safety copy runs before migrations, with PostgreSQL stopped.
+14. **PostgreSQL stays on major 18** until the app has a data-folder upgrade step.
 
 ## Invariants other apps must keep (or the desktop app breaks)
 
@@ -60,7 +71,9 @@ User data: `%APPDATA%\<productName>\` (installed) or `%APPDATA%\<productName> (d
 | --- | --- |
 | Day-to-day UI/API work | browser flow (Docker Postgres + `backend` + `frontend` dev servers) |
 | Build + launch the real app | `npm run desktop:dev` |
-| Windows installer | `npm run desktop:dist` → `desktop/release/` |
+| Test installer (version from GitHub, `X.Y.Z-local.N`) | `npm run desktop:local-build` → `%USERPROFILE%\Desktop\Dentist\[2] Builds` |
+| Packaging check only (`0.0.0-dev`) | `npm run desktop:dist` → `desktop/release/` |
+| Release | push to `main` → CI uploads a draft release; publish it on GitHub after testing |
 | Lint / typecheck / tests | `npm run lint --prefix desktop`, `typecheck`, `test` |
 
 - Tests in `desktop/tests/`: unit (`settings`, `ports`) and integration (`postgres-migrate`, real Postgres binaries; skipped if not installed for the platform). Add a test when changing `postgres.ts` or `migrate.ts`.
@@ -68,4 +81,4 @@ User data: `%APPDATA%\<productName>\` (installed) or `%APPDATA%\<productName> (d
 
 ## Still open (do not invent as locked)
 
-Backups (`pg_dump` — mandatory before real use), first-run admin setup, app icon/branding, code signing, auto-update, multi-PC (central server) mode. Ask before adding Electron dependencies or new IPC channels.
+Automatic daily backups copied to a second place, first-run admin setup, app icon/branding, code signing (none for now), beta channel, multi-PC (central server) mode. Ask before adding Electron dependencies or new IPC channels.

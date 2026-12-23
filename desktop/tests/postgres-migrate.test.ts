@@ -273,6 +273,20 @@ describe.skipIf(!hasBinaries)('LocalPostgres + applyMigrations', () => {
       )
     })
 
+    it('refuses a database migrated by a newer app version', async () => {
+      const db = await createDatabase('migrate_newer')
+      const newer = writeMigrations({
+        '20260101000000_init': 'CREATE TABLE e (id int);',
+        '20260102000000_newer': 'ALTER TABLE e ADD COLUMN name text;',
+      })
+      await applyMigrations(db, newer, () => {})
+      const older = writeMigrations({ '20260101000000_init': 'CREATE TABLE e (id int);' })
+
+      await expect(applyMigrations(db, older, () => {})).rejects.toThrow(
+        /updated by a newer version of the app \(unknown migration "20260102000000_newer"\)/,
+      )
+    })
+
     it('applies the real backend migrations', async () => {
       const db = await createDatabase('migrate_backend')
       const dir = path.join(desktopDir, '..', 'backend', 'prisma', 'migrations')

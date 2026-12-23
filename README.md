@@ -48,15 +48,16 @@ Root `npm install` sets up Husky + lint-staged (Prettier + ESLint on staged file
 
 ### Root
 
-| Script                   | What it does                              |
-| ------------------------ | ----------------------------------------- |
-| `npm run db:up`          | Start the Postgres container and wait     |
-| `npm run db:down`        | Stop it (data is kept in a Docker volume) |
-| `npm run lint`           | ESLint in frontend + backend              |
-| `npm run typecheck`      | TypeScript in frontend + backend          |
-| `npm run format[:check]` | Prettier                                  |
-| `npm run desktop:dev`    | Build and launch the desktop app          |
-| `npm run desktop:dist`   | Build the Windows installer (`.exe`)      |
+| Script                        | What it does                                                  |
+| ----------------------------- | ------------------------------------------------------------- |
+| `npm run db:up`               | Start the Postgres container and wait                         |
+| `npm run db:down`             | Stop it (data is kept in a Docker volume)                     |
+| `npm run lint`                | ESLint in frontend + backend                                  |
+| `npm run typecheck`           | TypeScript in frontend + backend                              |
+| `npm run format[:check]`      | Prettier                                                      |
+| `npm run desktop:dev`         | Build and launch the desktop app                              |
+| `npm run desktop:dist`        | Packaging check (dev version `0.0.0-dev`)                     |
+| `npm run desktop:local-build` | Test installer `X.Y.Z-local.N` → `Desktop\Dentist\[2] Builds` |
 
 ### Backend (`backend/`)
 
@@ -186,22 +187,29 @@ Electron main ── pg_ctl ──► PostgreSQL 18 (private, data in the user's
 ```bash
 cd desktop && npm install      # once (also installs PostgreSQL binaries for your platform)
 npm run desktop:dev            # from the repo root: build everything + launch
-npm run desktop:dist           # Windows installer → desktop/release/
+npm run desktop:local-build    # test installer, version from GitHub Releases → Desktop\Dentist\[2] Builds
+npm run desktop:dist           # packaging check only (version 0.0.0-dev) → desktop/release/
 npm run lint --prefix desktop  # also: typecheck, test (unit + real-PostgreSQL integration)
 ```
 
 - **Day-to-day UI/API work stays in the browser flow** (Quick start above); use the desktop
   build to check the packaged behaviour.
-- **User data** (Windows): `%APPDATA%\MyApp\` (installed app) or `%APPDATA%\MyApp (dev)\`
+- **User data** (Windows): `%APPDATA%\mostawsef-dentist\` (installed app) or `%APPDATA%\mostawsef-dentist (dev)\`
   (`desktop:dev`) → `database/` (PGDATA), `logs/` (`main.log`, `api.log`, `postgres.log`),
-  `settings.json` (per-install DB password + JWT secrets, generated on first launch).
+  `settings.json` (per-install DB password + JWT secrets, generated on first launch),
+  `update-snapshots/` (safety copies of `database/` taken before an update migrates it, last 3).
   Uninstalling the app does not delete it. Logs rotate at startup once they pass 10 MB
   (3 old copies kept). The database folder is not encrypted by the app — clinics should turn on
   **BitLocker** (or equivalent full-disk encryption) on the PC that holds patient data.
 - **Security**: the API only answers requests whose `Host` is its own `127.0.0.1:<port>`
   (`ALLOWED_HOSTS`), and the installer ships with Electron fuses that disable
   `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS`, `--inspect` and non-asar app loading. The installer
-  is not code-signed yet (needs a certificate; Windows SmartScreen will warn until it is).
+  is not code-signed (Windows SmartScreen warns on a manual install; auto-updates still work).
+- **Releases and auto-update**: every push to `main` that changes the app makes CI build the
+  next version (from GitHub Releases) as a **draft** release; publish it on GitHub after
+  testing. Installed apps check for published releases at start and every 4 h, download in the
+  background and ask to restart. Older versions can never be installed over newer ones. Details:
+  [Docs/2-desktop-release-and-auto-update.md](Docs/2-desktop-release-and-auto-update.md).
 - **Migrations** are applied automatically at startup — add them the usual way
   (`npm run prisma:migrate:dev`) and they ship with the next build.
 - **Frontend** is built with `--mode desktop` (`frontend/.env.desktop`, API at `/api/v1`).

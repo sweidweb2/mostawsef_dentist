@@ -1,6 +1,7 @@
 # CI — quality, tests, builds (change-detected)
 #
-# Runs on push/PR to `dev` and `main`. CD deploy jobs: add later.
+# Runs on push/PR to `dev` and `main`. A push to `main` that changed the app and passed every
+# job also builds the Windows installer as a draft GitHub release (release.yml).
 # E2E is DISABLED in CI for now — flip CI_RUN_E2E to "true" when ready.
 
 name: CI
@@ -19,7 +20,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel a `main` run: it may be uploading a release.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   # Set to "true" later to enable Playwright / backend e2e in CI
@@ -33,6 +35,8 @@ jobs:
       web: ${{ steps.filter.outputs.web }}
       backend: ${{ steps.filter.outputs.backend }}
       desktop: ${{ steps.filter.outputs.desktop }}
+      # Anything that ends up inside the installed app (decides whether `main` releases).
+      app: ${{ steps.filter.outputs.app }}
       # Manual runs ("Run workflow") always run every job, regardless of changed paths.
       shared: ${{ github.event_name == 'workflow_dispatch' && 'true' || steps.filter.outputs.shared }}
     steps:
@@ -50,8 +54,15 @@ jobs:
               - 'backend/**'
             desktop:
               - 'desktop/**'
+            app:
+              - 'backend/**'
+              - 'frontend/**'
+              - 'desktop/**'
+              - 'shared/**'
             shared:
               - '*'
+              # API contract imported by backend + frontend: re-check every app.
+              - 'shared/**'
               - '.github/**'
               - '.cursor/**'
               - '.vscode/**'
@@ -287,3 +298,20 @@ jobs:
       - name: Build (Electron main + bundled API + web + migrations + Postgres)
         working-directory: desktop
         run: npm run build
+
+  release:
+    name: Release — draft installer (main only)
+    needs: [changes, quality, web, backend, desktop]
+    # Push to main, the app changed, and nothing failed (skipped jobs are fine).
+    if: |
+      always() &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.changes.outputs.app == 'true' &&
+      needs.quality.result == 'success' &&
+      needs.desktop.result == 'success' &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled')
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml

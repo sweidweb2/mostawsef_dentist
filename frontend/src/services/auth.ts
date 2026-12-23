@@ -1,4 +1,4 @@
-import { apiRequest, type AuthTokens, refreshTokens } from './api'
+import { apiRequest, AUTH_COOKIE_REQUEST, type AuthTokens, refreshTokens } from './api'
 
 export type AuthRole = 'SUPER' | 'USER'
 
@@ -15,6 +15,7 @@ export type AuthUser = {
 
 export type { AuthTokens }
 
+/** Login / register answer; the API also sets the httpOnly refresh cookie. */
 export type AuthResponse = {
   user: AuthUser
   tokens: AuthTokens
@@ -24,6 +25,7 @@ export function login(email: string, password: string) {
   return apiRequest<AuthResponse>('/auth/login', {
     method: 'POST',
     body: JSON.stringify({ email, password }),
+    credentials: 'include',
     skipAuthRefresh: true,
   })
 }
@@ -37,18 +39,20 @@ export function register(input: {
   return apiRequest<AuthResponse>('/auth/register', {
     method: 'POST',
     body: JSON.stringify(input),
+    credentials: 'include',
     skipAuthRefresh: true,
   })
 }
 
-export function refresh(refreshToken: string) {
-  return refreshTokens(refreshToken)
+export function refresh() {
+  return refreshTokens()
 }
 
-export function logout(refreshToken: string) {
+/** Revokes the refresh cookie's token server-side and clears the cookie. */
+export function logout() {
   return apiRequest<void>('/auth/logout', {
     method: 'POST',
-    body: JSON.stringify({ refreshToken }),
+    ...AUTH_COOKIE_REQUEST,
     skipAuthRefresh: true,
   })
 }

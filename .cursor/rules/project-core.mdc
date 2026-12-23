@@ -169,7 +169,7 @@ Object storage: none configured yet — add an S3-compatible storage service whe
 - **SQL injection prevention**: Prisma only — no raw SQL unless parameterized and justified
 - **XSS protection**: encode/escape output; do not `dangerouslySetInnerHTML` without sanitization
 - **File security**: validate type/size; store outside public roots; signed/limited access when storage is chosen
-- **Secure authentication**: JWT access + refresh; httpOnly/secure cookie or secure client storage as established; short-lived access tokens; revoke/rotate refresh on logout where applicable
+- **Secure authentication**: JWT access + refresh. Established: the refresh token is an httpOnly, `SameSite=Strict` cookie scoped to `/api/v1/auth` (`modules/auth/auth.cookie.ts`); the short-lived access token lives in memory only; `localStorage` holds only the signed-in user, never a token. Refresh/logout require the `X-Requested-With: fetch` header (CSRF, `shared/src/auth.ts`); rotate on refresh, revoke on logout
 
 ## Logging & monitoring
 
@@ -265,7 +265,7 @@ The **full suites** (all unit, integration and e2e) run in **CI** and before a r
 ## Authentication & authorization
 
 - **JWT**: short-lived access tokens; verify signature/expiry on protected routes
-- **Refresh tokens**: long-lived, stored securely, rotatable; exchange endpoint for new access tokens; invalidate on logout/reuse detection where applicable
+- **Refresh tokens**: long-lived, httpOnly cookie only (never in a response body or client storage), rotatable; exchange endpoint for new access tokens; invalidate on logout/reuse detection
 - **Password/security rules**: hash with bcrypt via `bcryptjs` (pure JS — native `bcrypt`/`argon2` break the desktop bundle); never store plaintext; enforce minimum strength at registration/change
 - **Authentication middleware**: attach `req.user` (or equivalent) after JWT verify; fail closed
 - **Authorization/RBAC**: roles/permissions checked in service or dedicated authz helpers — not only in the UI

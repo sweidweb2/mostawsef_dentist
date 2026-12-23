@@ -64,7 +64,8 @@ test.describe('portal: sidebar, sign-out & top loader', () => {
     await page.waitForTimeout(500)
     await expect(page.getByText('Signing out…')).toBeVisible()
     await expect(page).toHaveURL(/\/dashboard$/)
-    expect(api.calls.logout).toEqual(['e2e-refresh'])
+    // One sign-out call, cookie-authenticated (CSRF header set).
+    expect(api.calls.logout).toEqual(['fetch'])
 
     api.releaseLogout()
 

@@ -22,10 +22,5 @@ export const loginBodySchema = z.object({
   password: z.string().min(1).max(128),
 })
 
-export const refreshBodySchema = z.object({
-  refreshToken: z.string().min(1).max(2048),
-})
-
 export type RegisterBody = z.infer<typeof registerBodySchema>
 export type LoginBody = z.infer<typeof loginBodySchema>
-export type RefreshBody = z.infer<typeof refreshBodySchema>

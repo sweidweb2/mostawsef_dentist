@@ -28,7 +28,7 @@ const owner: AuthUser = {
   role: 'SUPER',
   profile: { firstName: 'Sara', lastName: 'Haddad', displayName: null },
 }
-const tokens = { accessToken: 'access', refreshToken: 'refresh' }
+const tokens = { accessToken: 'access' }
 
 function renderApp(path: string) {
   const router = createMemoryRouter(routes, { initialEntries: [path] })
@@ -132,7 +132,7 @@ describe('portal', () => {
     // Server hasn't answered yet: spinner stays, user is still signed in.
     expect(await screen.findByText('Signing out…')).toBeInTheDocument()
     expect(useAuthStore.getState().user).not.toBeNull()
-    expect(authApi.logout).toHaveBeenCalledWith('refresh')
+    expect(authApi.logout).toHaveBeenCalledWith()
 
     server.resolve()
 

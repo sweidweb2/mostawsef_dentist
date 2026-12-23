@@ -78,6 +78,7 @@ describe('production config', () => {
   const base = {
     NODE_ENV: 'production',
     CORS_ORIGINS: 'https://clinic.example',
+    LOCAL_ACCESS_TOKEN: 't'.repeat(48),
   }
   const strongA = 'a'.repeat(64)
   const strongB = 'b'.repeat(64)
@@ -112,5 +113,31 @@ describe('production config', () => {
     expect(() =>
       loadConfig({ ...base, JWT_ACCESS_SECRET: strongA, JWT_REFRESH_SECRET: strongA }),
     ).toThrow(/different/)
+  })
+
+  describe('clinic routes (no sign-in) must not be left open', () => {
+    const secrets = { JWT_ACCESS_SECRET: strongA, JWT_REFRESH_SECRET: strongB }
+    const { LOCAL_ACCESS_TOKEN: _token, ...withoutToken } = base
+
+    it('refuses to start without LOCAL_ACCESS_TOKEN', () => {
+      expect(() => loadConfig({ ...withoutToken, ...secrets })).toThrow(/LOCAL_ACCESS_TOKEN/)
+      expect(() => loadConfig({ ...withoutToken, ...secrets, NODE_ENV: 'staging' })).toThrow(
+        /LOCAL_ACCESS_TOKEN/,
+      )
+    })
+
+    it('starts with LOCAL_ACCESS_TOKEN (the desktop app)', () => {
+      expect(() => loadConfig({ ...base, ...secrets })).not.toThrow()
+    })
+
+    it('starts without it only on explicit ALLOW_PUBLIC_CLINIC=true', () => {
+      const config = loadConfig({ ...withoutToken, ...secrets, ALLOW_PUBLIC_CLINIC: 'true' })
+      expect(config.allowPublicClinic).toBe(true)
+    })
+
+    it('never blocks development or tests', () => {
+      expect(() => loadConfig({ NODE_ENV: 'development' })).not.toThrow()
+      expect(() => loadConfig({ NODE_ENV: 'test' })).not.toThrow()
+    })
   })
 })

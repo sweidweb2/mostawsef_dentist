@@ -45,14 +45,22 @@ describe('backend e2e (auth)', () => {
     })
     expect(loggedIn.status).toBe(200)
 
-    const refreshed = await request(app).post('/api/v1/auth/refresh').send({
-      refreshToken: loggedIn.body.tokens.refreshToken,
-    })
+    // The refresh token travels in the httpOnly cookie; the CSRF header marks the app's own calls.
+    const cookieOf = (res: request.Response) =>
+      (res.headers['set-cookie'] as unknown as string[])
+        .find((c) => c.startsWith('refresh_token='))!
+        .split(';')[0]!
+
+    const refreshed = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('X-Requested-With', 'fetch')
+      .set('Cookie', cookieOf(loggedIn))
     expect(refreshed.status).toBe(200)
 
-    const loggedOut = await request(app).post('/api/v1/auth/logout').send({
-      refreshToken: refreshed.body.refreshToken,
-    })
+    const loggedOut = await request(app)
+      .post('/api/v1/auth/logout')
+      .set('X-Requested-With', 'fetch')
+      .set('Cookie', cookieOf(refreshed))
     expect(loggedOut.status).toBe(204)
   })
 })

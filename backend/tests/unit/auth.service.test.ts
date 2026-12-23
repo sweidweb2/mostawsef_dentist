@@ -87,7 +87,11 @@ describe('auth.service', () => {
       })
 
       expect(result.user.role).toBe('USER')
-      expect(result.tokens).toEqual({ accessToken: 'access-token', refreshToken: 'refresh-token' })
+      expect(result.tokens).toEqual({
+        accessToken: 'access-token',
+        refreshToken: 'refresh-token',
+        refreshExpiresAt: new Date('2030-01-01T00:00:00Z'),
+      })
       expect(repository.createUserWithProfile).toHaveBeenCalledWith(
         expect.objectContaining({ email: 'user@example.com', role: 'USER' }),
       )
@@ -177,9 +181,13 @@ describe('auth.service', () => {
       vi.mocked(repository.findById).mockResolvedValue(makeUser())
       const service = createAuthService(repository, openConfig)
 
-      const tokens = await service.refreshTokens({ refreshToken: 'good' })
+      const tokens = await service.refreshTokens('good')
 
-      expect(tokens).toEqual({ accessToken: 'access-token', refreshToken: 'refresh-token' })
+      expect(tokens).toEqual({
+        accessToken: 'access-token',
+        refreshToken: 'refresh-token',
+        refreshExpiresAt: new Date('2030-01-01T00:00:00Z'),
+      })
       expect(repository.revokeRefreshToken).toHaveBeenCalledWith('jti-old')
       expect(repository.saveRefreshToken).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'jti-new' }),
@@ -188,7 +196,7 @@ describe('auth.service', () => {
 
     it('rejects a token signature that does not verify', async () => {
       const service = createAuthService(repository, openConfig)
-      await expect(service.refreshTokens({ refreshToken: 'bad' })).rejects.toMatchObject({
+      await expect(service.refreshTokens('bad')).rejects.toMatchObject({
         status: 401,
       })
     })
@@ -196,7 +204,7 @@ describe('auth.service', () => {
     it('rejects a token with no stored row', async () => {
       vi.mocked(repository.findRefreshToken).mockResolvedValue(null)
       const service = createAuthService(repository, openConfig)
-      await expect(service.refreshTokens({ refreshToken: 'good' })).rejects.toMatchObject({
+      await expect(service.refreshTokens('good')).rejects.toMatchObject({
         status: 401,
       })
     })
@@ -207,7 +215,7 @@ describe('auth.service', () => {
       )
       const service = createAuthService(repository, openConfig)
 
-      await expect(service.refreshTokens({ refreshToken: 'good' })).rejects.toMatchObject({
+      await expect(service.refreshTokens('good')).rejects.toMatchObject({
         status: 401,
       })
       expect(repository.revokeAllRefreshTokens).toHaveBeenCalledWith('user-1')
@@ -219,7 +227,7 @@ describe('auth.service', () => {
       vi.mocked(repository.findById).mockResolvedValue(makeUser({ status: 'INACTIVE' }))
       const service = createAuthService(repository, openConfig)
 
-      await expect(service.refreshTokens({ refreshToken: 'good' })).rejects.toMatchObject({
+      await expect(service.refreshTokens('good')).rejects.toMatchObject({
         status: 401,
       })
     })
@@ -228,13 +236,13 @@ describe('auth.service', () => {
   describe('logout', () => {
     it('revokes the presented refresh token', async () => {
       const service = createAuthService(repository, openConfig)
-      await expect(service.logout({ refreshToken: 'good' })).resolves.toBeUndefined()
+      await expect(service.logout('good')).resolves.toBeUndefined()
       expect(repository.revokeRefreshToken).toHaveBeenCalledWith('jti-old')
     })
 
     it('resolves for an invalid token without touching the database', async () => {
       const service = createAuthService(repository, openConfig)
-      await expect(service.logout({ refreshToken: 'bad' })).resolves.toBeUndefined()
+      await expect(service.logout('bad')).resolves.toBeUndefined()
       expect(repository.revokeRefreshToken).not.toHaveBeenCalled()
     })
   })

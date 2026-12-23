@@ -26,6 +26,15 @@ function activityRow(i: number) {
   }
 }
 
+type ActivityRow = ReturnType<typeof activityRow>
+
+/** A copy of `row` without `keys` — list rows leave out the fields only the detail carries. */
+function omit<T extends object, K extends keyof T>(row: T, keys: K[]): Omit<T, K> {
+  return Object.fromEntries(
+    Object.entries(row).filter(([key]) => !keys.includes(key as K)),
+  ) as Omit<T, K>
+}
+
 const ERROR_ROW = {
   id: 'err_1',
   source: 'API',
@@ -58,12 +67,22 @@ async function mockLogsApi(page: Page) {
       const limit = Number(params.get('limit') ?? 20)
       const outcome = params.get('outcome')
       const rows = outcome ? all.filter((row) => row.outcome === outcome) : all
+      // List rows leave out the heavy fields; the detail endpoint carries them.
+      const listRow = (row: ActivityRow) => omit(row, ['meta', 'userAgent'])
       await route.fulfill({
         json: {
-          data: rows.slice((page_ - 1) * limit, page_ * limit),
+          data: rows.slice((page_ - 1) * limit, page_ * limit).map(listRow),
           meta: { page: page_, limit, total: rows.length },
         },
       })
+    },
+  )
+  await page.route(
+    (url) => /\/api\/v1\/activity-logs\/act_\d+$/.test(url.pathname),
+    async (route) => {
+      const id = new URL(route.request().url()).pathname.split('/').pop()
+      const row = all.find((r) => r.id === id)
+      await route.fulfill(row ? { json: row } : { status: 404, json: {} })
     },
   )
   await page.route('**/api/v1/activity-logs/stats', (route) =>
@@ -92,7 +111,9 @@ async function mockLogsApi(page: Page) {
     async (route) => {
       const params = new URL(route.request().url()).searchParams
       requests.errors.push(params)
-      const rows = params.get('state') === 'resolved' && !resolved ? [] : [current()]
+      // List rows leave out the stack and context; the detail endpoint carries them.
+      const row = omit(current(), ['stack', 'meta'])
+      const rows = params.get('state') === 'resolved' && !resolved ? [] : [row]
       await route.fulfill({
         json: { data: rows, meta: { page: 1, limit: 20, total: rows.length } },
       })
@@ -188,6 +209,7 @@ test.describe('monitoring: activity logs', () => {
     await expect(details).toContainText('Failed')
     await expect(details).toContainText('req_5')
     await expect(details.getByLabel('Context')).toContainText('wrong-password')
+    await expect(details).toContainText('Playwright')
   })
 })
 
@@ -244,7 +266,7 @@ test('a non-SUPER account has no Monitoring pages', async ({ page }) => {
     route.fulfill({
       json: {
         user: { ...OWNER.user, role: 'USER' },
-        tokens: { accessToken: 'e2e-access', refreshToken: 'e2e-refresh' },
+        tokens: { accessToken: 'e2e-access' },
       },
     }),
   )

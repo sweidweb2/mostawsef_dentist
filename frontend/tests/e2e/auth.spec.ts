@@ -44,6 +44,20 @@ test.describe('auth: sign-in & guards', () => {
     expect(api.calls.login).toBe(1)
   })
 
+  test('no token is ever stored where page scripts can read it', async ({ page }) => {
+    await mockAuthApi(page)
+    await page.goto('/login')
+    await signIn(page)
+    await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+
+    // localStorage remembers who is signed in, never a token (the refresh token is an
+    // httpOnly cookie, the access token lives in memory only).
+    const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }))
+    expect(stored).toContain('owner@clinic.test')
+    expect(stored).not.toContain('e2e-access')
+    expect(stored.toLowerCase()).not.toContain('token')
+  })
+
   test('after signing in from a deep link you land where you were going', async ({ page }) => {
     await mockAuthApi(page)
     await page.goto('/dashboard')

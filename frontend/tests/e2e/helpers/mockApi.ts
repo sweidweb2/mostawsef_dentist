@@ -16,7 +16,8 @@ export const OWNER = {
   },
 }
 
-const TOKENS = { accessToken: 'e2e-access', refreshToken: 'e2e-refresh' }
+/** The body carries only the access token; the real API sets the refresh token as an httpOnly cookie. */
+const TOKENS = { accessToken: 'e2e-access' }
 
 type MockAuthOptions = {
   /** Hold the logout response until `releaseLogout()` is called. */
@@ -24,7 +25,8 @@ type MockAuthOptions = {
 }
 
 export async function mockAuthApi(page: Page, options: MockAuthOptions = {}) {
-  const calls = { login: 0, logout: [] as string[] }
+  /** `logout` / `refresh`: the CSRF header each call carried. */
+  const calls = { login: 0, logout: [] as string[], refresh: [] as string[] }
   let releaseLogout: () => void = () => {}
   const logoutReleased = new Promise<void>((resolve) => (releaseLogout = resolve))
 
@@ -42,10 +44,14 @@ export async function mockAuthApi(page: Page, options: MockAuthOptions = {}) {
   })
 
   await page.route('**/api/v1/auth/logout', async (route: Route) => {
-    const body = route.request().postDataJSON() as { refreshToken: string }
-    calls.logout.push(body.refreshToken)
+    calls.logout.push((await route.request().headerValue('x-requested-with')) ?? '')
     if (options.holdLogout) await logoutReleased
     await route.fulfill({ status: 204, body: '' })
+  })
+
+  await page.route('**/api/v1/auth/refresh', async (route: Route) => {
+    calls.refresh.push((await route.request().headerValue('x-requested-with')) ?? '')
+    await route.fulfill({ json: { accessToken: 'e2e-access-renewed' } })
   })
 
   return { calls, releaseLogout }

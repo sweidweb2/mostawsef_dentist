@@ -29,6 +29,10 @@ const baseEnvSchema = z.object({
     .transform((value) => value === 'true'),
   ALLOWED_HOSTS: z.string().trim().optional(),
   LOCAL_ACCESS_TOKEN: z.string().trim().min(32).optional(),
+  ALLOW_PUBLIC_CLINIC: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
   LOG_RETENTION_DAYS: z.coerce.number().int().positive().default(90),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   STATIC_DIR: z.string().trim().min(1).optional(),
@@ -69,6 +73,12 @@ export type AppConfig = {
    * clinic routes. Unset (web/dev) = no check.
    */
   localAccessToken?: string
+  /**
+   * Opt-in to serving the sign-in-free clinic routes without `LOCAL_ACCESS_TOKEN` in staging or
+   * production. Off by default: such a server refuses to start, so patient data is never exposed
+   * by accident. Development and tests are always allowed.
+   */
+  allowPublicClinic: boolean
   /** Activity/error logs and expired refresh tokens older than this are deleted daily. */
   logRetentionDays: number
   logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent'
@@ -146,6 +156,25 @@ function assertStrongJwtSecrets(
 }
 
 /**
+ * The clinic routes (patients, appointments, works…) have no sign-in: on the desktop app only the
+ * app window may call them (`LOCAL_ACCESS_TOKEN`). A staging/production server without that guard
+ * would serve every patient record to anyone who reaches it, so it refuses to start unless
+ * `ALLOW_PUBLIC_CLINIC=true` says so on purpose.
+ */
+function assertClinicProtected(
+  env: AppConfig['env'],
+  localAccessToken: string | undefined,
+  allowPublicClinic: boolean,
+): void {
+  if (env !== 'production' && env !== 'staging') return
+  if (localAccessToken || allowPublicClinic) return
+  throw new Error(
+    `LOCAL_ACCESS_TOKEN is required in ${env}: the clinic routes have no sign-in. ` +
+      'Set ALLOW_PUBLIC_CLINIC=true only if the API is unreachable from untrusted networks.',
+  )
+}
+
+/**
  * Load and validate env once. Call from server entry / createApp — not from domain code.
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -160,6 +189,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   const data = parsed.data
   assertStrongJwtSecrets(data.NODE_ENV, data.JWT_ACCESS_SECRET, data.JWT_REFRESH_SECRET)
+  assertClinicProtected(data.NODE_ENV, data.LOCAL_ACCESS_TOKEN, data.ALLOW_PUBLIC_CLINIC)
 
   return {
     env: data.NODE_ENV,
@@ -182,6 +212,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     allowPublicRegistration: data.ALLOW_PUBLIC_REGISTRATION,
     allowedHosts: parseAllowedHosts(data.ALLOWED_HOSTS),
     localAccessToken: data.LOCAL_ACCESS_TOKEN,
+    allowPublicClinic: data.ALLOW_PUBLIC_CLINIC,
     logRetentionDays: data.LOG_RETENTION_DAYS,
     logLevel: data.LOG_LEVEL,
     staticDir: data.STATIC_DIR,

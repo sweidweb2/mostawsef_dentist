@@ -1,3 +1,5 @@
+import { AUTH_CSRF_HEADER, AUTH_CSRF_VALUE } from '@shared/auth'
+
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '') || 'http://localhost:3000/api/v1'
 
@@ -60,26 +62,34 @@ export class ApiError extends Error {
   }
 }
 
+/** Tokens the client holds: only the short-lived access token, in memory. The refresh token is an
+ * httpOnly cookie (`/api/v1/auth` only) that page scripts can't read. */
 export type AuthTokens = {
   accessToken: string
-  refreshToken: string
 }
 
 /** Bridge so the API client can refresh without importing the Zustand store (cycle-safe). */
 export type AuthSessionBridge = {
   getAccessToken: () => string | null | undefined
-  getRefreshToken: () => string | null | undefined
+  /** True while a user is signed in (their refresh cookie may still renew the access token). */
+  hasSession: () => boolean
   setTokens: (tokens: AuthTokens) => void
   clearSession: () => void
-  /** Re-read the persisted session (another tab may have rotated or cleared the tokens). */
+  /** Re-read the persisted session (another tab may have signed out). */
   syncFromStorage?: () => Promise<void> | void
+}
+
+/** Cookie-authenticated auth calls: send the cookie (cross-origin in dev) + the CSRF header. */
+export const AUTH_COOKIE_REQUEST: RequestInit = {
+  credentials: 'include',
+  headers: { [AUTH_CSRF_HEADER]: AUTH_CSRF_VALUE },
 }
 
 /**
  * Refresh tokens are single-use: the API treats a replayed one as theft and ends every session.
- * Tabs share one refresh token through localStorage, so refreshes are serialized across tabs
- * (Web Locks); inside the lock each tab re-reads storage and skips its own refresh when another
- * tab already rotated the token. Without Web Locks (old browsers, jsdom) it runs unlocked.
+ * Every tab shares the one refresh cookie, so refreshes are serialized across tabs (Web Locks):
+ * a tab waiting for the lock refreshes with the cookie the previous one rotated. Without Web
+ * Locks (old browsers, jsdom) it runs unlocked.
  */
 const REFRESH_LOCK = 'my-app-auth-refresh'
 
@@ -107,24 +117,24 @@ function shouldSkipRefresh(path: string): boolean {
   return SKIP_REFRESH_PATHS.has(pathname)
 }
 
-async function exchangeRefreshToken(refreshToken: string): Promise<AuthTokens> {
+/** A new access token from the refresh cookie (which the API rotates in the same answer). */
+async function exchangeRefreshCookie(): Promise<AuthTokens> {
   const response = await fetchWithTimeout(`${API_BASE_URL}/auth/refresh`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refreshToken }),
+    ...AUTH_COOKIE_REQUEST,
   })
 
-  const data = (await response.json().catch(() => ({}))) as ApiErrorBody & AuthTokens
+  const data = (await response.json().catch(() => ({}))) as ApiErrorBody & Partial<AuthTokens>
 
   if (!response.ok) {
     throw toApiError(response.status, data)
   }
 
-  if (!data.accessToken || !data.refreshToken) {
+  if (!data.accessToken) {
     throw new ApiError(500, 'Invalid refresh response')
   }
 
-  return { accessToken: data.accessToken, refreshToken: data.refreshToken }
+  return { accessToken: data.accessToken }
 }
 
 async function tryRefreshSession(): Promise<boolean> {
@@ -134,18 +144,15 @@ async function tryRefreshSession(): Promise<boolean> {
 
   refreshInFlight = (async () => {
     const session = authSession
-    const staleToken = session?.getRefreshToken()
-    if (!staleToken || !session) {
+    if (!session?.hasSession()) {
       return false
     }
 
     try {
       return await withRefreshLock(async () => {
         await session.syncFromStorage?.()
-        const current = session.getRefreshToken()
-        if (!current) return false // another tab signed out
-        if (current !== staleToken) return true // another tab already refreshed
-        session.setTokens(await exchangeRefreshToken(current))
+        if (!session.hasSession()) return false // another tab signed out
+        session.setTokens(await exchangeRefreshCookie())
         return true
       })
     } catch {
@@ -199,7 +206,7 @@ async function sendWithAuth(path: string, options: ApiRequestOptions): Promise<R
     response.status === 401 &&
     !skipAuthRefresh &&
     !shouldSkipRefresh(path) &&
-    Boolean(authSession?.getRefreshToken())
+    Boolean(authSession?.hasSession())
 
   if (canRefresh) {
     const refreshed = await tryRefreshSession()
@@ -241,6 +248,6 @@ export async function apiDownload(path: string, options: ApiRequestOptions = {})
 }
 
 /** Low-level refresh used by auth service; does not touch session bridge. */
-export async function refreshTokens(refreshToken: string): Promise<AuthTokens> {
-  return exchangeRefreshToken(refreshToken)
+export async function refreshTokens(): Promise<AuthTokens> {
+  return exchangeRefreshCookie()
 }

@@ -4,7 +4,7 @@ import { ErrorCodes } from '../../errors/error-codes.js'
 import { getLogger } from '../../logging/index.js'
 import { ActivityActions, type ActivityLogger } from '../activity-logs/index.js'
 import type { AuthRepository, AuthUserRecord } from './auth.repository.js'
-import type { LoginBody, RefreshBody, RegisterBody } from './auth.schema.js'
+import type { LoginBody, RegisterBody } from './auth.schema.js'
 import type { RoleName } from './auth.schema.js'
 import {
   hashPassword,
@@ -19,8 +19,10 @@ import type { AuthTokens, AuthUserDto, LoginResult } from './auth.types.js'
 export type AuthService = {
   register: (input: RegisterBody) => Promise<LoginResult>
   login: (input: LoginBody) => Promise<LoginResult>
-  refreshTokens: (input: RefreshBody) => Promise<AuthTokens>
-  logout: (input: RefreshBody) => Promise<void>
+  /** Rotates the refresh token (from the cookie). */
+  refreshTokens: (refreshToken: string | null) => Promise<AuthTokens>
+  /** Revokes the refresh token (from the cookie), if any. */
+  logout: (refreshToken: string | null) => Promise<void>
   /** Housekeeping: drop refresh-token rows that expired before `before`. */
   pruneExpiredRefreshTokens: (before: Date) => Promise<number>
 }
@@ -60,6 +62,7 @@ export function createAuthService(
     return {
       accessToken: signAccessToken(config, user.id, role),
       refreshToken: refresh.token,
+      refreshExpiresAt: refresh.expiresAt,
     }
   }
 
@@ -136,10 +139,11 @@ export function createAuthService(
       return { user: toUserDto(user), tokens: await issueTokens(user) }
     },
 
-    async refreshTokens(input) {
+    async refreshTokens(refreshToken) {
+      if (!refreshToken) throw invalidRefresh()
       let payload
       try {
-        payload = verifyRefreshToken(config, input.refreshToken)
+        payload = verifyRefreshToken(config, refreshToken)
       } catch {
         throw invalidRefresh()
       }
@@ -168,12 +172,12 @@ export function createAuthService(
       return issueTokens(user)
     },
 
-    async logout(input) {
-      let payload
+    async logout(refreshToken) {
+      let payload: ReturnType<typeof verifyRefreshToken> | null
       try {
-        payload = verifyRefreshToken(config, input.refreshToken)
+        payload = refreshToken ? verifyRefreshToken(config, refreshToken) : null
       } catch {
-        payload = null // invalid/expired: nothing to revoke; the client discards its tokens anyway
+        payload = null // invalid/expired: nothing to revoke; the cookie is cleared anyway
       }
 
       if (payload) {

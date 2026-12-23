@@ -2,21 +2,12 @@ import { timingSafeEqual } from 'node:crypto'
 import type { RequestHandler } from 'express'
 
 import { ErrorCodes } from '../errors/error-codes.js'
+import { readCookie } from './cookies.js'
 
 /** Cookie the desktop shell sets on its own window's session (httpOnly, per launch). */
 export const LOCAL_ACCESS_COOKIE = 'app_access'
 
 const HEALTH_PATH = /^\/api\/v1\/health(\/|$)/
-
-function readCookie(header: string | undefined, name: string): string | null {
-  if (!header) return null
-  for (const part of header.split(';')) {
-    const index = part.indexOf('=')
-    if (index === -1) continue
-    if (part.slice(0, index).trim() === name) return part.slice(index + 1).trim()
-  }
-  return null
-}
 
 function sameSecret(given: string, expected: Buffer): boolean {
   const buffer = Buffer.from(given)

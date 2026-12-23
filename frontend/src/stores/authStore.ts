@@ -11,6 +11,7 @@ const AUTH_STORAGE_KEY = 'my-app-auth'
 
 type AuthState = {
   user: AuthUser | null
+  /** In memory only — never persisted. The refresh token is an httpOnly cookie. */
   tokens: AuthTokens | null
   isHydrated: boolean
   setHydrated: (value: boolean) => void
@@ -26,9 +27,13 @@ type AuthState = {
   logout: () => Promise<void>
 }
 
+/** What is saved in localStorage: only who is signed in — never a token. */
+type PersistedAuth = { user: AuthUser | null }
+
 /**
  * Client auth session only — not an API cache.
- * Persists only user + tokens (see `partialize`).
+ * Persists only the user (see `partialize`). After a reload the first API call gets a 401 and
+ * renews the access token from the refresh cookie.
  */
 export const useAuthStore = create<AuthState>()(
   persist(
@@ -48,10 +53,9 @@ export const useAuthStore = create<AuthState>()(
         set({ user: result.user, tokens: result.tokens })
       },
       async logout() {
-        const refreshToken = get().tokens?.refreshToken
         try {
-          if (refreshToken) {
-            await authApi.logout(refreshToken)
+          if (get().user) {
+            await authApi.logout()
           }
         } finally {
           set({ user: null, tokens: null })
@@ -60,10 +64,16 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: AUTH_STORAGE_KEY,
-      partialize: (state) => ({
-        user: state.user,
-        tokens: state.tokens,
-      }),
+      partialize: (state): PersistedAuth => ({ user: state.user }),
+      // v0 also saved the tokens: drop them (the rewrite after migrating scrubs localStorage).
+      version: 1,
+      migrate: (persisted) => ({ user: (persisted as Partial<PersistedAuth>)?.user ?? null }),
+      // Adopting another tab's session: a different (or no) user invalidates this tab's token.
+      merge: (persisted, current) => {
+        const user = (persisted as Partial<PersistedAuth> | undefined)?.user ?? null
+        const sameUser = user !== null && user.id === current.user?.id
+        return { ...current, user, tokens: sameUser ? current.tokens : null }
+      },
       // Hydration from localStorage runs synchronously inside `create()`, before
       // `useAuthStore` is assigned — so use the store passed in, not `useAuthStore`.
       onRehydrateStorage: (store) => (_state, error) => {
@@ -78,10 +88,10 @@ export const useAuthStore = create<AuthState>()(
 
 bindAuthSession({
   getAccessToken: () => useAuthStore.getState().tokens?.accessToken,
-  getRefreshToken: () => useAuthStore.getState().tokens?.refreshToken,
+  hasSession: () => useAuthStore.getState().user !== null,
   setTokens: (tokens) => useAuthStore.getState().setTokens(tokens),
   clearSession: () => useAuthStore.getState().clearSession(),
-  // Another tab may have rotated the refresh token in localStorage since this tab loaded it.
+  // Another tab may have signed out since this tab loaded the session.
   syncFromStorage: () => useAuthStore.persist.rehydrate(),
 })
 
@@ -92,7 +102,7 @@ useAuthStore.subscribe((state, previous) => {
 })
 
 if (typeof window !== 'undefined') {
-  // Another tab signed out, signed in, or rotated the tokens: adopt its session right away
+  // Another tab signed out or signed in: adopt its session right away
   // (signed out → the portal layout sends this tab to sign-in too).
   window.addEventListener('storage', (event) => {
     if (event.key === AUTH_STORAGE_KEY || event.key === null) {

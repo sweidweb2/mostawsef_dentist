@@ -50,14 +50,18 @@ function fakeRepository() {
       rows.set(row.id, row)
       return row
     },
-    async update(id, input) {
+    async update(id, input, guard) {
       if (!rows.has(id)) return null
+      if (guard?.noVisits && (visits.get(id) ?? 0) > 0) return 'has-visits'
       const row = toRow(id, input)
       rows.set(id, row)
       return row
     },
     async delete(id) {
-      return rows.delete(id)
+      if (!rows.has(id)) return 'not-found'
+      if ((visits.get(id) ?? 0) > 0) return 'has-visits'
+      rows.delete(id)
+      return 'deleted'
     },
     async completePastPending(now) {
       settled.push(now)
@@ -74,9 +78,6 @@ function fakeRepository() {
     },
     async doctorExists(id) {
       return id === 'd1' || id === 'd2'
-    },
-    async countVisits(id) {
-      return visits.get(id) ?? 0
     },
   }
   return { repo, rows, settled, created, visits }
@@ -277,5 +278,26 @@ describe('appointments service', () => {
     const free = await service.create({ ...base, ...slot })
     const moved = await service.update(free.id, { patientId: 'p2', doctorId: 'd2' })
     expect(moved).toMatchObject({ patientId: 'p2', doctorId: 'd2' })
+  })
+
+  it('refuses to cancel or mark missed an appointment with linked works (409)', async () => {
+    const past = { date: '2026-12-21', startTime: '09:00', endTime: '09:30' }
+    const linked = await service.create({ ...base, ...past })
+    fake.visits.set(linked.id, 1)
+    await expectAppError(service.update(linked.id, { status: 'MISSED' }), 409)
+    await expectAppError(service.update(linked.id, { status: 'CANCELLED' }), 409)
+    // Other edits of a linked appointment are still fine.
+    expect((await service.update(linked.id, { notes: 'x' })).status).toBe('COMPLETED')
+
+    const free = await service.create({ ...base, ...past })
+    expect((await service.update(free.id, { status: 'MISSED' })).status).toBe('MISSED')
+  })
+
+  it('refuses to delete an appointment with linked works (409)', async () => {
+    const slot = { date: '2026-12-23', startTime: '09:00', endTime: '09:30' }
+    const linked = await service.create({ ...base, ...slot })
+    fake.visits.set(linked.id, 2)
+    await expectAppError(service.remove(linked.id), 409)
+    expect(fake.rows.has(linked.id)).toBe(true)
   })
 })

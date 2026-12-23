@@ -1,3 +1,4 @@
+import { VISIT_STATUSES } from '../../../../shared/src/visits.js'
 import { conflict, notFound, validationError } from '../../errors/app-error.js'
 import { ActivityActions, type ActivityLogger } from '../activity-logs/index.js'
 import type { AppointmentsRepository } from './appointments.repository.js'
@@ -6,7 +7,13 @@ import type {
   ListAppointmentsQuery,
   UpdateAppointmentBody,
 } from './appointments.schema.js'
-import { allowedStatuses, localClock, mergeSlot, resolveStatus } from './appointments.status.js'
+import {
+  allowedStatuses,
+  type AppointmentStatus,
+  localClock,
+  mergeSlot,
+  resolveStatus,
+} from './appointments.status.js'
 import type {
   Appointment,
   AppointmentWrite,
@@ -26,6 +33,9 @@ export type AppointmentsService = {
 }
 
 const PATIENT_OPTIONS_LIMIT = 20
+
+const isVisitStatus = (status: AppointmentStatus) =>
+  (VISIT_STATUSES as readonly AppointmentStatus[]).includes(status)
 
 const appointmentNotFound = () => notFound('Appointment not found', 'APPOINTMENT_NOT_FOUND')
 
@@ -115,17 +125,9 @@ export function createAppointmentsService(
       const current = await repository.findById(id)
       if (!current) throw appointmentNotFound()
       await assertRefs(input)
-      // Linked works belong to the patient and the doctor: moving the appointment to someone
-      // else would attach those treatments to the wrong person.
       const changesPeople =
         (input.patientId !== undefined && input.patientId !== current.patientId) ||
         (input.doctorId !== undefined && input.doctorId !== current.doctorId)
-      if (changesPeople && (await repository.countVisits(id)) > 0) {
-        throw conflict(
-          'This appointment has works. Remove them before changing the patient or the doctor.',
-          'APPOINTMENT_HAS_VISITS',
-        )
-      }
 
       const { slot, slotChanged } = mergeSlot(current, input)
       if (slot.endTime <= slot.startTime) {
@@ -145,8 +147,23 @@ export function createAppointmentsService(
           now: clock(),
         }),
       }
-      const updated = await repository.update(id, next)
+      // Linked works belong to the patient and the doctor, and say the visit took place: moving
+      // the appointment to someone else, or closing it as cancelled / missed, would contradict
+      // them. Checked under the row lock, so a parallel link can't slip in between.
+      const closes = next.status !== current.status && !isVisitStatus(next.status)
+      const updated = await repository.update(id, next, { noVisits: changesPeople || closes })
       if (!updated) throw appointmentNotFound()
+      if (updated === 'has-visits') {
+        throw changesPeople
+          ? conflict(
+              'This appointment has works. Remove them before changing the patient or the doctor.',
+              'APPOINTMENT_HAS_VISITS',
+            )
+          : conflict(
+              'This appointment has works, so it took place. Remove them before marking it cancelled or missed.',
+              'APPOINTMENT_HAS_VISITS',
+            )
+      }
       await activity?.record({
         action: ActivityActions.APPOINTMENT_UPDATE,
         entity: 'appointment',
@@ -162,7 +179,14 @@ export function createAppointmentsService(
     },
 
     async remove(id) {
-      if (!(await repository.delete(id))) throw appointmentNotFound()
+      const result = await repository.delete(id)
+      if (result === 'not-found') throw appointmentNotFound()
+      if (result === 'has-visits') {
+        throw conflict(
+          'This appointment has works. Remove them before deleting it.',
+          'APPOINTMENT_HAS_VISITS',
+        )
+      }
       await activity?.record({
         action: ActivityActions.APPOINTMENT_DELETE,
         entity: 'appointment',

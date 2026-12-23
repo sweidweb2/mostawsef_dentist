@@ -257,9 +257,13 @@ export type WorksRepository = {
   create: (input: WorkInput) => Promise<Work>
   /**
    * `items` replaces the list and recomputes `total`, keeping `remaining = total - paid` (may go
-   * negative = refund). The patient and doctor can't change while the work is in appointments.
+   * negative = refund). The patient and doctor can't change while the work is in appointments,
+   * and the patient can't change once it has payments.
    */
-  update: (id: string, input: Partial<WorkInput>) => Promise<Work | 'not-found' | 'has-visits'>
+  update: (
+    id: string,
+    input: Partial<WorkInput>,
+  ) => Promise<Work | 'not-found' | 'has-visits' | 'has-payments'>
   delete: (id: string) => Promise<'deleted' | 'not-found' | 'has-payments' | 'has-visits'>
   findPaymentsPage: (
     workId: string,
@@ -333,6 +337,11 @@ export function createWorksRepository(): WorksRepository {
           (input.doctorId !== undefined && input.doctorId !== current.doctorId)
         if (movesPeople && (await tx.visit.count({ where: { workId: id } })) > 0) {
           return 'has-visits' as const
+        }
+        // Payments are money from this patient: they can't follow the work to someone else.
+        const movesPatient = input.patientId !== undefined && input.patientId !== current.patientId
+        if (movesPatient && (await tx.payment.count({ where: { workId: id } })) > 0) {
+          return 'has-payments' as const
         }
 
         const data: Prisma.WorkUncheckedUpdateInput = {

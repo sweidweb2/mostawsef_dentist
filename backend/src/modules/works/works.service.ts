@@ -139,6 +139,12 @@ export function createWorksService(
       const updated = await repository.update(id, input)
       if (updated === 'not-found') throw workNotFound()
       if (updated === 'has-visits') throw hasVisits()
+      if (updated === 'has-payments') {
+        throw conflict(
+          'This work has payments, so it stays with its patient. Delete its payments first.',
+          'WORK_HAS_PAYMENTS',
+        )
+      }
       await audit(ActivityActions.WORK_UPDATE, 'work', id)
       return updated
     },

@@ -283,6 +283,18 @@ describe('works service', () => {
     ])
   })
 
+  it('keeps a paid work with its patient (409)', async () => {
+    const service = createWorksService(
+      fakeRepository({ update: async () => 'has-payments' }),
+      undefined,
+      NOW,
+    )
+    expect(await failureOf(service.update('w1', { patientId: 'p2' }))).toEqual([
+      409,
+      'WORK_HAS_PAYMENTS',
+    ])
+  })
+
   it('keeps a work that has payments', async () => {
     const record = vi.fn(async () => {})
     const service = createWorksService(

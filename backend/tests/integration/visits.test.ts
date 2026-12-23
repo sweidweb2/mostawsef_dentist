@@ -179,7 +179,7 @@ describe.skipIf(!hasDb)('appointment visits API (integration)', () => {
     expect((await request(app).delete(`/api/v1/works/${workId}`)).status).toBe(204)
   })
 
-  it('keeps the patient and doctor while works are linked; deleting the appointment drops the links', async () => {
+  it('keeps the patient, doctor and a visit status while works are linked; no delete until unlinked', async () => {
     const workId = await newWork()
     await request(app).post(visits()).send({ workId })
 
@@ -192,10 +192,39 @@ describe.skipIf(!hasDb)('appointment visits API (integration)', () => {
       .patch(`/api/v1/appointments/${appointmentId}`)
       .send({ doctorId: otherDoctorId })
     expect(redoctored.status).toBe(409)
+    for (const status of ['MISSED', 'CANCELLED']) {
+      const closed = await request(app)
+        .patch(`/api/v1/appointments/${appointmentId}`)
+        .send({ status })
+      expect(closed.status).toBe(409)
+      expect(closed.body.code).toBe('APPOINTMENT_HAS_VISITS')
+    }
 
+    const blocked = await request(app).delete(`/api/v1/appointments/${appointmentId}`)
+    expect(blocked.status).toBe(409)
+    expect(blocked.body.code).toBe('APPOINTMENT_HAS_VISITS')
+
+    expect((await request(app).delete(`${visits()}/${workId}`)).status).toBe(204)
     expect((await request(app).delete(`/api/v1/appointments/${appointmentId}`)).status).toBe(204)
-    const prisma = getPrisma()
-    expect(await prisma.visit.count()).toBe(0)
-    expect(await prisma.work.count({ where: { id: workId } })).toBe(1)
+    expect(await getPrisma().work.count({ where: { id: workId } })).toBe(1)
+  })
+
+  it('a work with payments stays with its patient', async () => {
+    const workId = await newWork()
+    const paid = await request(app)
+      .post(`/api/v1/works/${workId}/payments`)
+      .send({ amount: 40, paidAt: yesterday })
+    expect(paid.status).toBe(201)
+
+    const moved = await request(app)
+      .patch(`/api/v1/works/${workId}`)
+      .send({ patientId: otherPatientId })
+    expect(moved.status).toBe(409)
+    expect(moved.body.code).toBe('WORK_HAS_PAYMENTS')
+    // The doctor can still change (nothing links the work to an appointment).
+    const redoctored = await request(app)
+      .patch(`/api/v1/works/${workId}`)
+      .send({ doctorId: otherDoctorId })
+    expect(redoctored.status).toBe(200)
   })
 })

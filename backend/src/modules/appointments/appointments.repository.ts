@@ -69,10 +69,17 @@ export type AppointmentsRepository = {
     patient: NewPatientBody,
     input: Omit<AppointmentWrite, 'patientId'>,
   ) => Promise<Appointment | 'file-number-taken'>
-  /** null when the row no longer exists. */
-  update: (id: string, input: AppointmentWrite) => Promise<Appointment | null>
-  /** false when the row no longer exists. */
-  delete: (id: string) => Promise<boolean>
+  /**
+   * null when the row no longer exists. With `noVisits`, the row is locked and the write refused
+   * (`'has-visits'`) when works are linked to it — a parallel link waits on the same lock.
+   */
+  update: (
+    id: string,
+    input: AppointmentWrite,
+    guard?: { noVisits: boolean },
+  ) => Promise<Appointment | null | 'has-visits'>
+  /** Refused (`'has-visits'`) while works are linked: the link is the record of what was done. */
+  delete: (id: string) => Promise<'deleted' | 'not-found' | 'has-visits'>
   /** PENDING visits whose end is at or before `now` (local wall clock) → COMPLETED. */
   completePastPending: (now: { date: string; time: string }) => Promise<number>
   /** Up to `limit` patients matching name / file number / phone (all when `search` is empty). */
@@ -80,8 +87,13 @@ export type AppointmentsRepository = {
   listDoctors: () => Promise<DoctorOption[]>
   patientExists: (id: string) => Promise<boolean>
   doctorExists: (id: string) => Promise<boolean>
-  /** How many works are linked to the appointment (visits). */
-  countVisits: (id: string) => Promise<number>
+}
+
+/** Locks the appointment's row until the transaction ends (links lock it too). */
+async function lockAppointment(tx: Prisma.TransactionClient, id: string): Promise<boolean> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "appointments" WHERE "id" = ${id} FOR UPDATE`
+  return rows.length > 0
 }
 
 export function createAppointmentsRepository(): AppointmentsRepository {
@@ -123,18 +135,25 @@ export function createAppointmentsRepository(): AppointmentsRepository {
         throw error
       }
     },
-    async update(id, input) {
-      try {
-        const row = await prisma.appointment.update({ where: { id }, data: toData(input), include })
+    async update(id, input, guard) {
+      return prisma.$transaction(async (tx) => {
+        if (!(await lockAppointment(tx, id))) return null
+        if (guard?.noVisits && (await tx.visit.count({ where: { appointmentId: id } })) > 0) {
+          return 'has-visits' as const
+        }
+        const row = await tx.appointment.update({ where: { id }, data: toData(input), include })
         return toAppointment(row)
-      } catch (error) {
-        if (hasPrismaCode(error, PrismaErrorCodes.NOT_FOUND)) return null
-        throw error
-      }
+      })
     },
     async delete(id) {
-      const { count } = await prisma.appointment.deleteMany({ where: { id } })
-      return count > 0
+      return prisma.$transaction(async (tx) => {
+        if (!(await lockAppointment(tx, id))) return 'not-found' as const
+        if ((await tx.visit.count({ where: { appointmentId: id } })) > 0) {
+          return 'has-visits' as const
+        }
+        await tx.appointment.delete({ where: { id } })
+        return 'deleted' as const
+      })
     },
     async completePastPending(now) {
       const { count } = await prisma.appointment.updateMany({
@@ -168,9 +187,6 @@ export function createAppointmentsRepository(): AppointmentsRepository {
     },
     async doctorExists(id) {
       return (await prisma.doctor.count({ where: { id } })) > 0
-    },
-    countVisits(id) {
-      return prisma.visit.count({ where: { appointmentId: id } })
     },
   }
 }

@@ -254,8 +254,13 @@ export type WorksRepository = {
     id: string,
     input: Partial<WorkInput>,
   ) => Promise<Work | 'not-found' | 'has-visits' | 'has-payments'>
-  /** Removes the work's links to appointments with it; refused while it has payments. */
-  delete: (id: string) => Promise<'deleted' | 'not-found' | 'has-payments'>
+  /**
+   * Removes the work's links to appointments with it (`unlinkedAppointmentIds`); refused while
+   * it has payments.
+   */
+  delete: (
+    id: string,
+  ) => Promise<{ unlinkedAppointmentIds: string[] } | 'not-found' | 'has-payments'>
   findPaymentsPage: (
     workId: string,
     page: number,
@@ -366,9 +371,13 @@ export function createWorksRepository(): WorksRepository {
       return prisma.$transaction(async (tx) => {
         if (!(await lockWork(tx, id))) return 'not-found' as const
         if ((await tx.payment.count({ where: { workId: id } })) > 0) return 'has-payments' as const
+        const links = await tx.visit.findMany({
+          where: { workId: id },
+          select: { appointmentId: true },
+        })
         await tx.visit.deleteMany({ where: { workId: id } })
         await tx.work.delete({ where: { id } })
-        return 'deleted' as const
+        return { unlinkedAppointmentIds: links.map((link) => link.appointmentId) }
       })
     },
 

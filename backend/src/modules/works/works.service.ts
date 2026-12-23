@@ -172,6 +172,15 @@ export function createWorksService(
       if (result === 'has-payments') {
         throw conflict('This work has payments. Delete its payments first.', 'WORK_HAS_PAYMENTS')
       }
+      // Each removed link is logged like an unlink from the appointment (visits module).
+      for (const appointmentId of result.unlinkedAppointmentIds) {
+        await activity?.record({
+          action: ActivityActions.VISIT_DELETE,
+          entity: 'appointment',
+          entityId: appointmentId,
+          meta: { workId: id, reason: 'work-deleted' },
+        })
+      }
       await audit(ActivityActions.WORK_DELETE, 'work', id)
     },
 

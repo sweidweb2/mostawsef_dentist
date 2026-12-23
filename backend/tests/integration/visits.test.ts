@@ -182,6 +182,13 @@ describe.skipIf(!hasDb)('appointment visits API (integration)', () => {
     expect(
       await getPrisma().appointment.count({ where: { id: { in: [appointmentId, other] } } }),
     ).toBe(2)
+    // Each removed link is in the activity log, like an unlink from the appointment.
+    const unlinks = await getPrisma().activityLog.findMany({
+      where: { action: 'visit.delete', entityId: { in: [appointmentId, other] } },
+      select: { entityId: true, meta: true },
+    })
+    expect(unlinks.map((u) => u.entityId).sort()).toEqual([appointmentId, other].sort())
+    expect(unlinks[0]?.meta).toMatchObject({ workId, reason: 'work-deleted' })
   })
 
   it('an inactive doctor or category is kept on old records but cannot be chosen anew', async () => {

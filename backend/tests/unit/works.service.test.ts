@@ -65,7 +65,7 @@ function fakeRepository(overrides: Partial<WorksRepository> = {}): WorksReposito
     checkRefs: async () => ({ missing: [], inactiveDoctor: false, inactiveCategoryIds: [] }),
     create: async () => work,
     update: async (id) => (id === 'w1' ? work : 'not-found'),
-    delete: async () => 'deleted',
+    delete: async () => ({ unlinkedAppointmentIds: [] }),
     findPaymentsPage: async () => ({ items: [], total: 0 }),
     writePayment: ruleWrite({ total: 100, paid: 40 }),
     ...overrides,
@@ -335,6 +335,25 @@ describe('works service', () => {
     expect(await failureOf(service.update('w1', { patientId: 'p2' }))).toEqual([
       409,
       'WORK_HAS_PAYMENTS',
+    ])
+  })
+
+  it('logs each appointment a deleted work is removed from', async () => {
+    const record = vi.fn(async (_entry: unknown) => {})
+    const service = createWorksService(
+      fakeRepository({ delete: async () => ({ unlinkedAppointmentIds: ['a1', 'a2'] }) }),
+      { record },
+      NOW,
+    )
+    await service.remove('w1')
+    expect(record.mock.calls.map(([entry]) => entry)).toEqual([
+      expect.objectContaining({
+        action: 'visit.delete',
+        entityId: 'a1',
+        meta: expect.objectContaining({ workId: 'w1' }),
+      }),
+      expect.objectContaining({ action: 'visit.delete', entityId: 'a2' }),
+      expect.objectContaining({ action: 'work.delete', entityId: 'w1' }),
     ])
   })
 

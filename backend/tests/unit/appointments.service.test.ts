@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { AppError } from '../../src/errors/app-error.js'
-import type { AppointmentsRepository } from '../../src/modules/appointments/appointments.repository.js'
+import type {
+  AppointmentsRepository,
+  SlotBusy,
+} from '../../src/modules/appointments/appointments.repository.js'
 import { createAppointmentsService } from '../../src/modules/appointments/appointments.service.js'
 import type {
   Appointment,
@@ -27,6 +30,26 @@ function fakeRepository() {
   /** Linked works per appointment id. */
   const visits = new Map<string, number>()
 
+  /** Same rule as the repository's in-transaction check. */
+  const busy = (
+    slot: { date: string; startTime: string; endTime: string },
+    people: { patientId?: string; doctorId: string },
+    excludeId?: string,
+  ): SlotBusy | null => {
+    const hits = [...rows.values()].filter(
+      (r) =>
+        r.id !== excludeId &&
+        r.date === slot.date &&
+        r.startTime < slot.endTime &&
+        r.endTime > slot.startTime &&
+        (r.status === 'PENDING' || r.status === 'COMPLETED'),
+    )
+    if (people.patientId && hits.some((r) => r.patientId === people.patientId)) {
+      return 'patient-busy'
+    }
+    return hits.some((r) => r.doctorId === people.doctorId) ? 'doctor-busy' : null
+  }
+
   const repo: AppointmentsRepository = {
     async findInRange(from, to) {
       return [...rows.values()].filter((r) => r.date >= from && r.date < to)
@@ -34,15 +57,19 @@ function fakeRepository() {
     async findById(id) {
       return rows.get(id) ?? null
     },
-    async create(input) {
+    async create(input, guard) {
+      const taken = guard?.checkSlot ? busy(input, input) : null
+      if (taken) return taken
       const row = toRow(`a${++seq}`, input)
       rows.set(row.id, row)
       return row
     },
-    async createWithNewPatient(patient, input) {
+    async createWithNewPatient(patient, input, guard) {
       if (patient.fileNumber === 'TAKEN') {
         throw new AppError('PATIENT_FILE_NUMBER_TAKEN', 'taken', 409)
       }
+      const taken = guard?.checkSlot ? busy(input, { doctorId: input.doctorId }) : null
+      if (taken) return taken
       const patientId = `p-new-${++seq}`
       created.push({ id: patientId, ...patient })
       const row = { ...toRow(`a${++seq}`, { ...input, patientId }) }
@@ -53,6 +80,8 @@ function fakeRepository() {
     async update(id, input, guard) {
       if (!rows.has(id)) return null
       if (guard?.noVisits && (visits.get(id) ?? 0) > 0) return 'has-visits'
+      const taken = guard?.checkSlot ? busy(input, input, id) : null
+      if (taken) return taken
       const row = toRow(id, input)
       rows.set(id, row)
       return row
@@ -66,18 +95,6 @@ function fakeRepository() {
     async completePastPending(now) {
       settled.push(now)
       return 0
-    },
-    async findOverlap(slot, people, excludeId) {
-      const hits = [...rows.values()].filter(
-        (r) =>
-          r.id !== excludeId &&
-          r.date === slot.date &&
-          r.startTime < slot.endTime &&
-          r.endTime > slot.startTime &&
-          (r.status === 'PENDING' || r.status === 'COMPLETED'),
-      )
-      if (people.patientId && hits.some((r) => r.patientId === people.patientId)) return 'patient'
-      return hits.some((r) => r.doctorId === people.doctorId) ? 'doctor' : null
     },
     async searchPatients() {
       return []

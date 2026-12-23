@@ -60,11 +60,21 @@ function toData(input: AppointmentWrite) {
   return { ...toSlotData(input), patientId: input.patientId, doctorId: input.doctorId }
 }
 
+/** The write would double-book the patient or the doctor (see `checkSlot`). */
+export type SlotBusy = 'patient-busy' | 'doctor-busy'
+
+/**
+ * `checkSlot`: refuse the write when the patient or the doctor already has a slot-holding
+ * appointment overlapping it. Checked and written in one transaction, under a lock per day, so two
+ * parallel bookings of the same time can't both pass.
+ */
+type SlotGuard = { checkSlot?: boolean }
+
 export type AppointmentsRepository = {
   /** Appointments with `from <= date < to`, ordered by start. */
   findInRange: (from: string, to: string) => Promise<Appointment[]>
   findById: (id: string) => Promise<Appointment | null>
-  create: (input: AppointmentWrite) => Promise<Appointment>
+  create: (input: AppointmentWrite, guard?: SlotGuard) => Promise<Appointment | SlotBusy>
   /**
    * Creates the patient, then the appointment for them — one transaction, so both or neither.
    * `'file-number-taken'` when another patient already has the file number (any letter case).
@@ -72,7 +82,8 @@ export type AppointmentsRepository = {
   createWithNewPatient: (
     patient: NewPatientBody,
     input: Omit<AppointmentWrite, 'patientId'>,
-  ) => Promise<Appointment | 'file-number-taken'>
+    guard?: SlotGuard,
+  ) => Promise<Appointment | 'file-number-taken' | SlotBusy>
   /**
    * null when the row no longer exists. With `noVisits`, the row is locked and the write refused
    * (`'has-visits'`) when works are linked to it — a parallel link waits on the same lock.
@@ -80,22 +91,12 @@ export type AppointmentsRepository = {
   update: (
     id: string,
     input: AppointmentWrite,
-    guard?: { noVisits: boolean },
-  ) => Promise<Appointment | null | 'has-visits'>
+    guard?: { noVisits?: boolean } & SlotGuard,
+  ) => Promise<Appointment | null | 'has-visits' | SlotBusy>
   /** Refused (`'has-visits'`) while works are linked: the link is the record of what was done. */
   delete: (id: string) => Promise<'deleted' | 'not-found' | 'has-visits'>
   /** PENDING visits whose end is at or before `now` (local wall clock) → COMPLETED. */
   completePastPending: (now: { date: string; time: string }) => Promise<number>
-  /**
-   * Who is already busy during the slot: `'patient'` when the patient has another appointment
-   * overlapping it, else `'doctor'` when the doctor has one, else null. Cancelled and missed
-   * appointments don't hold their slot. `excludeId` = the appointment being edited.
-   */
-  findOverlap: (
-    slot: { date: string; startTime: string; endTime: string },
-    people: { patientId?: string; doctorId: string },
-    excludeId?: string,
-  ) => Promise<'patient' | 'doctor' | null>
   /** Up to `limit` patients matching name / file number / phone (all when `search` is empty). */
   searchPatients: (search: string, limit: number) => Promise<PatientOption[]>
   listDoctors: () => Promise<DoctorOption[]>
@@ -108,6 +109,41 @@ async function lockAppointment(tx: Prisma.TransactionClient, id: string): Promis
   const rows = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "appointments" WHERE "id" = ${id} FOR UPDATE`
   return rows.length > 0
+}
+
+/**
+ * Who is already busy during the slot: the patient (another appointment of theirs overlaps it),
+ * else the doctor, else null. Cancelled and missed appointments don't hold their slot.
+ * `excludeId` = the appointment being edited. Takes the day's lock first (until the transaction
+ * ends), so a parallel booking of the same day waits for this one to be written.
+ */
+async function slotBusyTx(
+  tx: Prisma.TransactionClient,
+  slot: { date: string; startTime: string; endTime: string },
+  people: { patientId?: string; doctorId: string },
+  excludeId?: string,
+): Promise<SlotBusy | null> {
+  const lockKey = `appointment-day:${slot.date}`
+  await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${lockKey}::text))`
+  const rows = await tx.appointment.findMany({
+    where: {
+      date: toDbDate(slot.date),
+      startTime: { lt: toDbTime(slot.endTime) },
+      endTime: { gt: toDbTime(slot.startTime) },
+      status: { in: [...SLOT_HOLDING_STATUSES] },
+      ...(excludeId ? { id: { not: excludeId } } : {}),
+      OR: [
+        { doctorId: people.doctorId },
+        ...(people.patientId ? [{ patientId: people.patientId }] : []),
+      ],
+    },
+    select: { patientId: true },
+    take: 20,
+  })
+  if (rows.length === 0) return null
+  return people.patientId && rows.some((row) => row.patientId === people.patientId)
+    ? 'patient-busy'
+    : 'doctor-busy'
 }
 
 export function createAppointmentsRepository(): AppointmentsRepository {
@@ -124,14 +160,25 @@ export function createAppointmentsRepository(): AppointmentsRepository {
       const row = await prisma.appointment.findUnique({ where: { id }, include })
       return row ? toAppointment(row) : null
     },
-    async create(input) {
-      const row = await prisma.appointment.create({ data: toData(input), include })
-      return toAppointment(row)
+    async create(input, guard) {
+      return prisma.$transaction(async (tx) => {
+        if (guard?.checkSlot) {
+          const busy = await slotBusyTx(tx, input, input)
+          if (busy) return busy
+        }
+        const row = await tx.appointment.create({ data: toData(input), include })
+        return toAppointment(row)
+      })
     },
-    async createWithNewPatient(patient, input) {
+    async createWithNewPatient(patient, input, guard) {
       try {
         return await prisma.$transaction(async (tx) => {
           if (await fileNumberTaken(tx, patient.fileNumber)) return 'file-number-taken' as const
+          // A new patient has no other appointment: only the doctor can be busy.
+          if (guard?.checkSlot) {
+            const busy = await slotBusyTx(tx, input, { doctorId: input.doctorId })
+            if (busy) return busy
+          }
           const row = await tx.appointment.create({
             data: {
               ...toSlotData(input),
@@ -157,6 +204,10 @@ export function createAppointmentsRepository(): AppointmentsRepository {
         if (!(await lockAppointment(tx, id))) return null
         if (guard?.noVisits && (await tx.visit.count({ where: { appointmentId: id } })) > 0) {
           return 'has-visits' as const
+        }
+        if (guard?.checkSlot) {
+          const busy = await slotBusyTx(tx, input, input, id)
+          if (busy) return busy
         }
         const row = await tx.appointment.update({ where: { id }, data: toData(input), include })
         return toAppointment(row)
@@ -184,27 +235,6 @@ export function createAppointmentsRepository(): AppointmentsRepository {
         data: { status: 'COMPLETED' },
       })
       return count
-    },
-    async findOverlap(slot, people, excludeId) {
-      const rows = await prisma.appointment.findMany({
-        where: {
-          date: toDbDate(slot.date),
-          startTime: { lt: toDbTime(slot.endTime) },
-          endTime: { gt: toDbTime(slot.startTime) },
-          status: { in: [...SLOT_HOLDING_STATUSES] },
-          ...(excludeId ? { id: { not: excludeId } } : {}),
-          OR: [
-            { doctorId: people.doctorId },
-            ...(people.patientId ? [{ patientId: people.patientId }] : []),
-          ],
-        },
-        select: { patientId: true },
-        take: 20,
-      })
-      if (rows.length === 0) return null
-      return people.patientId && rows.some((row) => row.patientId === people.patientId)
-        ? 'patient'
-        : 'doctor'
     },
     async searchPatients(search, limit) {
       const contains = containsText(search)

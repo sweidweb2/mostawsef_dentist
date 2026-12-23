@@ -15,7 +15,7 @@ export type AccountingTotals = {
   refunded: number
   /** `received - refunded`. */
   net: number
-  /** Payments and refunds recorded. */
+  /** Payments received (refunds are not counted). */
   count: number
 }
 

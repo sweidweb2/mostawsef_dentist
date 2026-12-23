@@ -338,9 +338,9 @@ export function createWorksRepository(): WorksRepository {
         if (movesPeople && (await tx.visit.count({ where: { workId: id } })) > 0) {
           return 'has-visits' as const
         }
-        // Payments are money from this patient: they can't follow the work to someone else.
-        const movesPatient = input.patientId !== undefined && input.patientId !== current.patientId
-        if (movesPatient && (await tx.payment.count({ where: { workId: id } })) > 0) {
+        // Payments are money from this patient, earned by this doctor (accounting counts them
+        // per doctor): they can't follow the work to someone else.
+        if (movesPeople && (await tx.payment.count({ where: { workId: id } })) > 0) {
           return 'has-payments' as const
         }
 

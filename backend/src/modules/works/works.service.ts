@@ -141,7 +141,7 @@ export function createWorksService(
       if (updated === 'has-visits') throw hasVisits()
       if (updated === 'has-payments') {
         throw conflict(
-          'This work has payments, so it stays with its patient. Delete its payments first.',
+          'This work has payments, so it stays with its patient and doctor. Delete its payments first.',
           'WORK_HAS_PAYMENTS',
         )
       }

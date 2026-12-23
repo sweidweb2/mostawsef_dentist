@@ -219,6 +219,24 @@ describe.skipIf(!hasDb)('appointments API (integration)', () => {
     expect((await create({ date: tomorrow, patientId: otherPatient })).status).toBe(201)
   })
 
+  it('two bookings of the same slot at the same moment: only one gets it', async () => {
+    const prisma = getPrisma()
+    const otherPatient = (
+      await prisma.patient.create({ data: { fullName: 'Omar', fileNumber: 'F-9' } })
+    ).id
+    const results = await Promise.all([
+      create({ date: tomorrow }),
+      create({ date: tomorrow, patientId: otherPatient }),
+      create({
+        date: tomorrow,
+        patientId: undefined,
+        newPatient: { fullName: 'Rana', fileNumber: 'F-10' },
+      }),
+    ])
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409, 409])
+    expect(await prisma.appointment.count()).toBe(1)
+  })
+
   it('file numbers are unique whatever the letter case; birth dates are not in the future', async () => {
     const newPatient = { fullName: 'Karim', fileNumber: 'f-1' }
     const dup = await request(app)

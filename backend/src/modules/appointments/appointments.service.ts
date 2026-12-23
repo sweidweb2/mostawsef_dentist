@@ -1,7 +1,7 @@
 import { VISIT_STATUSES } from '../../../../shared/src/visits.js'
 import { conflict, notFound, validationError } from '../../errors/app-error.js'
 import { ActivityActions, type ActivityLogger } from '../activity-logs/index.js'
-import type { AppointmentsRepository } from './appointments.repository.js'
+import type { AppointmentsRepository, SlotBusy } from './appointments.repository.js'
 import type {
   CreateAppointmentBody,
   ListAppointmentsQuery,
@@ -65,28 +65,23 @@ export function createAppointmentsService(
   }
 
   /**
-   * No double booking: a patient can't be in two appointments at once, nor a doctor. Only a
-   * slot-holding appointment (pending / completed) is checked, against the other ones.
+   * No double booking: a patient can't be in two appointments at once, nor a doctor. The
+   * repository checks it in the same transaction as the write (`checkSlot`).
    */
-  async function assertSlotFree(
-    write: { date: string; startTime: string; endTime: string; status: AppointmentStatus },
-    people: { patientId?: string; doctorId: string },
-    excludeId?: string,
-  ) {
-    if (!isVisitStatus(write.status)) return
-    const busy = await repository.findOverlap(write, people, excludeId)
-    if (busy === 'patient') {
+  function assertSlotFree<T>(result: T | SlotBusy): T {
+    if (result === 'patient-busy') {
       throw conflict(
         'This patient already has an appointment at this time',
         'APPOINTMENT_PATIENT_BUSY',
       )
     }
-    if (busy === 'doctor') {
+    if (result === 'doctor-busy') {
       throw conflict(
         'This doctor already has an appointment at this time',
         'APPOINTMENT_DOCTOR_BUSY',
       )
     }
+    return result as T
   }
 
   function completePast() {
@@ -114,11 +109,14 @@ export function createAppointmentsService(
         now: clock(),
       })
       const write = { ...slot, doctorId: input.doctorId, notes: input.notes ?? null, status }
-      await assertSlotFree(write, { patientId: input.patientId, doctorId: input.doctorId })
+      // Only a slot-holding appointment (pending / completed) is checked for overlaps.
+      const guard = { checkSlot: isVisitStatus(status) }
       // New patient from the form: created first, in the same write as the appointment.
-      const created = input.newPatient
-        ? await repository.createWithNewPatient(input.newPatient, write)
-        : await repository.create({ ...write, patientId: input.patientId! })
+      const created = assertSlotFree(
+        input.newPatient
+          ? await repository.createWithNewPatient(input.newPatient, write, guard)
+          : await repository.create({ ...write, patientId: input.patientId! }, guard),
+      )
       if (created === 'file-number-taken') {
         throw conflict(
           'A patient with this file number already exists',
@@ -174,14 +172,16 @@ export function createAppointmentsService(
         }),
       }
       // Only what moved is checked, so an old overlap doesn't block editing the notes.
-      if (slotChanged || changesPeople || next.status !== current.status) {
-        await assertSlotFree(next, next, id)
-      }
+      const checkSlot =
+        isVisitStatus(next.status) &&
+        (slotChanged || changesPeople || next.status !== current.status)
       // Linked works belong to the patient and the doctor, and say the visit took place: moving
       // the appointment to someone else, or closing it as cancelled / missed, would contradict
       // them. Checked under the row lock, so a parallel link can't slip in between.
       const closes = next.status !== current.status && !isVisitStatus(next.status)
-      const updated = await repository.update(id, next, { noVisits: changesPeople || closes })
+      const updated = assertSlotFree(
+        await repository.update(id, next, { noVisits: changesPeople || closes, checkSlot }),
+      )
       if (!updated) throw appointmentNotFound()
       if (updated === 'has-visits') {
         throw changesPeople

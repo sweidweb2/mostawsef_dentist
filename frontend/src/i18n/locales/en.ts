@@ -191,7 +191,8 @@ export const en = {
     noCategoriesYet: 'No work categories yet. Add them in Settings.',
     listPrice: 'Price list: {price}',
     belowPaid: 'Lower than what was paid ({paid}). The difference becomes a refund.',
-    hasPayments: "A work with payments can't be deleted. Delete its payments first.",
+    hasPayments:
+      "A work with payments can't be deleted or moved to another patient or doctor. Delete its payments first.",
     openWork: 'Open work of {date}',
     details: 'Work details',
     openPatient: 'Open patient',

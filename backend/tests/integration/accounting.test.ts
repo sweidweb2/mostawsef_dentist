@@ -82,17 +82,18 @@ describe.skipIf(!hasDb)('accounting API (integration)', () => {
 
     const days = await request(app).get('/api/v1/accounting/summary?year=2025&group=day')
     expect(days.status).toBe(200)
-    expect(days.body.totals).toEqual({ received: 350.3, refunded: 20, net: 330.3, count: 4 })
+    // Refunds lower the net but are not counted as payments.
+    expect(days.body.totals).toEqual({ received: 350.3, refunded: 20, net: 330.3, count: 3 })
     expect(days.body.buckets).toEqual([
       { key: '2025-03-04', received: 150.3, refunded: 0, net: 150.3, count: 2 },
       { key: '2025-04-10', received: 200, refunded: 0, net: 200, count: 1 },
-      { key: '2025-04-11', received: 0, refunded: 20, net: -20, count: 1 },
+      { key: '2025-04-11', received: 0, refunded: 20, net: -20, count: 0 },
     ])
 
     const months = await request(app).get('/api/v1/accounting/summary?year=2025&group=month')
     expect(months.body.buckets).toEqual([
       { key: '2025-03', received: 150.3, refunded: 0, net: 150.3, count: 2 },
-      { key: '2025-04', received: 200, refunded: 20, net: 180, count: 2 },
+      { key: '2025-04', received: 200, refunded: 20, net: 180, count: 1 },
     ])
   })
 

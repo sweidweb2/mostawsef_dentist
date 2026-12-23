@@ -209,7 +209,7 @@ describe.skipIf(!hasDb)('appointment visits API (integration)', () => {
     expect(await getPrisma().work.count({ where: { id: workId } })).toBe(1)
   })
 
-  it('a work with payments stays with its patient', async () => {
+  it('a work with payments stays with its patient and doctor', async () => {
     const workId = await newWork()
     const paid = await request(app)
       .post(`/api/v1/works/${workId}/payments`)
@@ -221,10 +221,17 @@ describe.skipIf(!hasDb)('appointment visits API (integration)', () => {
       .send({ patientId: otherPatientId })
     expect(moved.status).toBe(409)
     expect(moved.body.code).toBe('WORK_HAS_PAYMENTS')
-    // The doctor can still change (nothing links the work to an appointment).
+    // Accounting counts the money per doctor: it can't move to another one either.
     const redoctored = await request(app)
       .patch(`/api/v1/works/${workId}`)
       .send({ doctorId: otherDoctorId })
-    expect(redoctored.status).toBe(200)
+    expect(redoctored.status).toBe(409)
+    expect(redoctored.body.code).toBe('WORK_HAS_PAYMENTS')
+    // Unpaid works still move freely.
+    const unpaid = await newWork()
+    const free = await request(app)
+      .patch(`/api/v1/works/${unpaid}`)
+      .send({ doctorId: otherDoctorId })
+    expect(free.status).toBe(200)
   })
 })

@@ -13,6 +13,13 @@ export const thisMonthKey = (now: Date) => monthKey(now.getFullYear(), now.getMo
 /** `YYYY-MM` → `[year, month 1–12]`. */
 export const parseMonthKey = (key: string) => key.split('-').map(Number) as [number, number]
 
+/** The key when it is a real month (`YYYY-MM`, month 1-12, year 2000-2100), else null. */
+export function validMonthKey(value: string | null): string | null {
+  if (!value || !/^\d{4}-\d{2}$/.test(value)) return null
+  const [year, month] = parseMonthKey(value)
+  return year >= 2000 && year <= 2100 && month >= 1 && month <= 12 ? value : null
+}
+
 /** The local Date of a `YYYY-MM-DD` / `YYYY-MM` key (noon, so no DST edge). */
 export function dateOf(key: string): Date {
   const [year, month, day = 1] = key.split('-').map(Number) as [number, number, number?]

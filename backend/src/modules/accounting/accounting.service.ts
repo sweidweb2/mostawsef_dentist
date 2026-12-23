@@ -16,14 +16,18 @@ export type AccountingService = {
   period: (query: PeriodQuery) => Promise<AccountingPeriod>
 }
 
-/** Running totals in whole cents (exact), turned into dollars at the end. */
+/** Running totals in whole cents (exact), turned into dollars at the end; `count` = payments. */
 type Tally = { received: number; refunded: number; count: number }
 
 const emptyTally = (): Tally => ({ received: 0, refunded: 0, count: 0 })
 
 function add(tally: Tally, type: DaySum['type'], amountCents: number, count = 1) {
-  if (type === 'REFUND') tally.refunded += amountCents
-  else tally.received += amountCents
+  // Refunds lower the net but are not payments: the count is shown as "Payments: N".
+  if (type === 'REFUND') {
+    tally.refunded += amountCents
+    return
+  }
+  tally.received += amountCents
   tally.count += count
 }
 

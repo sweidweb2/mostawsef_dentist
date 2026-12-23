@@ -25,6 +25,7 @@ import {
   parseMonthKey,
   thisMonthKey,
   todayKey,
+  validMonthKey,
 } from '../accounting/calendar'
 import { accountingPeriodPath } from '../paths'
 import { formatPrice } from '../settings/price'
@@ -52,18 +53,18 @@ export function AccountingPage() {
   const [params, setParams] = useSearchParams()
 
   const now = new Date()
-  // Locked to the year we are in for now; the carousel is ready for more years later.
-  const year = now.getFullYear()
   const view: AccountingGroup = isGroup(params.get('view'))
     ? (params.get('view') as AccountingGroup)
     : 'day'
-  const requestedMonth = params.get('month')
+  // The month in the URL when it is a real one of this year or before (a day or month of last
+  // year links back to it, e.g. in January); else this month.
+  const requestedMonth = validMonthKey(params.get('month'))
   const month =
-    requestedMonth &&
-    /^\d{4}-\d{2}$/.test(requestedMonth) &&
-    parseMonthKey(requestedMonth)[0] === year
+    requestedMonth && parseMonthKey(requestedMonth)[0] <= now.getFullYear()
       ? requestedMonth
       : thisMonthKey(now)
+  // The carousel's arrows stay locked for now: the year is the one of the month shown.
+  const year = parseMonthKey(month)[0]
 
   const summary = useQuery({
     queryKey: queryKeys.accounting.summary(year, view),

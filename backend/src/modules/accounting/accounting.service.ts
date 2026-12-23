@@ -63,12 +63,13 @@ export function createAccountingService(repository: AccountingRepository): Accou
       if (!range) throw validationError('Period must be YYYY-MM-DD or YYYY-MM', { field: 'period' })
       const { from, to } = range
       const { doctorId } = query
-      const [sums, works, rows, doctors] = await Promise.all([
-        repository.sumByDay(from, to, doctorId),
-        repository.countWorks(from, to, doctorId),
-        repository.findWorks(from, to, query.page, query.limit, doctorId),
-        repository.findDoctors(from, to),
-      ])
+      // One snapshot: the totals, the page of works and the doctors agree with each other.
+      const { sums, works, rows, doctors } = await repository.snapshot(async (r) => ({
+        sums: await r.sumByDay(from, to, doctorId),
+        works: await r.countWorks(from, to, doctorId),
+        rows: await r.findWorks(from, to, query.page, query.limit, doctorId),
+        doctors: await r.findDoctors(from, to),
+      }))
       const total = emptyTally()
       for (const sum of sums) add(total, sum.type, sum.cents, sum.count)
 

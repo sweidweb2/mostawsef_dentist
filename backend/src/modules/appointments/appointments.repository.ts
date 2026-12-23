@@ -70,6 +70,9 @@ export type SlotBusy = 'patient-busy' | 'doctor-busy'
  */
 type SlotGuard = { checkSlot?: boolean }
 
+/** What an update writes, decided from the row as it is under the lock. */
+export type UpdatePlan = { write: AppointmentWrite; guard?: { noVisits?: boolean } & SlotGuard }
+
 export type AppointmentsRepository = {
   /** Appointments with `from <= date < to`, ordered by start. */
   findInRange: (from: string, to: string) => Promise<Appointment[]>
@@ -85,14 +88,16 @@ export type AppointmentsRepository = {
     guard?: SlotGuard,
   ) => Promise<Appointment | 'file-number-taken' | SlotBusy>
   /**
-   * null when the row no longer exists. With `noVisits`, the row is locked and the write refused
-   * (`'has-visits'`) when works are linked to it — a parallel link waits on the same lock.
+   * Locks the row, reads it, and lets `plan` decide the write from that current row — so two
+   * parallel edits queue up and the second one builds on the first instead of overwriting it.
+   * `plan` may throw (validation) to write nothing. null when the row no longer exists. With
+   * `noVisits` the write is refused (`'has-visits'`) when works are linked — a parallel link waits
+   * on the same lock. `current` is the row as it was just before the write.
    */
   update: (
     id: string,
-    input: AppointmentWrite,
-    guard?: { noVisits?: boolean } & SlotGuard,
-  ) => Promise<Appointment | null | 'has-visits' | SlotBusy>
+    plan: (current: Appointment) => UpdatePlan,
+  ) => Promise<{ current: Appointment; result: Appointment | 'has-visits' | SlotBusy } | null>
   /** Refused (`'has-visits'`) while works are linked: the link is the record of what was done. */
   delete: (id: string) => Promise<'deleted' | 'not-found' | 'has-visits'>
   /** PENDING visits whose end is at or before `now` (local wall clock) → COMPLETED. */
@@ -200,18 +205,22 @@ export function createAppointmentsRepository(): AppointmentsRepository {
         throw error
       }
     },
-    async update(id, input, guard) {
+    async update(id, plan) {
       return prisma.$transaction(async (tx) => {
         if (!(await lockAppointment(tx, id))) return null
+        const current = toAppointment(
+          await tx.appointment.findUniqueOrThrow({ where: { id }, include }),
+        )
+        const { write, guard } = plan(current)
         if (guard?.noVisits && (await tx.visit.count({ where: { appointmentId: id } })) > 0) {
-          return 'has-visits' as const
+          return { current, result: 'has-visits' as const }
         }
         if (guard?.checkSlot) {
-          const busy = await slotBusyTx(tx, input, input, id)
-          if (busy) return busy
+          const busy = await slotBusyTx(tx, write, write, id)
+          if (busy) return { current, result: busy }
         }
-        const row = await tx.appointment.update({ where: { id }, data: toData(input), include })
-        return toAppointment(row)
+        const row = await tx.appointment.update({ where: { id }, data: toData(write), include })
+        return { current, result: toAppointment(row) }
       })
     },
     async delete(id) {

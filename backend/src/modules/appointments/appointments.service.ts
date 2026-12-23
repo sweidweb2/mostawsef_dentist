@@ -37,6 +37,9 @@ const PATIENT_OPTIONS_LIMIT = 20
 const isVisitStatus = (status: AppointmentStatus) =>
   (VISIT_STATUSES as readonly AppointmentStatus[]).includes(status)
 
+const isSlotBusy = (result: unknown): result is SlotBusy =>
+  result === 'patient-busy' || result === 'doctor-busy'
+
 const appointmentNotFound = () => notFound('Appointment not found', 'APPOINTMENT_NOT_FOUND')
 
 export function createAppointmentsService(
@@ -79,19 +82,14 @@ export function createAppointmentsService(
    * repository checks it in the same transaction as the write (`checkSlot`).
    */
   function assertSlotFree<T>(result: T | SlotBusy): T {
+    if (!isSlotBusy(result)) return result
     if (result === 'patient-busy') {
       throw conflict(
         'This patient already has an appointment at this time',
         'APPOINTMENT_PATIENT_BUSY',
       )
     }
-    if (result === 'doctor-busy') {
-      throw conflict(
-        'This doctor already has an appointment at this time',
-        'APPOINTMENT_DOCTOR_BUSY',
-      )
-    }
-    return result as T
+    throw conflict('This doctor already has an appointment at this time', 'APPOINTMENT_DOCTOR_BUSY')
   }
 
   function completePast() {
@@ -156,43 +154,49 @@ export function createAppointmentsService(
     },
 
     async update(id, input) {
-      const current = await repository.findById(id)
-      if (!current) throw appointmentNotFound()
-      await assertRefs(input, current.doctorId)
-      const changesPeople =
-        (input.patientId !== undefined && input.patientId !== current.patientId) ||
-        (input.doctorId !== undefined && input.doctorId !== current.doctorId)
+      const before = await repository.findById(id)
+      if (!before) throw appointmentNotFound()
+      await assertRefs(input, before.doctorId)
 
-      const { slot, slotChanged } = mergeSlot(current, input)
-      if (slot.endTime <= slot.startTime) {
-        throw validationError('End time must be after start time', { field: 'endTime' })
-      }
+      // Decided from the row as it is under the lock (not from `before`), so a parallel edit of
+      // the same appointment is built on instead of silently overwritten.
+      let changesPeople = false
+      const outcome = await repository.update(id, (current) => {
+        changesPeople =
+          (input.patientId !== undefined && input.patientId !== current.patientId) ||
+          (input.doctorId !== undefined && input.doctorId !== current.doctorId)
 
-      const next: AppointmentWrite = {
-        ...slot,
-        patientId: input.patientId ?? current.patientId,
-        doctorId: input.doctorId ?? current.doctorId,
-        notes: input.notes === undefined ? current.notes : input.notes,
-        status: finalStatus({
-          slot,
-          previous: current.status,
-          requested: input.status,
-          slotChanged,
-          now: clock(),
-        }),
-      }
-      // Only what moved is checked, so an old overlap doesn't block editing the notes.
-      const checkSlot =
-        isVisitStatus(next.status) &&
-        (slotChanged || changesPeople || next.status !== current.status)
-      // Linked works belong to the patient and the doctor, and say the visit took place: moving
-      // the appointment to someone else, or closing it as cancelled / missed, would contradict
-      // them. Checked under the row lock, so a parallel link can't slip in between.
-      const closes = next.status !== current.status && !isVisitStatus(next.status)
-      const updated = assertSlotFree(
-        await repository.update(id, next, { noVisits: changesPeople || closes, checkSlot }),
-      )
-      if (!updated) throw appointmentNotFound()
+        const { slot, slotChanged } = mergeSlot(current, input)
+        if (slot.endTime <= slot.startTime) {
+          throw validationError('End time must be after start time', { field: 'endTime' })
+        }
+
+        const next: AppointmentWrite = {
+          ...slot,
+          patientId: input.patientId ?? current.patientId,
+          doctorId: input.doctorId ?? current.doctorId,
+          notes: input.notes === undefined ? current.notes : input.notes,
+          status: finalStatus({
+            slot,
+            previous: current.status,
+            requested: input.status,
+            slotChanged,
+            now: clock(),
+          }),
+        }
+        // Only what moved is checked, so an old overlap doesn't block editing the notes.
+        const checkSlot =
+          isVisitStatus(next.status) &&
+          (slotChanged || changesPeople || next.status !== current.status)
+        // Linked works belong to the patient and the doctor, and say the visit took place: moving
+        // the appointment to someone else, or closing it as cancelled / missed, would contradict
+        // them. Checked under the row lock, so a parallel link can't slip in between.
+        const closes = next.status !== current.status && !isVisitStatus(next.status)
+        return { write: next, guard: { noVisits: changesPeople || closes, checkSlot } }
+      })
+      if (!outcome) throw appointmentNotFound()
+      const { current } = outcome
+      const updated = assertSlotFree(outcome.result)
       if (updated === 'has-visits') {
         throw changesPeople
           ? conflict(

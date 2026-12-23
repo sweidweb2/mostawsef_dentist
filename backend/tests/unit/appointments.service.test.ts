@@ -77,14 +77,16 @@ function fakeRepository() {
       rows.set(row.id, row)
       return row
     },
-    async update(id, input, guard) {
-      if (!rows.has(id)) return null
-      if (guard?.noVisits && (visits.get(id) ?? 0) > 0) return 'has-visits'
-      const taken = guard?.checkSlot ? busy(input, input, id) : null
-      if (taken) return taken
-      const row = toRow(id, input)
+    async update(id, plan) {
+      const current = rows.get(id)
+      if (!current) return null
+      const { write, guard } = plan(current)
+      if (guard?.noVisits && (visits.get(id) ?? 0) > 0) return { current, result: 'has-visits' }
+      const taken = guard?.checkSlot ? busy(write, write, id) : null
+      if (taken) return { current, result: taken }
+      const row = toRow(id, write)
       rows.set(id, row)
-      return row
+      return { current, result: row }
     },
     async delete(id) {
       if (!rows.has(id)) return 'not-found'
@@ -315,6 +317,48 @@ describe('appointments service', () => {
     const free = await service.create({ ...base, ...slot, startTime: '11:00', endTime: '11:30' })
     const moved = await service.update(free.id, { patientId: 'p2', doctorId: 'd2' })
     expect(moved).toMatchObject({ patientId: 'p2', doctorId: 'd2' })
+  })
+
+  describe('parallel edits of the same appointment', () => {
+    /** The row this request read before another edit committed (what it saw at its start). */
+    async function staleRead(id: string, change: Partial<Appointment>) {
+      const seen = fake.rows.get(id)!
+      fake.rows.set(id, { ...seen, ...change })
+      fake.repo.findById = async () => seen
+    }
+
+    it('builds on the other edit instead of writing back what it read first', async () => {
+      const a = await service.create({
+        ...base,
+        date: '2026-12-23',
+        startTime: '09:00',
+        endTime: '09:30',
+      })
+      await staleRead(a.id, { doctorId: 'd2', notes: 'from the other edit' })
+
+      const moved = await service.update(a.id, { endTime: '10:00' })
+
+      expect(moved).toMatchObject({
+        endTime: '10:00',
+        doctorId: 'd2',
+        notes: 'from the other edit',
+      })
+    })
+
+    it('judges "changes the doctor" against the current row (works linked meanwhile)', async () => {
+      const a = await service.create({
+        ...base,
+        date: '2026-12-23',
+        startTime: '09:00',
+        endTime: '09:30',
+      })
+      // Meanwhile: the doctor became d2 and a d2 work was linked. This request still sees d1.
+      await staleRead(a.id, { doctorId: 'd2' })
+      fake.visits.set(a.id, 1)
+
+      await expectAppError(service.update(a.id, { doctorId: 'd1' }), 409)
+      expect(fake.rows.get(a.id)!.doctorId).toBe('d2')
+    })
   })
 
   it('refuses to cancel or mark missed an appointment with linked works (409)', async () => {

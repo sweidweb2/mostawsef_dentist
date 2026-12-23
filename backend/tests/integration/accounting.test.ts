@@ -129,6 +129,51 @@ describe.skipIf(!hasDb)('accounting API (integration)', () => {
     expect(paged.body.rows.meta).toEqual({ page: 2, limit: 1, total: 2 })
   })
 
+  it('a period filtered by doctor has only that doctor’s works and totals', async () => {
+    const rami = doctorId
+    const ramiWork = await workWith(100, [{ amount: 100, paidAt: '2025-04-10' }])
+    doctorId = (await getPrisma().doctor.create({ data: { name: 'Dr. Lina' } })).id
+    const lina = doctorId
+    const linaWork = await workWith(60, [
+      { amount: 60, paidAt: '2025-04-12' },
+      { amount: 10, paidAt: '2025-04-13', refund: true },
+    ])
+    // A doctor without money in April is not a choice.
+    doctorId = (await getPrisma().doctor.create({ data: { name: 'Dr. Adam' } })).id
+    await workWith(30, [{ amount: 30, paidAt: '2025-05-02' }])
+
+    const all = await request(app).get('/api/v1/accounting/period?period=2025-04')
+    expect(all.body.totals).toEqual({ received: 160, refunded: 10, net: 150, count: 2, works: 2 })
+    expect(all.body.doctors).toEqual([
+      { id: lina, name: 'Dr. Lina' },
+      { id: rami, name: 'Dr. Rami' },
+    ])
+
+    const onlyLina = await request(app).get(
+      `/api/v1/accounting/period?period=2025-04&doctorId=${lina}`,
+    )
+    expect(onlyLina.status).toBe(200)
+    expect(onlyLina.body.totals).toEqual({
+      received: 60,
+      refunded: 10,
+      net: 50,
+      count: 1,
+      works: 1,
+    })
+    expect(onlyLina.body.rows.data.map((r: { work: { id: string } }) => r.work.id)).toEqual([
+      linaWork,
+    ])
+    // The choices stay the same while filtering.
+    expect(onlyLina.body.doctors).toHaveLength(2)
+
+    const onlyRami = await request(app).get(
+      `/api/v1/accounting/period?period=2025-04-10&doctorId=${rami}`,
+    )
+    expect(onlyRami.body.rows.data.map((r: { work: { id: string } }) => r.work.id)).toEqual([
+      ramiWork,
+    ])
+  })
+
   it('refuses bad periods and years', async () => {
     for (const q of ['period=2025-02-30', 'period=2025-13', 'period=april', 'period=']) {
       expect((await request(app).get(`/api/v1/accounting/period?${q}`)).status).toBe(400)

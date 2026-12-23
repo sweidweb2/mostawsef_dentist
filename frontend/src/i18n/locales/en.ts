@@ -132,6 +132,8 @@ export const en = {
     notYet: 'Not yet',
     back: 'Back to accounting',
     invalidPeriod: 'This day or month does not exist.',
+    doctorFilter: 'Doctor',
+    allDoctors: 'All doctors',
     stats: {
       received: 'Received',
       refunded: 'Refunded',

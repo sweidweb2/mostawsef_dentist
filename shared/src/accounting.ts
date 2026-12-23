@@ -1,3 +1,4 @@
+import type { DoctorOption } from './appointments.js'
 import type { Page } from './page.js'
 import type { Payment, Work } from './works.js'
 
@@ -36,7 +37,10 @@ export type AccountingWorkRow = AccountingTotals & {
   payments: Payment[]
 }
 
-/** A day or month in detail: its totals, and its works (paged, newest work first). */
+/**
+ * A day or month in detail: its totals, and its works (paged, newest work first). With a
+ * `doctorId` filter, totals and works are that doctor's only.
+ */
 export type AccountingPeriod = {
   /** First day, `YYYY-MM-DD`. */
   from: string
@@ -44,6 +48,8 @@ export type AccountingPeriod = {
   to: string
   totals: AccountingTotals & { works: number }
   rows: Page<AccountingWorkRow>
+  /** Doctors with money in the period (ignores the doctor filter), by name — the filter's choices. */
+  doctors: DoctorOption[]
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')

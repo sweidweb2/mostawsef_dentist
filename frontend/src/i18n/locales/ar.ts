@@ -130,6 +130,8 @@ export const ar: Messages = {
     notYet: 'لم يحن بعد',
     back: 'العودة إلى المحاسبة',
     invalidPeriod: 'هذا اليوم أو الشهر غير موجود.',
+    doctorFilter: 'الطبيب',
+    allDoctors: 'كل الأطباء',
     stats: {
       received: 'المستلم',
       refunded: 'المسترد',

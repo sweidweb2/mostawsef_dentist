@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
 import {
@@ -10,7 +10,7 @@ import {
   Undo2,
   Wallet,
 } from 'lucide-react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 
 import { DataTablePagination, StatCard, TableBodyState } from '@/components/data-table'
 import { AsyncState } from '@/components/feedback'
@@ -18,12 +18,15 @@ import { PageContainer, PageHeader } from '@/components/layout'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Table, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { useI18n } from '@/i18n'
 import { queryKeys } from '@/lib/query'
 import { type AccountingWorkRow, getAccountingPeriod, periodRange } from '@/services/accounting'
+import type { DoctorOption } from '@/services/appointments'
 
 import { dateOf, isDayKey } from '../accounting/calendar'
+import { useDoctors } from '../doctors/useDoctors'
 import { CLINIC_PATHS, patientPath } from '../paths'
 import { formatDateKey } from '../patients/format'
 import { formatPrice } from '../settings/price'
@@ -47,21 +50,65 @@ export function AccountingPeriodPage() {
     : t('accounting.title')
   useDocumentTitle(`${title} · ${t('accounting.title')}`)
 
+  // The doctor filter lives in the URL (`?doctor=<id>`), so a reload or a shared link keeps it.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const doctorId = searchParams.get('doctor') || undefined
+  const { doctors: allDoctors, isLoading: doctorsLoading, error: doctorsError } = useDoctors()
+  // A filter on a doctor that doesn't exist (an old or edited link) is dropped, so the page
+  // never shows a filtered view with no tab selected. A filtered period waits for the doctors
+  // (if they fail to load, the filter is kept and the server decides).
+  const unknownDoctor =
+    doctorId !== undefined &&
+    !doctorsLoading &&
+    !doctorsError &&
+    !allDoctors.some((d) => d.id === doctorId)
+  const waitsForDoctors = doctorId !== undefined && (doctorsLoading || unknownDoctor)
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(20)
-  const params = { period, page, limit }
+  const params = { period, page, limit, doctorId }
   const data = useQuery({
     queryKey: queryKeys.accounting.period(params),
     queryFn: ({ signal }) => getAccountingPeriod(params, signal),
     placeholderData: keepPreviousData,
-    enabled: isValid,
+    enabled: isValid && !waitsForDoctors,
   })
   const totals = data.data?.totals
+
+  function filterDoctor(id: string) {
+    setPage(1)
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (id) next.set('doctor', id)
+        else next.delete('doctor')
+        return next
+      },
+      { replace: true },
+    )
+  }
+  useEffect(() => {
+    if (!unknownDoctor) return
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        next.delete('doctor')
+        return next
+      },
+      { replace: true },
+    )
+  }, [unknownDoctor, setSearchParams])
+
+  // The filtered doctor stays a tab even with no money in the period (its totals are zeros).
+  const doctorTabs =
+    data.data && doctorId && !data.data.doctors.some((d) => d.id === doctorId)
+      ? [...data.data.doctors, ...allDoctors.filter((d) => d.id === doctorId)]
+      : data.data?.doctors
   const money = (n: number) => formatPrice(n, intl)
 
-  // Back to the same view: a day returns to its month's days, a month to the months.
+  // Back to the same view: a day returns to its month's days, a month to the months (of its
+  // year, which may be last year's).
   const back = `${CLINIC_PATHS.accounting}?${
-    isDay ? `view=day&month=${period.slice(0, 7)}` : 'view=month'
+    isDay ? `view=day&month=${period.slice(0, 7)}` : `view=month&month=${period}`
   }`
 
   return (
@@ -76,6 +123,7 @@ export function AccountingPeriodPage() {
         <p className="text-sm text-muted-foreground">{t('accounting.invalidPeriod')}</p>
       ) : (
         <>
+          <DoctorTabs doctors={doctorTabs} value={doctorId ?? ''} onChange={filterDoctor} />
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <StatCard
               label={t('accounting.stats.net')}
@@ -103,7 +151,10 @@ export function AccountingPeriodPage() {
             error={data.isFetching ? undefined : (data.error ?? undefined)}
             onRetry={() => void data.refetch()}
           >
-            <PeriodTable rows={data.data?.rows.data} isLoading={data.isFetching} />
+            <PeriodTable
+              rows={data.data?.rows.data}
+              isLoading={data.isFetching || waitsForDoctors}
+            />
             {data.data && data.data.rows.meta.total > 0 ? (
               <DataTablePagination
                 page={page}
@@ -120,6 +171,41 @@ export function AccountingPeriodPage() {
         </>
       )}
     </PageContainer>
+  )
+}
+
+/**
+ * All doctors, or one: the doctors who had money in the period (a filtered doctor stays listed).
+ * Hidden only when nobody had money in the period.
+ */
+function DoctorTabs({
+  doctors,
+  value,
+  onChange,
+}: {
+  doctors: DoctorOption[] | undefined
+  value: string
+  onChange: (doctorId: string) => void
+}) {
+  const { t } = useI18n()
+  if (!doctors || (doctors.length === 0 && !value)) return null
+  return (
+    <Tabs value={value} onValueChange={(v) => onChange(v as string)} className="mb-4 items-center">
+      {/* Many doctors wrap onto more lines (no scrollbar). */}
+      <TabsList
+        aria-label={t('accounting.doctorFilter')}
+        className="max-w-full flex-wrap group-data-horizontal/tabs:h-auto"
+      >
+        <TabsTrigger value="" className="h-7 flex-none">
+          {t('accounting.allDoctors')}
+        </TabsTrigger>
+        {doctors.map((doctor) => (
+          <TabsTrigger key={doctor.id} value={doctor.id} className="h-7 flex-none">
+            {doctor.name}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
   )
 }
 

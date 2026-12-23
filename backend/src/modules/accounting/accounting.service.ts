@@ -62,10 +62,12 @@ export function createAccountingService(repository: AccountingRepository): Accou
       const range = periodRange(query.period)
       if (!range) throw validationError('Period must be YYYY-MM-DD or YYYY-MM', { field: 'period' })
       const { from, to } = range
-      const [sums, works, rows] = await Promise.all([
-        repository.sumByDay(from, to),
-        repository.countWorks(from, to),
-        repository.findWorks(from, to, query.page, query.limit),
+      const { doctorId } = query
+      const [sums, works, rows, doctors] = await Promise.all([
+        repository.sumByDay(from, to, doctorId),
+        repository.countWorks(from, to, doctorId),
+        repository.findWorks(from, to, query.page, query.limit, doctorId),
+        repository.findDoctors(from, to),
       ])
       const total = emptyTally()
       for (const sum of sums) add(total, sum.type, sum.cents, sum.count)
@@ -80,6 +82,7 @@ export function createAccountingService(repository: AccountingRepository): Accou
         to,
         totals: { ...toTotals(total), works },
         rows: toPage(items, works, query),
+        doctors,
       }
     },
   }

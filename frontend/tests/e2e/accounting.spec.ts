@@ -109,18 +109,42 @@ async function mockAccountingApi(page: Page) {
     const group = new URL(route.request().url()).searchParams.get('group') as 'day' | 'month'
     return route.fulfill({ json: SUMMARY[group] })
   })
+  const doctorIds: Array<string | null> = []
   await page.route(/\/api\/v1\/accounting\/period\?/, (route) => {
-    const period = new URL(route.request().url()).searchParams.get('period')!
+    const url = new URL(route.request().url())
+    const period = url.searchParams.get('period')!
+    const doctorId = url.searchParams.get('doctorId')
     periods.push(period)
+    doctorIds.push(doctorId)
+    // Dr. Sami (d1) has the one work; Dr. Rami (d2) had only a refund in the period.
+    const onlyRami = doctorId === 'd2'
     const body: AccountingPeriod = {
       from: period.length === 10 ? period : `${period}-01`,
       to: '',
-      totals: { ...totals(280, 0, 2), works: 1 },
-      rows: { data: [row], meta: { page: 1, limit: 20, total: 1 } },
+      totals: onlyRami ? { ...totals(0, 20, 1), works: 0 } : { ...totals(280, 0, 2), works: 1 },
+      rows: onlyRami
+        ? { data: [], meta: { page: 1, limit: 20, total: 0 } }
+        : { data: [row], meta: { page: 1, limit: 20, total: 1 } },
+      doctors: [
+        { id: 'd2', name: 'Dr. Rami' },
+        { id: 'd1', name: 'Dr. Sami' },
+      ],
     }
     return route.fulfill({ json: body })
   })
-  return { periods }
+  return { periods, doctorIds }
+}
+
+/** The clinic's doctors (the period page names a filtered doctor without money from it). */
+async function mockDoctors(page: Page, doctors: Array<{ id: string; name: string }>) {
+  await page.route(/\/api\/v1\/doctors(\?.*)?$/, (route) =>
+    route.fulfill({
+      json: {
+        data: doctors.map((d) => ({ ...d, phone: null, createdAt: '', updatedAt: '' })),
+        meta: { page: 1, limit: 100, total: doctors.length },
+      },
+    }),
+  )
 }
 
 async function openAccounting(page: Page, query = '') {
@@ -229,6 +253,84 @@ test.describe('clinic: accounting', () => {
 
     await page.getByRole('link', { name: 'Back to accounting' }).click()
     await expect(page).toHaveURL(/view=day&month=2026-12/)
+  })
+
+  test('a period filtered by doctor with tabs; the filter is kept in the URL', async ({ page }) => {
+    const api = await mockAccountingApi(page)
+    await mockDoctors(page, [
+      { id: 'd1', name: 'Dr. Sami' },
+      { id: 'd2', name: 'Dr. Rami' },
+    ])
+    await page.clock.setFixedTime(NOW)
+    await page.goto('/clinic/accounting/2026-12')
+
+    const tabs = page.getByRole('tablist', { name: 'Doctor' })
+    await expect(tabs.getByRole('tab')).toHaveText(['All doctors', 'Dr. Rami', 'Dr. Sami'])
+    await expect(tabs.getByRole('tab', { name: 'All doctors' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    const table = page.getByRole('table', { name: 'Works paid in this period' })
+    await expect(table.locator('[data-work="w1"]')).toBeVisible()
+
+    await tabs.getByRole('tab', { name: 'Dr. Rami' }).click()
+    await expect(page).toHaveURL(/\/clinic\/accounting\/2026-12\?doctor=d2$/)
+    await expect.poll(() => api.doctorIds.at(-1)).toBe('d2')
+    const stats = page.locator('[data-slot="stat-card"]')
+    await expect(stats.filter({ hasText: 'Refunded' })).toContainText('$20')
+    await expect(table.locator('[data-work="w1"]')).toBeHidden()
+
+    await page.reload()
+    await expect(tabs.getByRole('tab', { name: 'Dr. Rami' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+
+    await tabs.getByRole('tab', { name: 'All doctors' }).click()
+    await expect(page).toHaveURL(/\/clinic\/accounting\/2026-12$/)
+    await expect(table.locator('[data-work="w1"]')).toBeVisible()
+  })
+
+  test('a filtered doctor without money stays a selected tab; an unknown one is dropped', async ({
+    page,
+  }) => {
+    const api = await mockAccountingApi(page)
+    await mockDoctors(page, [
+      { id: 'd1', name: 'Dr. Sami' },
+      { id: 'd2', name: 'Dr. Rami' },
+      { id: 'd3', name: 'Dr. Lina' },
+    ])
+    await page.clock.setFixedTime(NOW)
+    await page.goto('/clinic/accounting/2026-12?doctor=d3')
+    const tabs = page.getByRole('tablist', { name: 'Doctor' })
+    await expect(tabs.getByRole('tab', { name: 'Dr. Lina' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await expect.poll(() => api.doctorIds.at(-1)).toBe('d3')
+
+    await page.goto('/clinic/accounting/2026-12?doctor=gone')
+    await expect(page).toHaveURL(/\/clinic\/accounting\/2026-12$/)
+    await expect(tabs.getByRole('tab', { name: 'All doctors' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(api.doctorIds).not.toContain('gone')
+  })
+
+  test('a month goes back to the months of its own year; a bad month in the URL is ignored', async ({
+    page,
+  }) => {
+    await mockAccountingApi(page)
+    await page.clock.setFixedTime(NOW)
+    await page.goto('/clinic/accounting/2025-12')
+    await page.getByRole('link', { name: 'Back to accounting' }).click()
+    await expect(page).toHaveURL(/view=month&month=2025-12/)
+    await expect(page.getByRole('group', { name: 'Year' })).toContainText('2025')
+
+    await page.goto('/clinic/accounting?view=day&month=2026-13')
+    await expect(page.getByRole('group', { name: 'Year' })).toContainText('2026')
+    await expect(page.getByRole('heading', { level: 2, name: 'December 2026' })).toBeVisible()
   })
 
   test('a period that does not exist says so', async ({ page }) => {

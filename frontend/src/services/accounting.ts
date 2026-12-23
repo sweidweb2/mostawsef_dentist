@@ -22,9 +22,9 @@ export function getAccountingSummary(year: number, group: AccountingGroup, signa
   })
 }
 
-/** One day (`YYYY-MM-DD`) or month (`YYYY-MM`): totals and its works, paged. */
+/** One day (`YYYY-MM-DD`) or month (`YYYY-MM`): totals and its works, paged; one doctor's if given. */
 export function getAccountingPeriod(
-  params: { period: string; page: number; limit: number },
+  params: { period: string; page: number; limit: number; doctorId?: string },
   signal?: AbortSignal,
 ) {
   return apiRequest<AccountingPeriod>(`${BASE}/period?${toQueryString(params)}`, { signal })

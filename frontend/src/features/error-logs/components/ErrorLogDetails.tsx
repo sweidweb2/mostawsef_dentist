@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, Loader2, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { CodeBlock, DetailList, formatDateTime } from '@/components/data-table'
+import { AsyncState } from '@/components/feedback'
 import { Button } from '@/components/ui/button'
 import {
   Sheet,
@@ -47,6 +48,7 @@ export function ErrorLogDetails({ log, onClose, onChanged }: ErrorLogDetailsProp
 
 function ErrorLogPanel({ row, onChanged }: { row: ErrorLogListItem; onChanged: () => void }) {
   // The list row shows at once; the detail request adds the stack, the context and who hit it.
+  const queryClient = useQueryClient()
   const detail = useQuery({
     queryKey: queryKeys.errorLogs.detail(row.id),
     queryFn: ({ signal }) => getErrorLog(row.id, signal),
@@ -64,7 +66,10 @@ function ErrorLogPanel({ row, onChanged }: { row: ErrorLogListItem; onChanged: (
     setIsSaving(true)
     try {
       const updated = await setErrorResolved(log.id, !isResolved)
-      setOverride({ ...updated, user: full?.user })
+      const next = { ...updated, user: full?.user }
+      setOverride(next)
+      // Reopening this record later must not show the pre-change copy while it reloads.
+      if (detail.data) queryClient.setQueryData(queryKeys.errorLogs.detail(log.id), next)
       toast.success(isResolved ? 'Error reopened' : 'Error marked as resolved')
       onChanged()
     } catch (error) {
@@ -95,7 +100,8 @@ function ErrorLogPanel({ row, onChanged }: { row: ErrorLogListItem; onChanged: (
             { label: 'HTTP status', value: log.status },
             {
               label: 'User',
-              value: reporter === undefined ? (log.userId ? '…' : null) : reporter,
+              value:
+                reporter === undefined ? (log.userId && detail.isPending ? '…' : null) : reporter,
             },
             { label: 'Request ID', value: log.requestId, mono: true },
             {
@@ -107,21 +113,26 @@ function ErrorLogPanel({ row, onChanged }: { row: ErrorLogListItem; onChanged: (
             { label: 'Log ID', value: log.id, mono: true },
           ]}
         />
-        {!full && detail.isPending ? (
-          <Skeleton className="h-40 w-full" aria-label="Loading details" />
-        ) : null}
-        {full?.stack ? (
-          <section className="flex flex-col gap-2">
-            <h3 className="text-sm font-medium">Stack trace</h3>
-            <CodeBlock label="Stack trace">{full.stack}</CodeBlock>
-          </section>
-        ) : null}
-        {full?.meta ? (
-          <section className="flex flex-col gap-2">
-            <h3 className="text-sm font-medium">Context</h3>
-            <CodeBlock label="Context">{JSON.stringify(full.meta, null, 2)}</CodeBlock>
-          </section>
-        ) : null}
+        {/* A failed detail request says so (with a retry) instead of looking like "no stack". */}
+        <AsyncState
+          isLoading={!full && detail.isPending}
+          error={!full && detail.isError && !detail.isFetching ? detail.error : undefined}
+          onRetry={() => void detail.refetch()}
+          loadingFallback={<Skeleton className="h-40 w-full" aria-label="Loading details" />}
+        >
+          {full?.stack ? (
+            <section className="flex flex-col gap-2">
+              <h3 className="text-sm font-medium">Stack trace</h3>
+              <CodeBlock label="Stack trace">{full.stack}</CodeBlock>
+            </section>
+          ) : null}
+          {full?.meta ? (
+            <section className="flex flex-col gap-2">
+              <h3 className="text-sm font-medium">Context</h3>
+              <CodeBlock label="Context">{JSON.stringify(full.meta, null, 2)}</CodeBlock>
+            </section>
+          ) : null}
+        </AsyncState>
       </div>
 
       <SheetFooter>

@@ -211,6 +211,34 @@ test.describe('monitoring: activity logs', () => {
     await expect(details.getByLabel('Context')).toContainText('wrong-password')
     await expect(details).toContainText('Playwright')
   })
+
+  test('a failed details request says so and can be retried', async ({ page }) => {
+    await mockAuthApi(page)
+    await mockLogsApi(page)
+    let fail = true
+    // Registered last, so it wins over the detail mock while `fail` is set.
+    await page.route(
+      (url) => url.pathname.endsWith('/api/v1/activity-logs/act_5'),
+      async (route) => {
+        if (!fail) return route.fallback()
+        await route.fulfill({
+          status: 500,
+          json: { error: { code: 'INTERNAL_ERROR', message: 'Detail unavailable' } },
+        })
+      },
+    )
+    await openMonitoringPage(page, 'Activity logs')
+
+    await page.getByRole('button', { name: 'View details of auth.login' }).first().click()
+    const details = page.getByRole('dialog')
+    await expect(details).toContainText('req_5')
+    const retry = details.getByRole('button', { name: 'Try again' })
+    await expect(retry).toBeVisible()
+    fail = false
+    await retry.click()
+    await expect(details.getByLabel('Context')).toContainText('wrong-password')
+    await expect(details).toContainText('Playwright')
+  })
 })
 
 test.describe('monitoring: system errors', () => {

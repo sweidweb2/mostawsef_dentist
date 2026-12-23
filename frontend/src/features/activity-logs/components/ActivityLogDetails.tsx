@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { CodeBlock, DetailList, formatDateTime } from '@/components/data-table'
+import { AsyncState } from '@/components/feedback'
 import {
   Sheet,
   SheetContent,
@@ -60,15 +61,20 @@ function ActivityLogPanel({ row }: { row: ActivityLogListItem }) {
             { label: 'Log ID', value: log.id, mono: true },
           ]}
         />
-        {!full && detail.isPending ? (
-          <Skeleton className="h-24 w-full" aria-label="Loading details" />
-        ) : null}
-        {full?.meta ? (
-          <section className="flex flex-col gap-2">
-            <h3 className="text-sm font-medium">Context</h3>
-            <CodeBlock label="Context">{JSON.stringify(full.meta, null, 2)}</CodeBlock>
-          </section>
-        ) : null}
+        {/* A failed detail request says so (with a retry) instead of looking like "no context". */}
+        <AsyncState
+          isLoading={detail.isPending}
+          error={detail.isError && !detail.isFetching ? detail.error : undefined}
+          onRetry={() => void detail.refetch()}
+          loadingFallback={<Skeleton className="h-24 w-full" aria-label="Loading details" />}
+        >
+          {full?.meta ? (
+            <section className="flex flex-col gap-2">
+              <h3 className="text-sm font-medium">Context</h3>
+              <CodeBlock label="Context">{JSON.stringify(full.meta, null, 2)}</CodeBlock>
+            </section>
+          ) : null}
+        </AsyncState>
       </div>
     </>
   )

@@ -11,6 +11,7 @@ import {
   updateAppointment,
   type UpdateAppointmentInput,
 } from '@/services/appointments'
+import { useAuthStore } from '@/stores/authStore'
 
 import { takePrefetched } from './prefetch'
 import { mergeSlot, resolveStatus } from './status'
@@ -62,6 +63,12 @@ export function clearAppointmentsCache() {
   rangeCache.clear()
   cacheEpoch++
 }
+
+// Signing out drops every cached API response (the query cache) so none of it reaches the next
+// user; this cache lives outside it, so it goes too.
+useAuthStore.subscribe((state, previous) => {
+  if (previous.user && !state.user) clearAppointmentsCache()
+})
 
 /**
  * Appointments of the visible range + optimistic create / update / delete.
@@ -145,6 +152,7 @@ export function useAppointments() {
 
       // A range seen before shows at once; a fresh one needs no request at all.
       const cached = force ? undefined : rangeCache.get(cacheKey(target))
+      const fromCache = cached !== undefined
       if (cached) {
         show(cached.data)
         setStatus('ready')
@@ -165,7 +173,10 @@ export function useAppointments() {
         show(data)
         setStatus('ready')
       } catch (error) {
-        if (ticket !== loadTicket.current || silent) return
+        if (ticket !== loadTicket.current) return
+        // A week shown from the cache stays on screen, but the user is told it may be out of date.
+        if (fromCache) toastError(error, 'appointments.toast.loadFailed')
+        if (silent) return
         setStatus('error')
         toastError(error, 'appointments.toast.loadFailed')
       } finally {

@@ -15,6 +15,7 @@ import { ApiError } from '@/services/api'
 import type { Appointment } from '@/services/appointments'
 import * as api from '@/services/appointments'
 import { toastApiError } from '@/services/toast'
+import { useAuthStore } from '@/stores/authStore'
 
 vi.mock('@/services/appointments', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/appointments')>()),
@@ -316,6 +317,30 @@ describe('useAppointments — range cache', () => {
     first.unmount()
 
     await renderLoaded([appt({ notes: 'saved' })])
+    expect(api.listAppointments).toHaveBeenCalledTimes(2)
+  })
+  it('a failed background reload keeps the cached range on screen and says so', async () => {
+    const first = await renderLoaded([appt()])
+    first.unmount()
+    vi.setSystemTime(NOW.getTime() + RANGE_FRESH_MS + 1)
+    vi.mocked(api.listAppointments).mockRejectedValue(new ApiError(500, 'boom'))
+
+    const again = renderHook(() => useAppointments())
+    act(() => again.result.current.showRange(RANGE))
+    await waitFor(() => expect(toastApiError).toHaveBeenCalledTimes(1))
+    expect(again.result.current.status).toBe('ready')
+    expect(find(again, 'a1')).toMatchObject({ id: 'a1' })
+  })
+
+  it('signing out clears the cache, so the next user reloads', async () => {
+    const first = await renderLoaded([appt()])
+    first.unmount()
+    act(() => {
+      useAuthStore.setState({ user: { id: 'u1' } as never })
+      useAuthStore.setState({ user: null })
+    })
+
+    await renderLoaded([appt()])
     expect(api.listAppointments).toHaveBeenCalledTimes(2)
   })
 })

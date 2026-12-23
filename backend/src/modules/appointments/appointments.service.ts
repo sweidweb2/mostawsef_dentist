@@ -1,7 +1,7 @@
 import { VISIT_STATUSES } from '../../../../shared/src/visits.js'
 import { conflict, notFound, validationError } from '../../errors/app-error.js'
 import { ActivityActions, type ActivityLogger } from '../activity-logs/index.js'
-import type { AppointmentsRepository, SlotBusy } from './appointments.repository.js'
+import type { AppointmentsRepository, WriteRefusal } from './appointments.repository.js'
 import type {
   CreateAppointmentBody,
   ListAppointmentsQuery,
@@ -38,8 +38,12 @@ const PATIENT_OPTIONS_LIMIT = 20
 const isVisitStatus = (status: AppointmentStatus) =>
   (VISIT_STATUSES as readonly AppointmentStatus[]).includes(status)
 
-const isSlotBusy = (result: unknown): result is SlotBusy =>
-  result === 'patient-busy' || result === 'doctor-busy'
+const isRefusal = (result: unknown): result is WriteRefusal =>
+  result === 'patient-busy' || result === 'doctor-busy' || result === 'doctor-inactive'
+
+const INACTIVE_DOCTOR = 'This doctor is inactive'
+const INACTIVE_DOCTOR_MOVE =
+  'This doctor is inactive: their appointments cannot be moved to a later time'
 
 const appointmentNotFound = () => notFound('Appointment not found', 'APPOINTMENT_NOT_FOUND')
 
@@ -65,7 +69,7 @@ export function createAppointmentsService(
     if (!patientOk) throw validationError('Patient not found', { field: 'patientId' })
     if (doctor === 'missing') throw validationError('Doctor not found', { field: 'doctorId' })
     if (doctor === 'inactive' && input.doctorId !== currentDoctorId) {
-      throw validationError('This doctor is inactive', { field: 'doctorId' })
+      throw validationError(INACTIVE_DOCTOR, { field: 'doctorId' })
     }
   }
 
@@ -79,11 +83,13 @@ export function createAppointmentsService(
   }
 
   /**
-   * No double booking: a patient can't be in two appointments at once, nor a doctor. The
-   * repository checks it in the same transaction as the write (`checkSlot`).
+   * No double booking: a patient can't be in two appointments at once, nor a doctor. And the
+   * doctor is still active when written (a deactivation may have run since `assertRefs`). The
+   * repository checks both in the same transaction as the write (`checkSlot`, `activeDoctor`).
    */
-  function assertSlotFree<T>(result: T | SlotBusy): T {
-    if (!isSlotBusy(result)) return result
+  function assertWritable<T>(result: T | WriteRefusal, inactiveMessage: string): T {
+    if (!isRefusal(result)) return result
+    if (result === 'doctor-inactive') throw validationError(inactiveMessage, { field: 'doctorId' })
     if (result === 'patient-busy') {
       throw conflict(
         'This patient already has an appointment at this time',
@@ -119,12 +125,13 @@ export function createAppointmentsService(
       })
       const write = { ...slot, doctorId: input.doctorId, notes: input.notes ?? null, status }
       // Only a slot-holding appointment (pending / completed) is checked for overlaps.
-      const guard = { checkSlot: isVisitStatus(status) }
+      const guard = { checkSlot: isVisitStatus(status), activeDoctor: true }
       // New patient from the form: created first, in the same write as the appointment.
-      const created = assertSlotFree(
+      const created = assertWritable(
         input.newPatient
           ? await repository.createWithNewPatient(input.newPatient, write, guard)
           : await repository.create({ ...write, patientId: input.patientId! }, guard),
+        INACTIVE_DOCTOR,
       )
       if (created === 'file-number-taken') {
         throw conflict(
@@ -169,48 +176,61 @@ export function createAppointmentsService(
       // Decided from the row as it is under the lock (not from `before`), so a parallel edit of
       // the same appointment is built on instead of silently overwritten.
       let changesPeople = false
-      const outcome = await repository.update(id, (current) => {
-        changesPeople =
-          (input.patientId !== undefined && input.patientId !== current.patientId) ||
-          (input.doctorId !== undefined && input.doctorId !== current.doctorId)
+      let changesDoctor = false
+      const outcome = await repository.update(
+        id,
+        (current) => {
+          changesPeople =
+            (input.patientId !== undefined && input.patientId !== current.patientId) ||
+            (input.doctorId !== undefined && input.doctorId !== current.doctorId)
 
-        const { slot, slotChanged } = mergeSlot(current, input)
-        if (slot.endTime <= slot.startTime) {
-          throw validationError('End time must be after start time', { field: 'endTime' })
-        }
-        if (inactiveDoctor && slotChanged && !hasStarted(slot, clock())) {
-          throw validationError(
-            'This doctor is inactive: their appointments cannot be moved to a later time',
-            { field: 'doctorId' },
-          )
-        }
+          const { slot, slotChanged } = mergeSlot(current, input)
+          if (slot.endTime <= slot.startTime) {
+            throw validationError('End time must be after start time', { field: 'endTime' })
+          }
+          if (inactiveDoctor && slotChanged && !hasStarted(slot, clock())) {
+            throw validationError(INACTIVE_DOCTOR_MOVE, { field: 'doctorId' })
+          }
 
-        const next: AppointmentWrite = {
-          ...slot,
-          patientId: input.patientId ?? current.patientId,
-          doctorId: input.doctorId ?? current.doctorId,
-          notes: input.notes === undefined ? current.notes : input.notes,
-          status: finalStatus({
-            slot,
-            previous: current.status,
-            requested: input.status,
-            slotChanged,
-            now: clock(),
-          }),
-        }
-        // Only what moved is checked, so an old overlap doesn't block editing the notes.
-        const checkSlot =
-          isVisitStatus(next.status) &&
-          (slotChanged || changesPeople || next.status !== current.status)
-        // Linked works belong to the patient and the doctor, and say the visit took place: moving
-        // the appointment to someone else, or closing it as cancelled / missed, would contradict
-        // them. Checked under the row lock, so a parallel link can't slip in between.
-        const closes = next.status !== current.status && !isVisitStatus(next.status)
-        return { write: next, guard: { noVisits: changesPeople || closes, checkSlot } }
-      })
+          const next: AppointmentWrite = {
+            ...slot,
+            patientId: input.patientId ?? current.patientId,
+            doctorId: input.doctorId ?? current.doctorId,
+            notes: input.notes === undefined ? current.notes : input.notes,
+            status: finalStatus({
+              slot,
+              previous: current.status,
+              requested: input.status,
+              slotChanged,
+              now: clock(),
+            }),
+          }
+          // Only what moved is checked, so an old overlap doesn't block editing the notes.
+          const checkSlot =
+            isVisitStatus(next.status) &&
+            (slotChanged || changesPeople || next.status !== current.status)
+          // Linked works belong to the patient and the doctor, and say the visit took place: moving
+          // the appointment to someone else, or closing it as cancelled / missed, would contradict
+          // them. Checked under the row lock, so a parallel link can't slip in between.
+          const closes = next.status !== current.status && !isVisitStatus(next.status)
+          // A newly chosen doctor, or a move to a time not started yet, needs an active doctor —
+          // checked again under the doctor's lock, in case they were deactivated meanwhile.
+          changesDoctor = next.doctorId !== current.doctorId
+          const activeDoctor = changesDoctor || (slotChanged && !hasStarted(slot, clock()))
+          return {
+            write: next,
+            guard: { noVisits: changesPeople || closes, checkSlot, activeDoctor },
+          }
+        },
+        // Locked before the appointment, like a deactivation does (no deadlock between them).
+        [before.doctorId, ...(input.doctorId ? [input.doctorId] : [])],
+      )
       if (!outcome) throw appointmentNotFound()
       const { current } = outcome
-      const updated = assertSlotFree(outcome.result)
+      const updated = assertWritable(
+        outcome.result,
+        changesDoctor ? INACTIVE_DOCTOR : INACTIVE_DOCTOR_MOVE,
+      )
       if (updated === 'has-visits') {
         throw changesPeople
           ? conflict(

@@ -54,6 +54,8 @@ const REF_ERRORS: Record<keyof WorkRefs, [message: string, field: string]> = {
   workCategoryIds: ['Work category not found', 'items'],
 }
 
+const inactiveDoctor = () => validationError('This doctor is inactive', { field: 'doctorId' })
+
 const hasVisits = () =>
   conflict('This work is linked to appointments. Remove it from them first.', 'WORK_HAS_VISITS')
 
@@ -70,6 +72,10 @@ export const PAYMENT_REFUSALS: Record<PaymentRefusal, [message: string, code: st
   'below-refunded': [
     'Less would be paid than was already refunded. Lower or delete the refunds first.',
     'PAYMENT_BELOW_REFUNDED',
+  ],
+  'refund-before-payment': [
+    "A refund can't be dated before the work's first payment",
+    'REFUND_BEFORE_PAYMENT',
   ],
 }
 
@@ -103,9 +109,7 @@ export function createWorksService(
 
     const current = workId ? await repository.findById(workId) : null
     if (workId && !current) throw workNotFound()
-    if (refs.inactiveDoctor && input.doctorId !== current?.doctorId) {
-      throw validationError('This doctor is inactive', { field: 'doctorId' })
-    }
+    if (refs.inactiveDoctor && input.doctorId !== current?.doctorId) throw inactiveDoctor()
     const kept = new Set(current?.items.map((item) => item.workCategoryId))
     if (refs.inactiveCategoryIds.some((id) => !kept.has(id))) {
       throw validationError('This work category is inactive', { field: 'items' })
@@ -147,6 +151,7 @@ export function createWorksService(
     async create(input) {
       await assertRefs(input)
       const created = await repository.create(input)
+      if (created === 'doctor-inactive') throw inactiveDoctor()
       await audit(ActivityActions.WORK_CREATE, 'work', created.id)
       return created
     },
@@ -156,6 +161,7 @@ export function createWorksService(
       const updated = await repository.update(id, input)
       if (updated === 'not-found') throw workNotFound()
       if (updated === 'has-visits') throw hasVisits()
+      if (updated === 'doctor-inactive') throw inactiveDoctor()
       if (updated === 'has-payments') {
         throw conflict(
           'This work has payments, so it stays with its patient and doctor. Delete its payments first.',

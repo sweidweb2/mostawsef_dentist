@@ -9,6 +9,7 @@ import {
   toDbTime,
 } from '../../database/index.js'
 import type { Prisma } from '../../generated/prisma/client.js'
+import { lockActiveDoctor } from '../doctors/index.js'
 import { fileNumberTaken, newPatientData } from '../patients/index.js'
 import type { NewPatientBody } from './appointments.schema.js'
 import type {
@@ -63,21 +64,27 @@ function toData(input: AppointmentWrite) {
 /** The write would double-book the patient or the doctor (see `checkSlot`). */
 export type SlotBusy = 'patient-busy' | 'doctor-busy'
 
+/** Why a guarded write was refused (see `WriteGuard`). */
+export type WriteRefusal = SlotBusy | 'doctor-inactive'
+
 /**
- * `checkSlot`: refuse the write when the patient or the doctor already has a slot-holding
- * appointment overlapping it. Checked and written in one transaction, under a lock per day, so two
- * parallel bookings of the same time can't both pass.
+ * - `checkSlot`: refuse the write when the patient or the doctor already has a slot-holding
+ *   appointment overlapping it. Checked and written in one transaction, under a lock per day, so
+ *   two parallel bookings of the same time can't both pass.
+ * - `activeDoctor`: refuse it (`'doctor-inactive'`) unless the doctor is active, checked under a
+ *   share lock on the doctor — a deactivation running at the same moment either waits for this
+ *   write (and then deletes the upcoming appointment with the others) or is seen by it.
  */
-type SlotGuard = { checkSlot?: boolean }
+type WriteGuard = { checkSlot?: boolean; activeDoctor?: boolean }
 
 /** What an update writes, decided from the row as it is under the lock. */
-export type UpdatePlan = { write: AppointmentWrite; guard?: { noVisits?: boolean } & SlotGuard }
+export type UpdatePlan = { write: AppointmentWrite; guard?: { noVisits?: boolean } & WriteGuard }
 
 export type AppointmentsRepository = {
   /** Appointments with `from <= date < to`, ordered by start. */
   findInRange: (from: string, to: string) => Promise<Appointment[]>
   findById: (id: string) => Promise<Appointment | null>
-  create: (input: AppointmentWrite, guard?: SlotGuard) => Promise<Appointment | SlotBusy>
+  create: (input: AppointmentWrite, guard?: WriteGuard) => Promise<Appointment | WriteRefusal>
   /**
    * Creates the patient, then the appointment for them — one transaction, so both or neither.
    * `'file-number-taken'` when another patient already has the file number (any letter case).
@@ -85,19 +92,22 @@ export type AppointmentsRepository = {
   createWithNewPatient: (
     patient: NewPatientBody,
     input: Omit<AppointmentWrite, 'patientId'>,
-    guard?: SlotGuard,
-  ) => Promise<Appointment | 'file-number-taken' | SlotBusy>
+    guard?: WriteGuard,
+  ) => Promise<Appointment | 'file-number-taken' | WriteRefusal>
   /**
    * Locks the row, reads it, and lets `plan` decide the write from that current row — so two
    * parallel edits queue up and the second one builds on the first instead of overwriting it.
    * `plan` may throw (validation) to write nothing. null when the row no longer exists. With
    * `noVisits` the write is refused (`'has-visits'`) when works are linked — a parallel link waits
-   * on the same lock. `current` is the row as it was just before the write.
+   * on the same lock. `current` is the row as it was just before the write. `lockDoctorIds` are
+   * share-locked before the appointment (always in that order, so it can't deadlock with a
+   * deactivation, which locks the doctor, then their appointments).
    */
   update: (
     id: string,
     plan: (current: Appointment) => UpdatePlan,
-  ) => Promise<{ current: Appointment; result: Appointment | 'has-visits' | SlotBusy } | null>
+    lockDoctorIds?: string[],
+  ) => Promise<{ current: Appointment; result: Appointment | 'has-visits' | WriteRefusal } | null>
   /** Refused (`'has-visits'`) while works are linked: the link is the record of what was done. */
   delete: (id: string) => Promise<'deleted' | 'not-found' | 'has-visits'>
   /** PENDING visits whose end is at or before `now` (local wall clock) → COMPLETED. */
@@ -152,6 +162,20 @@ async function slotBusyTx(
     : 'doctor-busy'
 }
 
+/** Applies `guard` inside the write's transaction: the refusal, or null to go on writing. */
+async function guardTx(
+  tx: Prisma.TransactionClient,
+  guard: WriteGuard | undefined,
+  slot: { date: string; startTime: string; endTime: string },
+  people: { patientId?: string; doctorId: string },
+  excludeId?: string,
+): Promise<WriteRefusal | null> {
+  if (guard?.activeDoctor && !(await lockActiveDoctor(tx, people.doctorId))) {
+    return 'doctor-inactive'
+  }
+  return guard?.checkSlot ? slotBusyTx(tx, slot, people, excludeId) : null
+}
+
 export function createAppointmentsRepository(): AppointmentsRepository {
   return {
     async findInRange(from, to) {
@@ -168,10 +192,8 @@ export function createAppointmentsRepository(): AppointmentsRepository {
     },
     async create(input, guard) {
       return prisma.$transaction(async (tx) => {
-        if (guard?.checkSlot) {
-          const busy = await slotBusyTx(tx, input, input)
-          if (busy) return busy
-        }
+        const refused = await guardTx(tx, guard, input, input)
+        if (refused) return refused
         const row = await tx.appointment.create({ data: toData(input), include })
         return toAppointment(row)
       })
@@ -181,10 +203,8 @@ export function createAppointmentsRepository(): AppointmentsRepository {
         return await prisma.$transaction(async (tx) => {
           if (await fileNumberTaken(tx, patient.fileNumber)) return 'file-number-taken' as const
           // A new patient has no other appointment: only the doctor can be busy.
-          if (guard?.checkSlot) {
-            const busy = await slotBusyTx(tx, input, { doctorId: input.doctorId })
-            if (busy) return busy
-          }
+          const refused = await guardTx(tx, guard, input, { doctorId: input.doctorId })
+          if (refused) return refused
           const row = await tx.appointment.create({
             data: {
               ...toSlotData(input),
@@ -200,8 +220,11 @@ export function createAppointmentsRepository(): AppointmentsRepository {
         throw error
       }
     },
-    async update(id, plan) {
+    async update(id, plan, lockDoctorIds = []) {
       return prisma.$transaction(async (tx) => {
+        for (const doctorId of [...new Set(lockDoctorIds)].sort()) {
+          await lockActiveDoctor(tx, doctorId)
+        }
         if (!(await lockAppointment(tx, id))) return null
         const current = toAppointment(
           await tx.appointment.findUniqueOrThrow({ where: { id }, include }),
@@ -210,10 +233,8 @@ export function createAppointmentsRepository(): AppointmentsRepository {
         if (guard?.noVisits && (await tx.visit.count({ where: { appointmentId: id } })) > 0) {
           return { current, result: 'has-visits' as const }
         }
-        if (guard?.checkSlot) {
-          const busy = await slotBusyTx(tx, write, write, id)
-          if (busy) return { current, result: busy }
-        }
+        const refused = await guardTx(tx, guard, write, write, id)
+        if (refused) return { current, result: refused }
         const row = await tx.appointment.update({ where: { id }, data: toData(write), include })
         return { current, result: toAppointment(row) }
       })

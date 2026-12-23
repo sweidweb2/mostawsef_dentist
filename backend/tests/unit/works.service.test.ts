@@ -301,6 +301,26 @@ describe('works service', () => {
     expect(findById).not.toHaveBeenCalled()
   })
 
+  it('refuses a doctor deactivated after the check, seen under the write lock (400)', async () => {
+    const service = createWorksService(
+      fakeRepository({
+        create: async () => 'doctor-inactive',
+        update: async () => 'doctor-inactive',
+      }),
+      undefined,
+      NOW,
+    )
+    const items = [{ workCategoryId: 'c1', price: 1, quantity: 1 }]
+    expect(await failureOf(service.create({ patientId: 'p1', doctorId: 'd2', items }))).toEqual([
+      400,
+      'VALIDATION_ERROR',
+    ])
+    expect(await failureOf(service.update('w1', { doctorId: 'd2' }))).toEqual([
+      400,
+      'VALIDATION_ERROR',
+    ])
+  })
+
   it('404s a missing work', async () => {
     const service = createWorksService(fakeRepository(), undefined, NOW)
     expect(await failureOf(service.getById('nope'))).toEqual([404, 'WORK_NOT_FOUND'])

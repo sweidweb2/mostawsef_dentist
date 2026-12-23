@@ -157,6 +157,24 @@ describe.skipIf(!hasDb)('patients API (integration)', () => {
       expect(page2.body.meta).toEqual({ page: 2, limit: 3, total: 4 })
     })
 
+    it('sorts file numbers by their value, not letter by letter', async () => {
+      const files = { ali: '10', aliMother: '9', maya: '100', omar: 'B-2' }
+      for (const [key, fileNumber] of Object.entries(files)) {
+        await request(app)
+          .patch(`/api/v1/patients/${ids[key as keyof typeof ids]}`)
+          .send({ fileNumber })
+          .expect(200)
+      }
+      const byFile = await list('sort=fileNumber&limit=2&page=2')
+      expect(byFile.body.data.map((p: { fileNumber: string }) => p.fileNumber)).toEqual([
+        '100',
+        'B-2',
+      ])
+      expect(byFile.body.meta).toEqual({ page: 2, limit: 2, total: 4 })
+      const first = await list('sort=fileNumber&limit=2')
+      expect(first.body.data.map((p: { fileNumber: string }) => p.fileNumber)).toEqual(['9', '10'])
+    })
+
     it('refuses a bad birth date or sort', async () => {
       expect((await list('dateOfBirth=1990-13-01')).status).toBe(400)
       expect((await list('sort=age')).status).toBe(400)
@@ -178,8 +196,9 @@ describe.skipIf(!hasDb)('patients API (integration)', () => {
 
     const rows = (await list()).body.data as Array<Record<string, unknown>>
     const row = (id: string) => rows.find((r) => r.id === id)
+    // Only visits that took place count: the missed one doesn't.
     expect(row(ids.ali)).toMatchObject({
-      visitsCount: 3,
+      visitsCount: 2,
       lastVisit: '2025-06-01',
       balance: { due: 250, refund: 0 },
       bloodType: 'A_POSITIVE',

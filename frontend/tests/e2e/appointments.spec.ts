@@ -199,9 +199,14 @@ async function dayOffset(page: Page, fromDay: string, toDay: string) {
 
 /** Pixels per hour on the time axis. */
 async function hourHeight(page: Page) {
+  // The axis covers the whole day, and the calendar may render a second copy of a label off
+  // screen: the 10am that counts is the first one below 9am.
   const cal = page.getByTestId('appointments-calendar')
-  const nine = await centerOf(cal.getByText('9am', { exact: true }))
-  const ten = await centerOf(cal.getByText('10am', { exact: true }))
+  const nine = await centerOf(cal.getByText('9am', { exact: true }).first())
+  const tens = await Promise.all(
+    (await cal.getByText('10am', { exact: true }).all()).map((label) => centerOf(label)),
+  )
+  const ten = tens.filter((t) => t.y > nine.y).sort((a, b) => a.y - b.y)[0]!
   return ten.y - nine.y
 }
 

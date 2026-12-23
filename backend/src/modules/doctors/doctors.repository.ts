@@ -101,7 +101,8 @@ export function createDoctorsRepository(): DoctorsRepository {
     },
     async deactivate(id, input, now, deleteUpcoming) {
       return prisma.$transaction(async (tx) => {
-        // Locks the doctor, so a booking can't slip in while it is being deactivated.
+        // Locks the doctor. A booking holding its share lock (`lockActiveDoctor`) is written first
+        // and its appointment is found below; one that comes after waits, then sees them inactive.
         const locked = await tx.$queryRaw<{ id: string }[]>`
           SELECT "id" FROM "doctors" WHERE "id" = ${id} FOR UPDATE`
         if (locked.length === 0) return null

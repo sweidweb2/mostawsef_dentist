@@ -54,11 +54,12 @@ const HEADER_TOOLBAR = {
   center: 'title add',
   end: 'dayGridMonth,timeGridWeek,timeGridDay,listWeek',
 }
+// The week/day grids show the whole day (scrolled to 8:00), so an appointment at any time the
+// form accepts is drawn — one outside the grid would still block its doctor, unseen.
 type Span = { start: Date; end: Date; allDay: boolean }
-// Appointments live within one day.
-const eventAllow = (span: Span) => sameDay(span.start, new Date(span.end.getTime() - 1))
-const selectAllow = (span: Span) =>
-  span.allDay || sameDay(span.start, new Date(span.end.getTime() - 1))
+// Appointments live within one day and end by 23:59 (the API has no "24:00").
+const eventAllow = (span: Span) => sameDay(span.start, span.end)
+const selectAllow = (span: Span) => span.allDay || sameDay(span.start, span.end)
 
 const pickPatient = (p: { id: string; fullName: string; fileNumber: string }) => ({
   id: p.id,
@@ -185,8 +186,8 @@ export function AppointmentsPage() {
           selectMirror
           nowIndicator
           allDaySlot={false}
-          slotMinTime="07:00:00"
-          slotMaxTime="23:00:00"
+          slotMinTime="00:00:00"
+          slotMaxTime="24:00:00"
           scrollTime="08:00:00"
           snapDuration="00:15:00"
           dayMaxEvents

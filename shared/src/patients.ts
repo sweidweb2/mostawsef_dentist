@@ -27,7 +27,7 @@ export type PatientBalance = { due: number; refund: number }
 
 /** A row of the patients table: the patient plus a short visit and balance summary. */
 export type PatientListItem = Patient & {
-  /** All appointments, any status. */
+  /** COMPLETED appointments (the visits that took place), like `lastVisit`. */
   visitsCount: number
   /** `YYYY-MM-DD` of the latest COMPLETED appointment, null when none. */
   lastVisit: string | null

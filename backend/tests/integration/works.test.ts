@@ -141,4 +141,42 @@ describe.skipIf(!hasDb)('works with items (integration)', () => {
     expect(repriced.status).toBe(200)
     expect(repriced.body.total).toBe(160)
   })
+  it("a refund can't be dated before the work's first payment, nor that payment moved after it", async () => {
+    const { body: work } = await createWork([item(filling, 100)])
+    const payments = `/api/v1/works/${work.id}/payments`
+    const { body: paid } = await request(app)
+      .post(payments)
+      .send({ amount: 100, paidAt: dayKey(-5) })
+      .expect(201)
+    // Lowered to 50 after it was paid: 50 to give back.
+    await request(app)
+      .patch(`/api/v1/works/${work.id}`)
+      .send({ items: [item(filling, 50)] })
+      .expect(200)
+
+    const early = await request(app)
+      .post(payments)
+      .send({ type: 'REFUND', amount: 50, paidAt: dayKey(-6) })
+    expect(early.status).toBe(409)
+    expect(early.body.code).toBe('REFUND_BEFORE_PAYMENT')
+
+    const { body: refund } = await request(app)
+      .post(payments)
+      .send({ type: 'REFUND', amount: 50, paidAt: dayKey(-5) }) // same day: fine
+      .expect(201)
+    // Moving the refund earlier, or the payment after it, is refused; other edits are fine.
+    const refundEarlier = await request(app)
+      .patch(`${payments}/${refund.payment.id}`)
+      .send({ paidAt: dayKey(-7) })
+    expect(refundEarlier.body.code).toBe('REFUND_BEFORE_PAYMENT')
+    const paymentLater = await request(app)
+      .patch(`${payments}/${paid.payment.id}`)
+      .send({ paidAt: dayKey(-1) })
+    expect(paymentLater.body.code).toBe('REFUND_BEFORE_PAYMENT')
+    await request(app).patch(`${payments}/${paid.payment.id}`).send({ notes: 'cash' }).expect(200)
+    await request(app)
+      .patch(`${payments}/${refund.payment.id}`)
+      .send({ paidAt: dayKey(-2) })
+      .expect(200)
+  })
 })

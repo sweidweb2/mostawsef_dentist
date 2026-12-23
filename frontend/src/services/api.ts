@@ -137,6 +137,10 @@ async function exchangeRefreshCookie(): Promise<AuthTokens> {
   return { accessToken: data.accessToken }
 }
 
+/** The refresh call was answered with a 4xx: the session itself is no longer valid. */
+const isRejectedSession = (error: unknown) =>
+  error instanceof ApiError && error.status >= 400 && error.status < 500
+
 async function tryRefreshSession(): Promise<boolean> {
   if (refreshInFlight) {
     return refreshInFlight
@@ -155,8 +159,11 @@ async function tryRefreshSession(): Promise<boolean> {
         session.setTokens(await exchangeRefreshCookie())
         return true
       })
-    } catch {
-      session.clearSession()
+    } catch (error) {
+      // Only the API saying no (an expired or revoked session) signs out. A network error or a
+      // timeout (the API restarting, say) keeps the session: this request fails, a later one
+      // refreshes again.
+      if (isRejectedSession(error)) session.clearSession()
       return false
     } finally {
       refreshInFlight = null

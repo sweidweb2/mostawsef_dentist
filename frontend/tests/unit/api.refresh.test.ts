@@ -100,6 +100,16 @@ describe('apiRequest refresh', () => {
     expect(clearSession).toHaveBeenCalled()
   })
 
+  it('keeps the session when the refresh call fails on the network (API restarting)', async () => {
+    const fetchMock = vi.mocked(fetch)
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ code: 'UNAUTHORIZED', message: 'expired' }, 401))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+
+    await expect(apiRequest('/activity-logs')).rejects.toMatchObject({ status: 401 })
+    expect(clearSession).not.toHaveBeenCalled()
+  })
+
   it('does not refresh when another tab signed out meanwhile', async () => {
     const fetchMock = vi.mocked(fetch)
     bind(() => {

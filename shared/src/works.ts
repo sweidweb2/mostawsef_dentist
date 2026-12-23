@@ -150,10 +150,13 @@ export type PaymentChange = {
  * Why a payment/refund write is refused, or null when it is allowed:
  * - `exceeds-remaining`: a payment would make the work paid more than its total;
  * - `exceeds-refund-due`: a refund would give back more than was overpaid;
- * - `below-refunded`: lowering/deleting a payment would leave less paid than was refunded.
+ * - `below-refunded`: lowering/deleting a payment would leave less paid than was refunded;
+ * - `refund-before-payment`: a refund would be dated before the work's first payment (money can't
+ *   be given back before it was received), checked by the API on the work's dates.
  * Lowering or deleting a refund is always allowed (it can't exceed what was paid).
  */
-export type PaymentRefusal = 'exceeds-remaining' | 'exceeds-refund-due' | 'below-refunded'
+export type PaymentRefusal =
+  'exceeds-remaining' | 'exceeds-refund-due' | 'below-refunded' | 'refund-before-payment'
 
 export function paymentChangeRefusal(change: PaymentChange): PaymentRefusal | null {
   const delta = toCents(change.nextAmount) - toCents(change.previousAmount)

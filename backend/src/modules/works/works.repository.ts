@@ -1,5 +1,6 @@
 import { containsText, fromDbDate, pageArgs, prisma, toDbDate } from '../../database/index.js'
 import type { Payment as PaymentRow, Prisma } from '../../generated/prisma/client.js'
+import { lockActiveDoctor } from '../doctors/index.js'
 import type { ListWorksQuery } from './works.schema.js'
 import {
   balanceOf,
@@ -176,6 +177,44 @@ export async function createWorkTx(tx: Tx, input: WorkInput): Promise<Work> {
 }
 
 /**
+ * Whether the write would leave a refund dated before the work's first payment. Only the writes
+ * that can make that happen are looked at: a refund's date, or a payment moved later or deleted.
+ */
+async function refundBeforePayment(
+  tx: Tx,
+  workId: string,
+  write: PaymentWrite,
+  previous: PaymentRow | null,
+): Promise<boolean> {
+  const type = write.kind === 'create' ? write.input.type : previous!.type
+  const newDate = write.kind === 'delete' ? undefined : write.input.paidAt
+  const moves =
+    type === 'REFUND' ? newDate !== undefined : write.kind === 'delete' || newDate !== undefined
+  if (!moves) return false
+
+  const rows = await tx.payment.findMany({
+    where: { workId },
+    select: { id: true, type: true, paidAt: true },
+  })
+  const after = rows
+    .filter((row) => !(write.kind === 'delete' && row.id === previous?.id))
+    .map((row) =>
+      write.kind === 'update' && row.id === previous?.id && newDate
+        ? { type: row.type, day: newDate }
+        : { type: row.type, day: fromDbDate(row.paidAt) },
+    )
+  if (write.kind === 'create') after.push({ type, day: write.input.paidAt })
+  const first = (t: PaymentRow['type']) =>
+    after
+      .filter((row) => row.type === t)
+      .map((row) => row.day)
+      .sort()[0]
+  const firstRefund = first('REFUND')
+  const firstPayment = first('PAYMENT')
+  return firstRefund !== undefined && (firstPayment === undefined || firstRefund < firstPayment)
+}
+
+/**
  * One payment/refund write inside the caller's transaction: takes the work's row lock, lets
  * `refuse` (the money rule) see the change, writes it and refreshes the work's totals.
  * A refused write changes nothing; the caller decides whether to roll back its own writes.
@@ -209,6 +248,9 @@ export async function writePaymentTx(
     nextAmount,
   })
   if (reason) return { status: 'refused', reason }
+  if (await refundBeforePayment(tx, workId, write, previous)) {
+    return { status: 'refused', reason: 'refund-before-payment' }
+  }
 
   let payment: PaymentRow | null = null
   if (write.kind === 'create') {
@@ -244,16 +286,20 @@ export type WorksRepository = {
   findById: (id: string) => Promise<Work | null>
   /** Which of the given references don't exist, and which are inactive — in one round. */
   checkRefs: (refs: Partial<WorkRefs>) => Promise<RefsCheck>
-  create: (input: WorkInput) => Promise<Work>
+  /**
+   * `'doctor-inactive'` when the doctor was deactivated since the service checked (looked at
+   * under a share lock on the doctor, so a parallel deactivation can't slip in between).
+   */
+  create: (input: WorkInput) => Promise<Work | 'doctor-inactive'>
   /**
    * `items` replaces the list and recomputes `total`, keeping `remaining = total - paid` (may go
-   * negative = refund). The patient and doctor can't change while the work is in appointments,
-   * and the patient can't change once it has payments.
+   * negative = refund). The patient and doctor can't change while the work is in appointments
+   * or has payments. A newly chosen doctor must still be active (as in `create`).
    */
   update: (
     id: string,
     input: Partial<WorkInput>,
-  ) => Promise<Work | 'not-found' | 'has-visits' | 'has-payments'>
+  ) => Promise<Work | 'not-found' | 'has-visits' | 'has-payments' | 'doctor-inactive'>
   /**
    * Removes the work's links to appointments with it (`unlinkedAppointmentIds`); refused while
    * it has payments.
@@ -325,7 +371,10 @@ export function createWorksRepository(): WorksRepository {
     },
 
     async create(input) {
-      return createWorkTx(prisma, input)
+      return prisma.$transaction(async (tx) => {
+        if (!(await lockActiveDoctor(tx, input.doctorId))) return 'doctor-inactive' as const
+        return createWorkTx(tx, input)
+      })
     },
 
     async update(id, input) {
@@ -346,6 +395,10 @@ export function createWorksRepository(): WorksRepository {
         // per doctor): they can't follow the work to someone else.
         if (movesPeople && (await tx.payment.count({ where: { workId: id } })) > 0) {
           return 'has-payments' as const
+        }
+        const newDoctor = input.doctorId !== undefined && input.doctorId !== current.doctorId
+        if (newDoctor && !(await lockActiveDoctor(tx, input.doctorId!))) {
+          return 'doctor-inactive' as const
         }
 
         const data: Prisma.WorkUncheckedUpdateInput = {

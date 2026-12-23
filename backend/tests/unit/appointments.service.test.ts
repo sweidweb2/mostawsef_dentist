@@ -29,6 +29,11 @@ function fakeRepository() {
   const created: Array<{ id: string; fullName: string; fileNumber: string }> = []
   /** Linked works per appointment id. */
   const visits = new Map<string, number>()
+  /** Doctors deactivated after the service's own check, seen only under the write's lock. */
+  const deactivatedMeanwhile = new Set<string>()
+  /** Same rule as the repository's in-transaction `activeDoctor` check. */
+  const inactive = (guard: { activeDoctor?: boolean } | undefined, doctorId: string) =>
+    Boolean(guard?.activeDoctor) && (doctorId === 'd3' || deactivatedMeanwhile.has(doctorId))
 
   /** Same rule as the repository's in-transaction check. */
   const busy = (
@@ -58,6 +63,7 @@ function fakeRepository() {
       return rows.get(id) ?? null
     },
     async create(input, guard) {
+      if (inactive(guard, input.doctorId)) return 'doctor-inactive'
       const taken = guard?.checkSlot ? busy(input, input) : null
       if (taken) return taken
       const row = toRow(`a${++seq}`, input)
@@ -68,6 +74,7 @@ function fakeRepository() {
       if (patient.fileNumber === 'TAKEN') {
         throw new AppError('PATIENT_FILE_NUMBER_TAKEN', 'taken', 409)
       }
+      if (inactive(guard, input.doctorId)) return 'doctor-inactive'
       const taken = guard?.checkSlot ? busy(input, { doctorId: input.doctorId }) : null
       if (taken) return taken
       const patientId = `p-new-${++seq}`
@@ -82,6 +89,7 @@ function fakeRepository() {
       if (!current) return null
       const { write, guard } = plan(current)
       if (guard?.noVisits && (visits.get(id) ?? 0) > 0) return { current, result: 'has-visits' }
+      if (inactive(guard, write.doctorId)) return { current, result: 'doctor-inactive' }
       const taken = guard?.checkSlot ? busy(write, write, id) : null
       if (taken) return { current, result: taken }
       const row = toRow(id, write)
@@ -112,7 +120,7 @@ function fakeRepository() {
       return id === 'd3' ? 'inactive' : 'missing'
     },
   }
-  return { repo, rows, settled, created, visits }
+  return { repo, rows, settled, created, visits, deactivatedMeanwhile }
 }
 
 const base = { patientId: 'p1', doctorId: 'd1' }
@@ -231,6 +239,18 @@ describe('appointments service', () => {
     await expectAppError(service.create({ ...slot, patientId: 'p1', doctorId: 'd3' }), 400)
     const a = await service.create({ ...base, ...slot })
     await expectAppError(service.update(a.id, { doctorId: 'd3' }), 400)
+  })
+
+  it('a doctor deactivated after the check is refused under the lock (new or moved booking)', async () => {
+    const slot = { date: '2026-12-24', startTime: '09:00', endTime: '09:30' }
+    const a = await service.create({ ...base, ...slot })
+    fake.deactivatedMeanwhile.add('d2')
+    await expectAppError(service.create({ ...slot, patientId: 'p2', doctorId: 'd2' }), 400)
+    await expectAppError(service.update(a.id, { doctorId: 'd2' }), 400)
+    fake.deactivatedMeanwhile.add('d1')
+    // Moving their appointment to a later time is refused; a note is still fine.
+    await expectAppError(service.update(a.id, { date: '2026-12-25' }), 400)
+    expect((await service.update(a.id, { notes: 'x' })).notes).toBe('x')
   })
 
   it("an inactive doctor's appointment can be edited but not moved to a time not started yet", async () => {

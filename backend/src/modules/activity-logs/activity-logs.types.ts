@@ -37,6 +37,9 @@ export const ActivityActions = {
   PATIENT_CREATE: 'patient.create',
   ERROR_LOG_RESOLVE: 'error-log.resolve',
   ERROR_LOG_REOPEN: 'error-log.reopen',
+  BACKUP_CREATE: 'backup.create',
+  BACKUP_DOWNLOAD: 'backup.download',
+  BACKUP_DELETE: 'backup.delete',
   SYSTEM_MAINTENANCE: 'system.maintenance',
 } as const
 

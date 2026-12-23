@@ -66,6 +66,13 @@ export const routes: RouteObject[] = [
               return { Component: superOnly(ErrorLogsPage) }
             },
           },
+          {
+            path: 'backups',
+            lazy: async () => {
+              const { BackupsPage } = await import('@/features/backups/BackupsPage')
+              return { Component: superOnly(BackupsPage) }
+            },
+          },
         ],
       },
       {

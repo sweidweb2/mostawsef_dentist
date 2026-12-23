@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { z } from 'zod'
 
 const nodeEnvSchema = z.enum(['development', 'test', 'staging', 'production'])
@@ -31,6 +32,7 @@ const baseEnvSchema = z.object({
   LOG_RETENTION_DAYS: z.coerce.number().int().positive().default(90),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   STATIC_DIR: z.string().trim().min(1).optional(),
+  BACKUP_DIR: z.string().trim().min(1).optional(),
 })
 
 export type AppConfig = {
@@ -72,6 +74,11 @@ export type AppConfig = {
   logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent'
   /** Optional built frontend to serve (SPA fallback) — used by the desktop app. */
   staticDir?: string
+  /**
+   * Folder for backup files (absolute). Desktop: `<userData>/backups`. Development falls back to
+   * `./backups` (the backend folder); elsewhere unset = backups are disabled.
+   */
+  backupDir?: string
 }
 
 function parseCorsOrigins(raw: string | undefined, env: AppConfig['env']): string[] {
@@ -105,6 +112,11 @@ function parseAllowedHosts(raw: string | undefined): string[] {
     .split(',')
     .map((host) => host.trim().toLowerCase())
     .filter(Boolean)
+}
+
+function resolveBackupDir(raw: string | undefined, env: AppConfig['env']): string | undefined {
+  if (raw) return path.resolve(raw)
+  return env === 'development' ? path.resolve('backups') : undefined
 }
 
 const MIN_SECRET_LENGTH = 32
@@ -173,6 +185,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     logRetentionDays: data.LOG_RETENTION_DAYS,
     logLevel: data.LOG_LEVEL,
     staticDir: data.STATIC_DIR,
+    backupDir: resolveBackupDir(data.BACKUP_DIR, data.NODE_ENV),
   }
 }
 

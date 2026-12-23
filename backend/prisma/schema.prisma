@@ -37,6 +37,7 @@ model User {
   activityLogs   ActivityLog[]
   resolvedErrors ErrorLog[]     @relation("ErrorLogResolver")
   refreshTokens  RefreshToken[]
+  backups        Backup[]
 
   @@map("users")
 }
@@ -302,4 +303,47 @@ model Payment {
 
   @@index([workId, paidAt])
   @@map("payments")
+}
+
+// =============================================================================
+// backups — Backup (SUPER portal: one row per backup run; the file lives in BACKUP_DIR)
+// Every format holds the data of every table, read from one consistent snapshot.
+// =============================================================================
+
+/// JSON = one JSON document · SQL = a psql script · DUMP = the same script, gzip-compressed.
+enum BackupFormat {
+  JSON
+  SQL
+  DUMP
+}
+
+enum BackupStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+model Backup {
+  id            String       @id @default(cuid())
+  format        BackupFormat
+  status        BackupStatus @default(RUNNING)
+  /// File name inside BACKUP_DIR (never a path).
+  fileName      String       @unique
+  sizeBytes     BigInt?
+  /// SHA-256 of the file, hex.
+  checksum      String?
+  tableCount    Int?
+  rowCount      Int?
+  /// Last applied migration when the snapshot was taken.
+  schemaVersion String?
+  /// Short failure reason (no data, no stack).
+  error         String?
+  createdById   String?
+  startedAt     DateTime     @default(now())
+  finishedAt    DateTime?
+  createdBy     User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([startedAt])
+  @@index([status, startedAt])
+  @@map("backups")
 }

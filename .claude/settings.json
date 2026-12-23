@@ -32,6 +32,7 @@
       "Read(**/*.log)",
       "Read(**/*.sql.gz)",
       "Read(**/*.dump)",
+      "Read(./backend/backups/**)",
       "Read(**/*.blockmap)"
     ]
   }

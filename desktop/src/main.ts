@@ -231,6 +231,17 @@ async function boot() {
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) =>
     callback(false),
   )
+  // Every download (e.g. a backup) opens the Windows "Save As" window, so the user picks the
+  // folder — a USB drive, a synced folder… No save path is set: the dialog always asks.
+  session.defaultSession.on('will-download', (_event, item) => {
+    const fileName = item.getFilename()
+    item.setSaveDialogOptions({
+      title: 'Save backup',
+      defaultPath: path.join(app.getPath('documents'), fileName),
+      buttonLabel: 'Save',
+    })
+    item.once('done', (_e, state) => log(`download ${fileName}: ${state}`))
+  })
   if (app.isPackaged) Menu.setApplicationMenu(null)
 
   showSplash()
@@ -278,6 +289,7 @@ async function boot() {
     // DNS-rebinding guard: only requests addressed to our own loopback origin are served.
     ALLOWED_HOSTS: `127.0.0.1:${apiPort},localhost:${apiPort}`,
     STATIC_DIR: path.join(runtimeDir, 'web'),
+    BACKUP_DIR: path.join(userData, 'backups'),
     LOG_LEVEL: 'info',
     // Single local user — keep the brute-force limit on /auth, relax the general one.
     RATE_LIMIT_MAX: '100000',

@@ -31,8 +31,12 @@ function withTimeout(callerSignal: AbortSignal | null | undefined, timeoutMs = R
   }
 }
 
-async function fetchWithTimeout(input: string, init: RequestInit = {}): Promise<Response> {
-  const timeout = withTimeout(init.signal)
+async function fetchWithTimeout(
+  input: string,
+  init: RequestInit = {},
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): Promise<Response> {
+  const timeout = withTimeout(init.signal, timeoutMs)
   try {
     return await fetch(input, { ...init, signal: timeout.signal })
   } finally {
@@ -159,10 +163,13 @@ export type ApiRequestOptions = RequestInit & {
   accessToken?: string | null
   /** Skip 401→refresh→retry (auth endpoints and the refresh call itself). */
   skipAuthRefresh?: boolean
+  /** Longer limit for slow, legitimate work (e.g. taking a backup). Default `REQUEST_TIMEOUT_MS`. */
+  timeoutMs?: number
 }
 
-export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
-  const { accessToken, skipAuthRefresh, headers, ...rest } = options
+/** Sends with the access token; on 401 refreshes the session once and retries. */
+async function sendWithAuth(path: string, options: ApiRequestOptions): Promise<Response> {
+  const { accessToken, skipAuthRefresh, timeoutMs, headers, ...rest } = options
 
   const resolveToken = (override?: string | null) => {
     if (override !== undefined) return override
@@ -170,14 +177,18 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   }
 
   const execute = async (token: string | null) => {
-    const response = await fetchWithTimeout(`${API_BASE_URL}${path}`, {
-      ...rest,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...headers,
+    const response = await fetchWithTimeout(
+      `${API_BASE_URL}${path}`,
+      {
+        ...rest,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...headers,
+        },
       },
-    })
+      timeoutMs,
+    )
     return response
   }
 
@@ -198,6 +209,12 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     }
   }
 
+  return response
+}
+
+export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+  const response = await sendWithAuth(path, options)
+
   if (response.status === 204) {
     return undefined as T
   }
@@ -209,6 +226,18 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   }
 
   return data as T
+}
+
+/** A file from the API (e.g. a backup) as a Blob — same auth and error mapping as `apiRequest`. */
+export async function apiDownload(path: string, options: ApiRequestOptions = {}): Promise<Blob> {
+  const response = await sendWithAuth(path, options)
+
+  if (!response.ok) {
+    const data = (await response.json().catch(() => ({}))) as ApiErrorBody
+    throw toApiError(response.status, data)
+  }
+
+  return response.blob()
 }
 
 /** Low-level refresh used by auth service; does not touch session bridge. */

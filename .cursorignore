@@ -50,6 +50,8 @@ postgres-data/
 redis-data/
 *.sql.gz
 *.dump
+# SUPER backups (every table, incl. patient data)
+backend/backups/
 
 # ── Binaries, archives, media dumps ─────────────────────────
 *.exe

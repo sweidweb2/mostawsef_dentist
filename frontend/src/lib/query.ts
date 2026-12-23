@@ -59,4 +59,9 @@ export const queryKeys = {
     stats: () => ['error-logs', 'stats'] as const,
     detail: (id: string) => ['error-logs', 'detail', id] as const,
   },
+  backups: {
+    all: ['backups'] as const,
+    list: (query: object) => ['backups', 'list', query] as const,
+    stats: () => ['backups', 'stats'] as const,
+  },
 } as const

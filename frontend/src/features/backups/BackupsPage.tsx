@@ -1,0 +1,240 @@
+import { useState } from 'react'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Archive,
+  CircleCheck,
+  CircleX,
+  DatabaseBackup,
+  FilterX,
+  RefreshCw,
+  TriangleAlert,
+} from 'lucide-react'
+import { toast } from 'sonner'
+
+import {
+  DataTablePagination,
+  FilterSelect,
+  formatDateTime,
+  StatCard,
+} from '@/components/data-table'
+import { AsyncState } from '@/components/feedback'
+import { PageContainer, PageHeader } from '@/components/layout'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import { useDocumentTitle } from '@/hooks/useDocumentTitle'
+import { useListSearchParams } from '@/hooks/useListSearchParams'
+import { queryKeys } from '@/lib/query'
+import {
+  type Backup,
+  type BackupFormat,
+  type BackupStatus,
+  createBackup,
+  deleteBackup,
+  downloadBackup,
+  getBackupStats,
+  listBackups,
+  rerunBackup,
+} from '@/services/backups'
+import { toastApiError } from '@/services/toast'
+
+import { FORMAT_INFO, FORMAT_OPTIONS, formatBytes, STATUS_OPTIONS } from './backupLabels'
+import { BackupsTable } from './components/BackupsTable'
+import { DeleteBackupDialog } from './components/DeleteBackupDialog'
+import { NewBackupDialog } from './components/NewBackupDialog'
+
+/** No successful backup for this long → the page warns. */
+const STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000
+
+/** SUPER portal · Backups — full copies of the database, with their history. */
+export function BackupsPage() {
+  useDocumentTitle('Backups')
+  const queryClient = useQueryClient()
+
+  const { page, limit, get, update, reset, hasFilters } = useListSearchParams()
+  const status = get('status') as BackupStatus | undefined
+  const format = get('format') as BackupFormat | undefined
+  const query = { page, limit, status, format }
+
+  const backups = useQuery({
+    queryKey: queryKeys.backups.list(query),
+    queryFn: ({ signal }) => listBackups(query, signal),
+    placeholderData: keepPreviousData,
+  })
+  const stats = useQuery({
+    queryKey: queryKeys.backups.stats(),
+    queryFn: ({ signal }) => getBackupStats(signal),
+  })
+
+  const [isCreateOpen, setCreateOpen] = useState(false)
+  const [toDelete, setToDelete] = useState<Backup | null>(null)
+
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: queryKeys.backups.all })
+
+  // A failed run is recorded too, so the list is refreshed either way.
+  const run = useMutation({
+    mutationFn: (input: { format: BackupFormat } | { rerunOf: Backup }) =>
+      'rerunOf' in input ? rerunBackup(input.rerunOf.id) : createBackup(input.format),
+    onSuccess: (backup) => {
+      setCreateOpen(false)
+      toast.success('Backup created', {
+        description: `${FORMAT_INFO[backup.format].label} · ${formatBytes(backup.sizeBytes ?? 0)} — choose where to save it`,
+      })
+      // Save it right away: the desktop app opens the "Save As" window to pick the folder.
+      void download(backup)
+    },
+    onError: (error) => toastApiError(error, 'The backup failed'),
+    onSettled: () => void invalidate(),
+  })
+
+  const remove = useMutation({
+    mutationFn: (backup: Backup) => deleteBackup(backup.id),
+    onSuccess: () => {
+      setToDelete(null)
+      toast.success('Backup deleted')
+    },
+    onError: (error) => toastApiError(error, 'Could not delete the backup'),
+    onSettled: () => void invalidate(),
+  })
+
+  async function download(backup: Backup) {
+    try {
+      await downloadBackup(backup)
+    } catch (error) {
+      toastApiError(error, 'Could not download the backup')
+      void invalidate()
+    }
+  }
+
+  const refresh = () => {
+    void backups.refetch()
+    void stats.refetch()
+  }
+
+  const statsData = stats.data
+  const lastSuccessAt = statsData?.lastSuccessAt ?? null
+  const isStale =
+    statsData !== undefined &&
+    (lastSuccessAt === null ||
+      // Measured from when the stats were loaded (render stays pure).
+      stats.dataUpdatedAt - new Date(lastSuccessAt).getTime() > STALE_AFTER_MS)
+  const result = backups.data
+
+  return (
+    <PageContainer>
+      <PageHeader
+        title="Backups"
+        description="Full copies of the clinic database: every table, in the format you choose."
+        actions={
+          <>
+            <Button variant="outline" onClick={refresh} disabled={backups.isFetching}>
+              <RefreshCw aria-hidden className={backups.isFetching ? 'animate-spin' : undefined} />
+              Refresh
+            </Button>
+            <Button onClick={() => setCreateOpen(true)} disabled={run.isPending}>
+              <DatabaseBackup aria-hidden />
+              New backup
+            </Button>
+          </>
+        }
+      />
+
+      {isStale ? (
+        <Alert className="mb-6">
+          <TriangleAlert aria-hidden />
+          <AlertTitle>
+            {lastSuccessAt ? 'No backup in the last 7 days' : 'No backup has been taken yet'}
+          </AlertTitle>
+          <AlertDescription>
+            Take a backup and keep a downloaded copy outside this computer (a USB drive or cloud
+            folder), so the clinic data survives a disk failure.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      <section aria-label="Backup summary" className="mb-6 grid gap-3 sm:grid-cols-3">
+        <StatCard
+          label="Successful"
+          value={statsData?.succeeded}
+          icon={CircleCheck}
+          tone="success"
+          hint={lastSuccessAt ? `Last: ${formatDateTime(lastSuccessAt)}` : 'None yet'}
+        />
+        <StatCard
+          label="Failed"
+          value={statsData?.failed}
+          icon={CircleX}
+          tone={statsData?.failed ? 'danger' : 'default'}
+        />
+        <StatCard
+          label="Total backups"
+          value={statsData?.total}
+          icon={Archive}
+          hint={statsData ? `${formatBytes(statsData.totalSizeBytes)} on disk` : undefined}
+        />
+      </section>
+
+      <Card>
+        <CardContent className="flex flex-col gap-4">
+          <div
+            role="search"
+            aria-label="Filter backups"
+            className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center"
+          >
+            <FilterSelect
+              label="Status"
+              value={status}
+              options={STATUS_OPTIONS}
+              onChange={(value) => update({ status: value })}
+            />
+            <FilterSelect
+              label="Format"
+              value={format}
+              options={FORMAT_OPTIONS}
+              onChange={(value) => update({ format: value })}
+            />
+            {hasFilters ? (
+              <Button variant="ghost" onClick={reset}>
+                <FilterX aria-hidden />
+                Reset
+              </Button>
+            ) : null}
+          </div>
+
+          <AsyncState error={!result ? (backups.error ?? undefined) : undefined} onRetry={refresh}>
+            <BackupsTable
+              rows={result?.data}
+              isLoading={backups.isFetching}
+              isBusy={run.isPending}
+              onDownload={(backup) => void download(backup)}
+              onRerun={(backup) => run.mutate({ rerunOf: backup })}
+              onDelete={setToDelete}
+            />
+            {result ? (
+              <DataTablePagination
+                page={page}
+                limit={limit}
+                total={result.meta.total}
+                onPageChange={(next) => update({ page: next })}
+                onLimitChange={(next) => update({ limit: next })}
+              />
+            ) : null}
+          </AsyncState>
+        </CardContent>
+      </Card>
+
+      <NewBackupDialog
+        open={isCreateOpen}
+        isPending={run.isPending}
+        onClose={() => setCreateOpen(false)}
+        onCreate={(chosen) => run.mutate({ format: chosen })}
+      />
+      <DeleteBackupDialog
+        backup={toDelete}
+        isPending={remove.isPending}
+        onClose={() => setToDelete(null)}
+        onConfirm={(backup) => remove.mutate(backup)}
+      />
+    </PageContainer>
+  )
+}

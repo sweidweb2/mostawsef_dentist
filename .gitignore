@@ -47,6 +47,7 @@ Thumbs.db
 # Backend
 backend/dist/
 backend/coverage/
+backend/backups/
 
 # Frontend (Vite)
 frontend/dist/

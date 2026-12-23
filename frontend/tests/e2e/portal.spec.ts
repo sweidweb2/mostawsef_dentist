@@ -16,7 +16,12 @@ test.describe('portal: sidebar, sign-out & top loader', () => {
       'aria-current',
       'page',
     )
-    await expect(nav.getByRole('link')).toHaveText(['Dashboard', 'Activity logs', 'System errors'])
+    await expect(nav.getByRole('link')).toHaveText([
+      'Dashboard',
+      'Activity logs',
+      'System errors',
+      'Backups',
+    ])
     await expect(page.getByRole('button', { name: 'Account menu' })).toHaveText('SH')
   })
 

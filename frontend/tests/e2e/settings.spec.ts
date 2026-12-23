@@ -88,7 +88,11 @@ const doctor = (id: string, name: string, phone: string | null = null): Doctor =
 })
 
 /** `upcoming`: appointments not started yet, per doctor id (deactivating must confirm them). */
-async function mockDoctorsApi(page: Page, initial: Doctor[], upcoming: Record<string, number> = {}) {
+async function mockDoctorsApi(
+  page: Page,
+  initial: Doctor[],
+  upcoming: Record<string, number> = {},
+) {
   const rows = new Map(initial.map((d) => [d.id, d]))
   const patches: Array<{ id: string; body: Record<string, unknown> }> = []
   let seq = 0

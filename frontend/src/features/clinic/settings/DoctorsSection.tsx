@@ -41,9 +41,7 @@ export function DoctorsSection() {
   const { doctors, isLoading, error, reload, create, update, remove } = useDoctors()
   const [dialog, setDialog] = useState<DoctorDialogState>(null)
   /** A doctor being deactivated who still has upcoming appointments: confirm deleting them. */
-  const [deactivating, setDeactivating] = useState<{ doctor: Doctor; count: number } | null>(
-    null,
-  )
+  const [deactivating, setDeactivating] = useState<{ doctor: Doctor; count: number } | null>(null)
   const [isDeactivating, setIsDeactivating] = useState(false)
 
   async function toggle(doctor: Doctor, isActive: boolean) {

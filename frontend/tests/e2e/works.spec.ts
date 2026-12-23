@@ -157,20 +157,34 @@ function sync(store: Store, workId: string): Work {
   return updated
 }
 
-async function mockWorksApi(page: Page) {
+type MockOptions = {
+  /** The doctors list (default: Dr. Sami, active). */
+  doctors?: Array<{ id: string; name: string; isActive: boolean }>
+  /** Price-list entries deactivated in Settings. */
+  inactiveCategoryIds?: string[]
+}
+
+async function mockWorksApi(page: Page, options: MockOptions = {}) {
   const store = seed()
   let nextId = 1
+  const doctors = options.doctors ?? [{ ...doctor, isActive: true }]
+  const priceList = categories.map((c) => ({
+    ...c,
+    isActive: !options.inactiveCategoryIds?.includes(c.id),
+  }))
 
   await page.route(/\/api\/v1\/doctors(\?.*)?$/, (route) =>
     route.fulfill({
       json: {
-        data: [{ ...doctor, phone: null, isActive: true, createdAt: '', updatedAt: '' }],
-        meta: { page: 1, limit: 100, total: 1 },
+        data: doctors.map((d) => ({ ...d, phone: null, createdAt: '', updatedAt: '' })),
+        meta: { page: 1, limit: 100, total: doctors.length },
       },
     }),
   )
   await page.route(/\/api\/v1\/work-categories(\?.*)?$/, (route) =>
-    route.fulfill({ json: { data: categories, meta: { page: 1, limit: 100, total: 2 } } }),
+    route.fulfill({
+      json: { data: priceList, meta: { page: 1, limit: 100, total: priceList.length } },
+    }),
   )
   await page.route(/\/api\/v1\/appointments\/lookups\/patients(\?.*)?$/, (route) =>
     route.fulfill({ json: { data: Object.values(patients) } }),
@@ -475,6 +489,43 @@ test.describe('clinic: works', () => {
     await expect(sheet(page)).toContainText('Refund due')
     await expect(sheet(page)).toContainText('$10.50')
     await expect(rows(page).first()).toHaveAttribute('data-balance', 'refund')
+  })
+
+  test('inactive doctors and works are not offered for a new work; an old work keeps its own', async ({
+    page,
+  }) => {
+    // Dr. Sami and Filling were deactivated in Settings after w1 (Filling, Dr. Sami) was recorded.
+    await mockWorksApi(page, {
+      doctors: [
+        { ...doctor, isActive: false },
+        { id: 'd2', name: 'Dr. Hana', isActive: true },
+      ],
+      inactiveCategoryIds: ['c1'],
+    })
+    await page.goto('/clinic/works')
+
+    await page.getByRole('button', { name: 'New work' }).click()
+    const create = page.getByRole('dialog', { name: 'New work' })
+    await create.getByRole('combobox', { name: 'Doctor' }).click()
+    await expect(page.getByRole('option')).toHaveText(['Dr. Hana'])
+    await page.getByRole('option', { name: 'Dr. Hana' }).click()
+    await create.getByRole('combobox', { name: 'Work' }).click()
+    await expect(page.getByRole('option')).toHaveText(['Cleaning'])
+    await page.getByRole('option', { name: 'Cleaning' }).click()
+    await create.getByRole('button', { name: 'Cancel' }).click()
+    await expect(create).toBeHidden()
+
+    // The old work still shows, and may keep, its inactive doctor and work.
+    await rows(page).first().click()
+    await sheet(page).getByRole('button', { name: 'Edit work' }).click()
+    const edit = page.getByRole('dialog', { name: 'Edit work' })
+    await expect(edit.getByRole('combobox', { name: 'Doctor' })).toContainText('Dr. Sami')
+    await expect(edit.getByRole('combobox', { name: 'Work' })).toContainText('Filling')
+    await edit.getByRole('combobox', { name: 'Work' }).click()
+    await expect(page.getByRole('option')).toHaveText(['Filling', 'Cleaning'])
+    await page.getByRole('option', { name: 'Filling' }).click()
+    await edit.getByRole('button', { name: 'Save' }).click()
+    await expect(edit).toBeHidden()
   })
 
   test('a work with several works and quantities totals their amounts', async ({ page }) => {

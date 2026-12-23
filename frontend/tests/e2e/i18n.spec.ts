@@ -132,6 +132,73 @@ test.describe('clinic language', () => {
     expect(box && close && close.x < box.x + box.width / 2).toBe(true)
   })
 
+  test('Arabic: active switches, the schedule button and the accounting doctor tabs', async ({
+    page,
+  }) => {
+    await openSettings(page)
+    await page.route(/\/api\/v1\/patients(\?.*)?$/, (route) =>
+      route.fulfill({
+        json: {
+          data: [
+            {
+              id: 'p1',
+              fullName: 'Maya Nassar',
+              fileNumber: 'F-001',
+              phone: null,
+              motherName: null,
+              dateOfBirth: null,
+              bloodType: null,
+              createdAt: NOW.toISOString(),
+              updatedAt: NOW.toISOString(),
+              visitsCount: 0,
+              lastVisit: null,
+              balance: { due: 0, refund: 0 },
+            },
+          ],
+          meta: { page: 1, limit: 20, total: 1 },
+        },
+      }),
+    )
+    await page.route(/\/api\/v1\/accounting\/period\?/, (route) =>
+      route.fulfill({
+        json: {
+          from: '2026-12-01',
+          to: '2027-01-01',
+          totals: { received: 0, refunded: 0, net: 0, count: 0, works: 0 },
+          rows: { data: [], meta: { page: 1, limit: 20, total: 0 } },
+          doctors: [{ id: 'd1', name: 'Dr. Lina' }],
+        },
+      }),
+    )
+    await page.getByRole('radio', { name: 'العربية' }).click()
+    await expect(html(page)).toHaveAttribute('dir', 'rtl')
+
+    // Settings: the Active switch and its hint.
+    await expect(page.getByRole('switch', { name: 'Dr. Lina نشط' })).toBeChecked()
+    await expect(page.getByText('غير النشط يحتفظ بسجله').first()).toBeVisible()
+
+    // Patients: the schedule button opens a new appointment for that patient.
+    await page.goto('/clinic/patients')
+    await page.getByRole('button', { name: 'موعد جديد لـ Maya Nassar' }).click()
+    await expect(page).toHaveURL(/\/clinic\/appointments$/)
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('heading', { name: 'موعد جديد' })).toBeVisible()
+    await expect(dialog).toContainText('Maya Nassar')
+
+    // Accounting month: the doctor tabs.
+    await page.goto('/clinic/accounting/2026-12')
+    const tabs = page.getByRole('tablist', { name: 'الطبيب' })
+    await expect(tabs.getByRole('tab')).toHaveText(['كل الأطباء', 'Dr. Lina'])
+    await expect(tabs.getByRole('tab', { name: 'كل الأطباء' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    // Reading order: "All doctors" comes first, at the right.
+    const all = await tabs.getByRole('tab', { name: 'كل الأطباء' }).boundingBox()
+    const lina = await tabs.getByRole('tab', { name: 'Dr. Lina' }).boundingBox()
+    expect(all && lina && all.x > lina.x).toBe(true)
+  })
+
   test('sign-in stays English and left-to-right', async ({ page }) => {
     await openSettings(page)
     await page.getByRole('radio', { name: 'العربية' }).click()

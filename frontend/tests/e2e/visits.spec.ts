@@ -233,6 +233,56 @@ test.describe('appointment visits: works of an appointment', () => {
     expect(api.deletes).toEqual(['w1'])
   })
 
+  test('deleting a work in Works also removes it from its appointment', async ({ page }) => {
+    const work = makeWork('w1', 'c2', 30, 0)
+    const api = await mockApi(page, appointment(), [work])
+    api.linked.push(work)
+    let works = [work]
+    // The Works page: every work (the appointment panel's own queries go to the mock above).
+    await page.route(/\/api\/v1\/works(\?.*)?$/, (route) =>
+      new URL(route.request().url()).searchParams.get('patientId')
+        ? route.fallback()
+        : route.fulfill({
+            json: { data: works, meta: { page: 1, limit: 20, total: works.length } },
+          }),
+    )
+    await page.route(/\/api\/v1\/works\/w1(\/payments)?(\?.*)?$/, (route) => {
+      const req = route.request()
+      if (req.method() === 'DELETE') {
+        // Like the server: the work goes, and so do its links to appointments.
+        works = []
+        api.linked = []
+        return route.fulfill({ status: 204, body: '' })
+      }
+      return req.url().includes('/payments')
+        ? route.fulfill({ json: { data: [], meta: { page: 1, limit: 20, total: 0 } } })
+        : route.fulfill({ json: work })
+    })
+
+    const dialog = await openAppointment(page)
+    await expect(
+      dialog.getByRole('button', { name: 'Remove Cleaning from this appointment' }),
+    ).toBeVisible()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+
+    const nav = page.getByRole('navigation', { name: 'Clinic' })
+    await nav.getByRole('link', { name: 'Works' }).click()
+    await page.locator('table tbody tr').first().click()
+    await page.getByRole('button', { name: 'Edit work' }).click()
+    const edit = page.getByRole('dialog', { name: 'Edit work' })
+    await edit.getByRole('button', { name: 'Delete' }).click()
+    await edit.getByRole('button', { name: 'Confirm delete' }).click()
+    await expect(edit).toBeHidden()
+
+    await nav.getByRole('link', { name: 'Appointments' }).click()
+    await page
+      .getByTestId('appointments-calendar')
+      .getByText('Ahmad Saleh · Dr. Rami', { exact: false })
+      .first()
+      .click()
+    await expect(page.getByRole('dialog').getByText('No works added yet.')).toBeVisible()
+  })
+
   test('a cancelled appointment takes no works', async ({ page }) => {
     await mockApi(page, appointment({ status: 'CANCELLED' }), [])
     const dialog = await openAppointment(page)

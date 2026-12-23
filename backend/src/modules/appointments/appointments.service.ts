@@ -1,4 +1,4 @@
-import { notFound, validationError } from '../../errors/app-error.js'
+import { conflict, notFound, validationError } from '../../errors/app-error.js'
 import { ActivityActions, type ActivityLogger } from '../activity-logs/index.js'
 import type { AppointmentsRepository } from './appointments.repository.js'
 import type {
@@ -6,7 +6,7 @@ import type {
   ListAppointmentsQuery,
   UpdateAppointmentBody,
 } from './appointments.schema.js'
-import { allowedStatuses, localClock, resolveStatus } from './appointments.status.js'
+import { allowedStatuses, localClock, mergeSlot, resolveStatus } from './appointments.status.js'
 import type {
   Appointment,
   AppointmentWrite,
@@ -83,6 +83,12 @@ export function createAppointmentsService(
       const created = input.newPatient
         ? await repository.createWithNewPatient(input.newPatient, write)
         : await repository.create({ ...write, patientId: input.patientId! })
+      if (created === 'file-number-taken') {
+        throw conflict(
+          'A patient with this file number already exists',
+          'PATIENT_FILE_NUMBER_TAKEN',
+        )
+      }
       await activity?.record({
         action: ActivityActions.APPOINTMENT_CREATE,
         entity: 'appointment',
@@ -109,19 +115,22 @@ export function createAppointmentsService(
       const current = await repository.findById(id)
       if (!current) throw appointmentNotFound()
       await assertRefs(input)
-
-      const slot = {
-        date: input.date ?? current.date,
-        startTime: input.startTime ?? current.startTime,
-        endTime: input.endTime ?? current.endTime,
+      // Linked works belong to the patient and the doctor: moving the appointment to someone
+      // else would attach those treatments to the wrong person.
+      const changesPeople =
+        (input.patientId !== undefined && input.patientId !== current.patientId) ||
+        (input.doctorId !== undefined && input.doctorId !== current.doctorId)
+      if (changesPeople && (await repository.countVisits(id)) > 0) {
+        throw conflict(
+          'This appointment has works. Remove them before changing the patient or the doctor.',
+          'APPOINTMENT_HAS_VISITS',
+        )
       }
+
+      const { slot, slotChanged } = mergeSlot(current, input)
       if (slot.endTime <= slot.startTime) {
         throw validationError('End time must be after start time', { field: 'endTime' })
       }
-      const slotChanged =
-        slot.date !== current.date ||
-        slot.startTime !== current.startTime ||
-        slot.endTime !== current.endTime
 
       const next: AppointmentWrite = {
         ...slot,

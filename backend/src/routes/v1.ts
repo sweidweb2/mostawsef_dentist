@@ -12,6 +12,7 @@ import { createErrorLogsModule } from '../modules/error-logs/index.js'
 import { createHealthRoutes } from '../modules/health/health.routes.js'
 import { createPatientsModule } from '../modules/patients/index.js'
 import { createUsersModule } from '../modules/users/index.js'
+import { createVisitsModule } from '../modules/visits/index.js'
 import { createWorkCategoriesModule } from '../modules/work-categories/index.js'
 import { createWorksModule } from '../modules/works/index.js'
 
@@ -30,6 +31,7 @@ export function createV1Router(deps: V1Deps = {}): Router {
   router.use('/error-logs', createErrorLogsModule(config))
   router.use('/users', createUsersModule(config))
   router.use('/backups', createBackupsModule(config))
+  router.use('/appointments/:id/visits', createVisitsModule())
   router.use('/appointments', createAppointmentsModule())
   router.use('/doctors', createDoctorsModule())
   router.use('/patients', createPatientsModule())

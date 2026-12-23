@@ -1,5 +1,4 @@
 import { type FormEvent, useEffect, useState } from 'react'
-import { Trash2 } from 'lucide-react'
 import { z } from 'zod'
 
 import {
@@ -10,12 +9,10 @@ import {
   FieldLabel,
   Form,
 } from '@/components/forms'
-import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
@@ -27,13 +24,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { type MessageKey, type Translate, useI18n } from '@/i18n'
+import { type Translate, useI18n } from '@/i18n'
 import { type FieldErrors, parseForm } from '@/lib/form'
 import type { PatientOption } from '@/services/appointments'
 import { createWork, deleteWork, updateWork, type Work, type WorkInput } from '@/services/works'
 
 import { PatientPicker } from '../appointments/PatientPicker'
+import { FormDialogFooter } from '../components/FormDialogFooter'
 import { useDoctors } from '../doctors/useDoctors'
+import { useDialogAction } from '../hooks/useDialogAction'
 import { formatPrice, parsePrice } from '../settings/price'
 import { useWorkCategories } from '../settings/useWorkCategories'
 import { useWorkCache } from './useWorkCache'
@@ -69,7 +68,7 @@ type WorkDialogProps = {
 
 /** Create / edit / delete a work. Stays open (with the error) when the server refuses. */
 export function WorkDialog({ state, onClose, onSaved, onDeleted }: WorkDialogProps) {
-  const { t, intl, toastError } = useI18n()
+  const { t, intl } = useI18n()
   const { doctors } = useDoctors()
   const { categories } = useWorkCategories()
   const syncCache = useWorkCache()
@@ -79,8 +78,7 @@ export function WorkDialog({ state, onClose, onSaved, onDeleted }: WorkDialogPro
   const [workCategoryId, setWorkCategoryId] = useState('')
   const [total, setTotal] = useState('')
   const [errors, setErrors] = useState<FieldErrors<FormField>>({})
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const [isBusy, setIsBusy] = useState(false)
+  const { isBusy, run } = useDialogAction(onClose, state)
 
   useEffect(() => {
     const work = state?.mode === 'edit' ? state.work : null
@@ -91,8 +89,6 @@ export function WorkDialog({ state, onClose, onSaved, onDeleted }: WorkDialogPro
     setWorkCategoryId(work?.workCategoryId ?? '')
     setTotal(work ? String(work.total) : '')
     setErrors({})
-    setConfirmDelete(false)
-    setIsBusy(false)
   }, [state])
 
   if (!state) return <Dialog open={false} />
@@ -110,17 +106,6 @@ export function WorkDialog({ state, onClose, onSaved, onDeleted }: WorkDialogPro
     // A new work starts at the list price; an existing one keeps what was agreed.
     const picked = categories.find((c) => c.id === id)
     if (picked && !editing) setTotal(String(picked.price))
-  }
-
-  async function run(action: () => Promise<void>, failure: MessageKey) {
-    setIsBusy(true)
-    try {
-      await action()
-      onClose()
-    } catch (error) {
-      toastError(error, failure)
-      setIsBusy(false)
-    }
   }
 
   function submit(event: FormEvent) {
@@ -261,36 +246,12 @@ export function WorkDialog({ state, onClose, onSaved, onDeleted }: WorkDialogPro
             <p className="text-xs text-muted-foreground">{t('works.hasPayments')}</p>
           ) : null}
 
-          <DialogFooter className="sm:justify-between">
-            {editing && !hasPayments ? (
-              confirmDelete ? (
-                <Button
-                  type="button"
-                  variant="destructive"
-                  disabled={isBusy}
-                  onClick={() => remove(editing)}
-                >
-                  <Trash2 aria-hidden />
-                  {t('common.confirmDelete')}
-                </Button>
-              ) : (
-                <Button type="button" variant="ghost" onClick={() => setConfirmDelete(true)}>
-                  <Trash2 aria-hidden />
-                  {t('common.delete')}
-                </Button>
-              )
-            ) : (
-              <span />
-            )}
-            <div className="flex gap-2">
-              <Button type="button" variant="outline" disabled={isBusy} onClick={onClose}>
-                {t('common.cancel')}
-              </Button>
-              <Button type="submit" disabled={isBusy}>
-                {editing ? t('common.save') : t('common.create')}
-              </Button>
-            </div>
-          </DialogFooter>
+          <FormDialogFooter
+            isEdit={editing !== null}
+            onDelete={editing && !hasPayments ? () => remove(editing) : undefined}
+            onCancel={onClose}
+            isBusy={isBusy}
+          />
         </Form>
       </DialogContent>
     </Dialog>

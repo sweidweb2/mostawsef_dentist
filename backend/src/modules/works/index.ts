@@ -8,3 +8,17 @@ export function createWorksModule() {
   const service = createWorksService(createWorksRepository(), getActivityLogger())
   return createWorksRoutes(createWorksController(service))
 }
+
+/**
+ * Public surface for modules that write works inside their own transaction (visits): the same
+ * row lock, totals refresh and DTO mapping the works module uses.
+ */
+export {
+  createWorkTx,
+  type PaymentWriteResult,
+  toWork,
+  type Tx,
+  workInclude,
+  writePaymentTx,
+} from './works.repository.js'
+export { PAYMENT_REFUSALS } from './works.service.js'

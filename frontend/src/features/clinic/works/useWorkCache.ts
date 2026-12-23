@@ -6,7 +6,8 @@ import type { Work } from '@/services/works'
 
 /**
  * Keeps the cache right after a work or payment write: the open work takes the server's answer at
- * once (no reload flash); works lists, payment pages and patients (their balance colour) reload —
+ * once (no reload flash); works lists, payment pages, appointments' works and patients (their
+ * balance colour) reload —
  * now when on screen, otherwise the next time they are shown.
  */
 export function useWorkCache() {
@@ -19,6 +20,7 @@ export function useWorkCache() {
       void queryClient.invalidateQueries({ queryKey: [...queryKeys.works.all, 'list'] })
       void queryClient.invalidateQueries({ queryKey: [...queryKeys.works.all, 'payments'] })
       void queryClient.invalidateQueries({ queryKey: queryKeys.patients.all })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.visits.all })
     },
     [queryClient],
   )

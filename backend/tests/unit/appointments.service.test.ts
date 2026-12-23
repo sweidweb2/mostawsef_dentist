@@ -24,6 +24,8 @@ function fakeRepository() {
   })
   const settled: Array<{ date: string; time: string }> = []
   const created: Array<{ id: string; fullName: string; fileNumber: string }> = []
+  /** Linked works per appointment id. */
+  const visits = new Map<string, number>()
 
   const repo: AppointmentsRepository = {
     async findInRange(from, to) {
@@ -68,13 +70,16 @@ function fakeRepository() {
       return []
     },
     async patientExists(id) {
-      return id === 'p1'
+      return id === 'p1' || id === 'p2'
     },
     async doctorExists(id) {
-      return id === 'd1'
+      return id === 'd1' || id === 'd2'
+    },
+    async countVisits(id) {
+      return visits.get(id) ?? 0
     },
   }
-  return { repo, rows, settled, created }
+  return { repo, rows, settled, created, visits }
 }
 
 const base = { patientId: 'p1', doctorId: 'd1' }
@@ -258,5 +263,19 @@ describe('appointments service', () => {
     })
     await service.remove(a.id)
     expect(fake.rows.size).toBe(0)
+  })
+
+  it('refuses to change the patient or doctor while works are linked (409)', async () => {
+    const slot = { date: '2026-12-23', startTime: '09:00', endTime: '09:30' }
+    const linked = await service.create({ ...base, ...slot })
+    fake.visits.set(linked.id, 1)
+    await expectAppError(service.update(linked.id, { patientId: 'p2' }), 409)
+    await expectAppError(service.update(linked.id, { doctorId: 'd2' }), 409)
+    // Same patient again, or other fields, are still fine.
+    await service.update(linked.id, { patientId: 'p1', doctorId: 'd1', notes: 'x' })
+
+    const free = await service.create({ ...base, ...slot })
+    const moved = await service.update(free.id, { patientId: 'p2', doctorId: 'd2' })
+    expect(moved).toMatchObject({ patientId: 'p2', doctorId: 'd2' })
   })
 })

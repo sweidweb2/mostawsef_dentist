@@ -1,4 +1,5 @@
 import {
+  containsText,
   fromDbDate,
   fromDbTime,
   hasPrismaCode,
@@ -7,9 +8,8 @@ import {
   toDbDate,
   toDbTime,
 } from '../../database/index.js'
-import { conflict } from '../../errors/app-error.js'
+import type { Prisma } from '../../generated/prisma/client.js'
 import type { NewPatientBody } from './appointments.schema.js'
-import type { AppointmentStatus } from './appointments.status.js'
 import type {
   Appointment,
   AppointmentWrite,
@@ -20,22 +20,9 @@ import type {
 const include = {
   patient: { select: { id: true, fullName: true, fileNumber: true } },
   doctor: { select: { id: true, name: true } },
-} as const
+} satisfies Prisma.AppointmentInclude
 
-type Row = {
-  id: string
-  date: Date
-  startTime: Date
-  endTime: Date
-  status: AppointmentStatus
-  notes: string | null
-  patientId: string
-  doctorId: string
-  createdAt: Date
-  updatedAt: Date
-  patient: { id: string; fullName: string; fileNumber: string }
-  doctor: { id: string; name: string }
-}
+type Row = Prisma.AppointmentGetPayload<{ include: typeof include }>
 
 function toAppointment(row: Row): Appointment {
   return {
@@ -54,16 +41,19 @@ function toAppointment(row: Row): Appointment {
   }
 }
 
-function toData(input: AppointmentWrite) {
+/** The slot, status and notes columns (the references are written by the caller). */
+function toSlotData(input: Omit<AppointmentWrite, 'patientId' | 'doctorId'>) {
   return {
     date: toDbDate(input.date),
     startTime: toDbTime(input.startTime),
     endTime: toDbTime(input.endTime),
-    patientId: input.patientId,
-    doctorId: input.doctorId,
     status: input.status,
     notes: input.notes,
   }
+}
+
+function toData(input: AppointmentWrite) {
+  return { ...toSlotData(input), patientId: input.patientId, doctorId: input.doctorId }
 }
 
 export type AppointmentsRepository = {
@@ -73,12 +63,12 @@ export type AppointmentsRepository = {
   create: (input: AppointmentWrite) => Promise<Appointment>
   /**
    * Creates the patient, then the appointment for them — one statement, so both or neither.
-   * 409 when the file number is already taken.
+   * `'file-number-taken'` when another patient already has the file number.
    */
   createWithNewPatient: (
     patient: NewPatientBody,
     input: Omit<AppointmentWrite, 'patientId'>,
-  ) => Promise<Appointment>
+  ) => Promise<Appointment | 'file-number-taken'>
   /** null when the row no longer exists. */
   update: (id: string, input: AppointmentWrite) => Promise<Appointment | null>
   /** false when the row no longer exists. */
@@ -90,6 +80,8 @@ export type AppointmentsRepository = {
   listDoctors: () => Promise<DoctorOption[]>
   patientExists: (id: string) => Promise<boolean>
   doctorExists: (id: string) => Promise<boolean>
+  /** How many works are linked to the appointment (visits). */
+  countVisits: (id: string) => Promise<number>
 }
 
 export function createAppointmentsRepository(): AppointmentsRepository {
@@ -114,11 +106,7 @@ export function createAppointmentsRepository(): AppointmentsRepository {
       try {
         const row = await prisma.appointment.create({
           data: {
-            date: toDbDate(input.date),
-            startTime: toDbTime(input.startTime),
-            endTime: toDbTime(input.endTime),
-            status: input.status,
-            notes: input.notes,
+            ...toSlotData(input),
             doctor: { connect: { id: input.doctorId } },
             patient: {
               create: {
@@ -131,12 +119,7 @@ export function createAppointmentsRepository(): AppointmentsRepository {
         })
         return toAppointment(row)
       } catch (error) {
-        if (hasPrismaCode(error, PrismaErrorCodes.UNIQUE)) {
-          throw conflict(
-            'A patient with this file number already exists',
-            'PATIENT_FILE_NUMBER_TAKEN',
-          )
-        }
+        if (hasPrismaCode(error, PrismaErrorCodes.UNIQUE)) return 'file-number-taken'
         throw error
       }
     },
@@ -167,7 +150,7 @@ export function createAppointmentsRepository(): AppointmentsRepository {
       return count
     },
     async searchPatients(search, limit) {
-      const contains = { contains: search, mode: 'insensitive' as const }
+      const contains = containsText(search)
       return prisma.patient.findMany({
         where: search
           ? { OR: [{ fullName: contains }, { fileNumber: contains }, { phone: contains }] }
@@ -185,6 +168,9 @@ export function createAppointmentsRepository(): AppointmentsRepository {
     },
     async doctorExists(id) {
       return (await prisma.doctor.count({ where: { id } })) > 0
+    },
+    countVisits(id) {
+      return prisma.visit.count({ where: { appointmentId: id } })
     },
   }
 }

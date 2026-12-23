@@ -1,14 +1,19 @@
 import { z } from 'zod'
 
+import {
+  atLeastOneField,
+  filterText,
+  idParamsSchema,
+  idSchema,
+  isoDateSchema as dateSchema,
+  optionalText,
+} from '../_shared/fields.schema.js'
 import { moneySchema, positiveMoneySchema } from '../_shared/money.schema.js'
 import { paginationQuerySchema } from '../_shared/pagination.schema.js'
 import { PAYMENT_TYPES, WORK_BALANCES, WORK_SORTS } from './works.types.js'
 
-const idSchema = z.string().trim().min(1).max(64)
-const dateSchema = z.iso.date({ message: 'Date must be YYYY-MM-DD' })
-
-export const workIdParamsSchema = z.object({ id: idSchema })
-export const paymentIdParamsSchema = z.object({ id: idSchema, paymentId: idSchema })
+export const workIdParamsSchema = idParamsSchema
+export const paymentIdParamsSchema = idParamsSchema.extend({ paymentId: idSchema })
 
 /** Works table: page/limit, sort, and filters (all AND-ed). */
 export const listWorksQuerySchema = paginationQuerySchema.extend({
@@ -17,12 +22,7 @@ export const listWorksQuerySchema = paginationQuerySchema.extend({
   workCategoryId: idSchema.optional(),
   balance: z.enum(WORK_BALANCES).optional(),
   /** Patient name or file number, partial match. Blank counts as absent. */
-  search: z
-    .string()
-    .trim()
-    .max(120)
-    .optional()
-    .transform((v) => v || undefined),
+  search: filterText(120),
   sort: z.enum(WORK_SORTS).default('newest'),
 })
 
@@ -36,25 +36,11 @@ const workFields = {
 
 export const createWorkBodySchema = z.object(workFields)
 
-export const updateWorkBodySchema = z
-  .object({
-    patientId: workFields.patientId.optional(),
-    doctorId: workFields.doctorId.optional(),
-    workCategoryId: workFields.workCategoryId.optional(),
-    total: workFields.total.optional(),
-  })
-  .refine((v) => Object.values(v).some((x) => x !== undefined), {
-    message: 'At least one field is required',
-  })
+export const updateWorkBodySchema = createWorkBodySchema.partial().refine(...atLeastOneField)
 
 export const listPaymentsQuerySchema = paginationQuerySchema
 
-const notesSchema = z
-  .string()
-  .trim()
-  .max(500)
-  .nullish()
-  .transform((v) => (v ? v : null))
+const notesSchema = optionalText(500)
 
 export const createPaymentBodySchema = z.object({
   /** Money received (default) or given back. Fixed once recorded. */
@@ -77,9 +63,7 @@ export const updatePaymentBodySchema = z
       .transform((v) => v || null)
       .optional(),
   })
-  .refine((v) => Object.values(v).some((x) => x !== undefined), {
-    message: 'At least one field is required',
-  })
+  .refine(...atLeastOneField)
 
 export type ListWorksQuery = z.infer<typeof listWorksQuerySchema>
 export type CreateWorkBody = z.infer<typeof createWorkBodySchema>

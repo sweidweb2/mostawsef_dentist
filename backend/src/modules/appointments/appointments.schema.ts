@@ -1,16 +1,21 @@
 import { z } from 'zod'
 
 import { BLOOD_TYPES } from '../../../../shared/src/appointments.js'
+import {
+  atLeastOneField,
+  idParamsSchema,
+  idSchema,
+  isoDateSchema as dateSchema,
+  optionalText,
+} from '../_shared/fields.schema.js'
 import { APPOINTMENT_STATUSES } from './appointments.status.js'
 
-const dateSchema = z.iso.date({ message: 'Date must be YYYY-MM-DD' })
 const timeSchema = z
   .string()
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Time must be HH:MM (24h)' })
-const idSchema = z.string().trim().min(1).max(64)
 const notesSchema = z.string().trim().max(2000).nullable()
 
-export const appointmentIdParamsSchema = z.object({ id: idSchema })
+export const appointmentIdParamsSchema = idParamsSchema
 
 /** Visible calendar range, `to` exclusive. Capped so one request can't pull years of rows. */
 export const listAppointmentsQuerySchema = z
@@ -25,14 +30,6 @@ const endAfterStart = (v: { startTime?: string; endTime?: string }) =>
   !v.startTime || !v.endTime || v.endTime > v.startTime
 
 export { BLOOD_TYPES }
-
-const optionalText = (max: number) =>
-  z
-    .string()
-    .trim()
-    .max(max)
-    .nullish()
-    .transform((v) => (v ? v : null))
 
 /** A patient filled in from the appointment form; created together with the appointment. */
 export const newPatientSchema = z.object({
@@ -75,7 +72,7 @@ export const updateAppointmentBodySchema = z
     status: z.enum(APPOINTMENT_STATUSES).optional(),
     notes: notesSchema.optional(),
   })
-  .refine((v) => Object.keys(v).length > 0, { message: 'At least one field is required' })
+  .refine(...atLeastOneField)
   .refine(endAfterStart, { message: 'End time must be after start time', path: ['endTime'] })
 
 export const patientOptionsQuerySchema = z.object({

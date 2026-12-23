@@ -49,6 +49,11 @@ export const queryKeys = {
     detail: (id: string) => ['works', 'detail', id] as const,
     payments: (id: string, params: object) => ['works', 'payments', id, params] as const,
   },
+  /** Works linked to an appointment (`/appointments/:id/visits`). */
+  visits: {
+    all: ['visits'] as const,
+    list: (appointmentId: string) => ['visits', appointmentId] as const,
+  },
   activityLogs: {
     list: (query: object) => ['activity-logs', 'list', query] as const,
     stats: () => ['activity-logs', 'stats'] as const,

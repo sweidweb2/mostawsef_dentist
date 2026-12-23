@@ -55,7 +55,7 @@ const REF_ERRORS: Record<keyof WorkRefs, string> = {
 }
 
 /** HTTP answer for each way the money rule (`paymentChangeRefusal`) can refuse a write. */
-const REFUSALS: Record<PaymentRefusal, [message: string, code: string]> = {
+export const PAYMENT_REFUSALS: Record<PaymentRefusal, [message: string, code: string]> = {
   'exceeds-remaining': [
     'The payment is more than what is left to pay on this work',
     'PAYMENT_EXCEEDS_REMAINING',
@@ -94,7 +94,7 @@ export function createWorksService(
   const finish = (result: PaymentWriteResult): Extract<PaymentWriteResult, { status: 'ok' }> => {
     if (result.status === 'work-not-found') throw workNotFound()
     if (result.status === 'payment-not-found') throw paymentNotFound()
-    if (result.status === 'refused') throw conflict(...REFUSALS[result.reason])
+    if (result.status === 'refused') throw conflict(...PAYMENT_REFUSALS[result.reason])
     return result
   }
 
@@ -137,6 +137,12 @@ export function createWorksService(
       if (result === 'not-found') throw workNotFound()
       if (result === 'has-payments') {
         throw conflict('This work has payments. Delete its payments first.', 'WORK_HAS_PAYMENTS')
+      }
+      if (result === 'has-visits') {
+        throw conflict(
+          'This work is linked to appointments. Remove it from them first.',
+          'WORK_HAS_VISITS',
+        )
       }
       await audit(ActivityActions.WORK_DELETE, 'work', id)
     },

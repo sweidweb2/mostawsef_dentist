@@ -1,6 +1,7 @@
 import type { Response } from 'express'
 
 import type { Req } from '../../middleware/validate.js'
+import type { IdParams } from '../_shared/fields.schema.js'
 import type {
   CreatePaymentBody,
   CreateWorkBody,
@@ -11,8 +12,7 @@ import type {
 } from './works.schema.js'
 import type { WorksService } from './works.service.js'
 
-type IdParams = { id: string }
-type PaymentParams = { id: string; paymentId: string }
+type PaymentParams = IdParams & { paymentId: string }
 
 /** HTTP in/out only. Express 5 forwards rejected promises to the error middleware. */
 export function createWorksController(service: WorksService) {

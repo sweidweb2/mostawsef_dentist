@@ -234,6 +234,7 @@ model Appointment {
   updatedAt DateTime          @updatedAt
   patient   Patient           @relation(fields: [patientId], references: [id], onDelete: Restrict)
   doctor    Doctor            @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  visits    Visit[]
 
   @@index([date, startTime])
   @@index([doctorId, date])
@@ -276,6 +277,7 @@ model Work {
   patient        Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
   doctor         Doctor       @relation(fields: [doctorId], references: [id], onDelete: Restrict)
   payments       Payment[]
+  visits         Visit[]
 
   @@index([patientId, createdAt])
   @@index([doctorId, createdAt])
@@ -303,6 +305,23 @@ model Payment {
 
   @@index([workId, paidAt])
   @@map("payments")
+}
+
+// =============================================================================
+// visits — Visit (which works were done in which appointment; a plain link table)
+// Deleting an appointment drops its links; a work with links can't be deleted (unlink first).
+// The service keeps both sides on the same patient.
+// =============================================================================
+
+model Visit {
+  appointmentId String
+  workId        String
+  appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  work          Work        @relation(fields: [workId], references: [id], onDelete: Restrict)
+
+  @@id([appointmentId, workId])
+  @@index([workId])
+  @@map("visits")
 }
 
 // =============================================================================

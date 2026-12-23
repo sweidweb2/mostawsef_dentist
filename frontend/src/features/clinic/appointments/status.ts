@@ -8,10 +8,13 @@ import type { AppointmentStatus } from '@shared/appointment-status'
 export {
   allowedStatuses,
   type AppointmentSlot,
+  emptyStatusCounts,
   FUTURE_STATUSES,
   isPastSlot,
+  mergeSlot,
   PAST_STATUSES,
   resolveStatus,
+  type StatusCounts,
   statusForSlot,
   toDateKey,
   toTimeKey,

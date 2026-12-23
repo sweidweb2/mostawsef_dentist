@@ -1,4 +1,4 @@
-import type { AppointmentStatus } from './appointment-status.js'
+import type { StatusCounts } from './appointment-status.js'
 import type { Page } from './page.js'
 
 export type Doctor = {
@@ -17,7 +17,7 @@ export type DoctorsPage = Page<Doctor>
 /** Appointments per day of the month, one array per status (index 0 = day 1). */
 export type DoctorMonthStats = {
   doctorId: string
-  counts: Record<AppointmentStatus, number[]>
+  counts: StatusCounts
 }
 
 export type DoctorsMonthStats = {

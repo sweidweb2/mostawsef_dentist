@@ -1,6 +1,7 @@
 import type { Response } from 'express'
 
 import type { Req } from '../../middleware/validate.js'
+import type { IdParams } from '../_shared/fields.schema.js'
 import type {
   CreateDoctorBody,
   DoctorStatsQuery,
@@ -8,8 +9,6 @@ import type {
   UpdateDoctorBody,
 } from './doctors.schema.js'
 import type { DoctorsService } from './doctors.service.js'
-
-type IdParams = { id: string }
 
 /** HTTP in/out only. Express 5 forwards rejected promises to the error middleware. */
 export function createDoctorsController(service: DoctorsService) {

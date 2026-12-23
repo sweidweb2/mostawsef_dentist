@@ -1,11 +1,9 @@
 import { useState } from 'react'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Bug, CircleAlert, FilterX, OctagonAlert, RefreshCw, Siren } from 'lucide-react'
 
 import {
   DataTablePagination,
   DateRangeFilter,
-  dayRangeToIso,
   FilterSelect,
   SearchInput,
   StatCard,
@@ -15,9 +13,9 @@ import { PageContainer, PageHeader } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
-import { useListSearchParams } from '@/hooks/useListSearchParams'
+import { LOG_SORT_OPTIONS, useLogList } from '@/hooks/useLogList'
+import { optionsOf } from '@/lib/options'
 import { queryKeys } from '@/lib/query'
-import type { LogSort } from '@/services/activityLogs'
 import {
   type ErrorLog,
   type ErrorSeverity,
@@ -29,59 +27,45 @@ import {
 
 import { ErrorLogDetails } from './components/ErrorLogDetails'
 import { ErrorLogsTable } from './components/ErrorLogsTable'
-import { optionsOf, SEVERITY_LABELS, SOURCE_LABELS, STATE_LABELS } from './errorLabels'
+import { SEVERITY_LABELS, SOURCE_LABELS, STATE_LABELS } from './errorLabels'
 
 const SOURCE_OPTIONS = optionsOf(SOURCE_LABELS)
 const SEVERITY_OPTIONS = optionsOf(SEVERITY_LABELS)
 const STATE_OPTIONS = optionsOf(STATE_LABELS)
-const SORT_OPTIONS = [
-  { value: 'newest', label: 'Newest first' },
-  { value: 'oldest', label: 'Oldest first' },
-]
 
 /** SUPER portal · System errors — the inbox written by the system-error engine. */
 export function ErrorLogsPage() {
   useDocumentTitle('System errors')
 
-  const { page, limit, get, update, reset, hasFilters } = useListSearchParams()
-  const q = get('q')
-  const source = get('source') as ErrorSource | undefined
-  const severity = get('severity') as ErrorSeverity | undefined
-  const state = get('state') as ErrorState | undefined
-  const sort = (get('sort') as LogSort | undefined) ?? 'newest'
-  const fromDay = get('from')
-  const toDay = get('to')
-
-  const query = {
+  const {
     page,
     limit,
+    update,
+    reset,
+    hasFilters,
     q,
-    source,
-    severity,
-    state,
     sort,
-    ...dayRangeToIso(fromDay, toDay),
-  }
-  // Previous page stays on screen while the next one loads.
-  const errors = useQuery({
-    queryKey: queryKeys.errorLogs.list(query),
-    queryFn: ({ signal }) => listErrorLogs(query, signal),
-    placeholderData: keepPreviousData,
+    fromDay,
+    toDay,
+    filters: { source, severity, state },
+    list: errors,
+    stats,
+    refresh,
+  } = useLogList({
+    filters: (get) => ({
+      source: get('source') as ErrorSource | undefined,
+      severity: get('severity') as ErrorSeverity | undefined,
+      state: get('state') as ErrorState | undefined,
+    }),
+    listKey: queryKeys.errorLogs.list,
+    list: listErrorLogs,
+    statsKey: queryKeys.errorLogs.stats(),
+    stats: getErrorStats,
   })
   const result = errors.data
-
-  const stats = useQuery({
-    queryKey: queryKeys.errorLogs.stats(),
-    queryFn: ({ signal }) => getErrorStats(signal),
-  })
   const statsData = stats.data
 
   const [selected, setSelected] = useState<ErrorLog | null>(null)
-
-  const refresh = () => {
-    void errors.refetch()
-    void stats.refetch()
-  }
 
   return (
     <PageContainer>
@@ -155,7 +139,7 @@ export function ErrorLogsPage() {
               label="Sort"
               value={sort}
               allLabel={null}
-              options={SORT_OPTIONS}
+              options={LOG_SORT_OPTIONS}
               onChange={(value) => update({ sort: value === 'newest' ? undefined : value })}
             />
             {hasFilters ? (

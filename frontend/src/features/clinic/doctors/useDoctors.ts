@@ -9,7 +9,7 @@ import {
   updateDoctor,
 } from '@/services/doctors'
 
-export const doctorsApi: CrudListApi<Doctor, DoctorInput> = {
+const doctorsApi: CrudListApi<Doctor, DoctorInput> = {
   list: (signal) => listDoctors(undefined, undefined, signal).then((page) => page.data),
   create: createDoctor,
   update: updateDoctor,

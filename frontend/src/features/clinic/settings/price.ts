@@ -1,5 +1,4 @@
-/** Largest value the API's `Decimal(12, 2)` price column holds. */
-export const MAX_PRICE = 9_999_999_999.99
+import { MAX_MONEY } from '@shared/money'
 
 const usd = (digits: number) =>
   new Intl.NumberFormat('en-US', {
@@ -25,7 +24,7 @@ export function parsePrice(text: string): number | null {
   const value = text.trim().replace(/,/g, '')
   if (!/^\d+(\.\d{1,2})?$/.test(value)) return null
   const price = Number(value)
-  return price <= MAX_PRICE ? price : null
+  return price <= MAX_MONEY ? price : null
 }
 
 /**

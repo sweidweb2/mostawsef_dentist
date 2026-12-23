@@ -23,12 +23,12 @@ import { listPatients, type PatientListItem, type PatientSort } from '@/services
 import { toDateKey } from '../appointments/status'
 import { patientPath } from '../paths'
 import { PatientsTable } from '../patients/PatientsTable'
+import { dateSortOptions } from '../sortOptions'
 
 const sortOptions = (t: Translate): FilterOption[] => [
   { value: 'name', label: t('patients.sortName') },
   { value: 'fileNumber', label: t('patients.sortFileNumber') },
-  { value: 'newest', label: t('common.newestFirst') },
-  { value: 'oldest', label: t('common.oldestFirst') },
+  ...dateSortOptions(t),
 ]
 
 /** A visible caption over one lookup input (the wrapping `<label>` names the input). */

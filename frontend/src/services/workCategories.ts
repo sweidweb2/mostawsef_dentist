@@ -1,6 +1,7 @@
 import type { WorkCategoriesPage, WorkCategory, WorkCategoryInput } from '@shared/work-categories'
 
 import { apiRequest } from './api'
+import { toQueryString, withId } from './url'
 
 export type { WorkCategoriesPage, WorkCategory, WorkCategoryInput } from '@shared/work-categories'
 
@@ -14,7 +15,7 @@ export function listWorkCategories(
   limit = WORK_CATEGORIES_PAGE_LIMIT,
   signal?: AbortSignal,
 ): Promise<WorkCategoriesPage> {
-  const query = new URLSearchParams({ page: String(page), limit: String(limit) }).toString()
+  const query = toQueryString({ page, limit })
   return apiRequest<WorkCategoriesPage>(`${BASE}?${query}`, { signal })
 }
 
@@ -26,12 +27,12 @@ export function updateWorkCategory(
   id: string,
   input: Partial<WorkCategoryInput>,
 ): Promise<WorkCategory> {
-  return apiRequest<WorkCategory>(`${BASE}/${encodeURIComponent(id)}`, {
+  return apiRequest<WorkCategory>(withId(BASE, id), {
     method: 'PATCH',
     body: JSON.stringify(input),
   })
 }
 
 export function deleteWorkCategory(id: string): Promise<void> {
-  return apiRequest<void>(`${BASE}/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  return apiRequest<void>(withId(BASE, id), { method: 'DELETE' })
 }

@@ -1,14 +1,15 @@
-import { fromDbDate, fromDbTime, prisma, toDbDate } from '../../database/index.js'
+import {
+  containsText,
+  fromDbDate,
+  fromDbTime,
+  pageArgs,
+  prisma,
+  toDbDate,
+} from '../../database/index.js'
 import type { Prisma } from '../../generated/prisma/client.js'
 import type { AppointmentStatus } from '../appointments/appointments.status.js'
 import type { ListPatientsQuery, ListPatientVisitsQuery, PatientSort } from './patients.schema.js'
-import type {
-  BloodType,
-  Patient,
-  PatientBalance,
-  PatientListItem,
-  PatientVisit,
-} from './patients.types.js'
+import type { Patient, PatientBalance, PatientListItem, PatientVisit } from './patients.types.js'
 
 const select = {
   id: true,
@@ -20,19 +21,9 @@ const select = {
   bloodType: true,
   createdAt: true,
   updatedAt: true,
-} as const
+} satisfies Prisma.PatientSelect
 
-type Row = {
-  id: string
-  fullName: string
-  fileNumber: string
-  phone: string | null
-  motherName: string | null
-  dateOfBirth: Date | null
-  bloodType: BloodType | null
-  createdAt: Date
-  updatedAt: Date
-}
+type Row = Prisma.PatientGetPayload<{ select: typeof select }>
 
 const toPatient = (row: Row): Patient => ({
   id: row.id,
@@ -53,14 +44,12 @@ const ORDER_BY: Record<PatientSort, Prisma.PatientOrderByWithRelationInput[]> = 
   oldest: [{ createdAt: 'asc' }, { id: 'asc' }],
 }
 
-const contains = (value: string) => ({ contains: value, mode: 'insensitive' as const })
-
 /** Every word must appear somewhere in the column (any order, case-insensitive). */
 const allWords = (field: 'fullName' | 'motherName', value: string): Prisma.PatientWhereInput[] =>
   value
     .split(/\s+/)
     .filter(Boolean)
-    .map((word) => ({ [field]: contains(word) }))
+    .map((word) => ({ [field]: containsText(word) }))
 
 /** Lookup fields of the patients table → Prisma `where` (all given fields AND-ed). */
 export function patientsWhere(
@@ -69,7 +58,7 @@ export function patientsWhere(
   const and: Prisma.PatientWhereInput[] = []
   if (query.fullName) and.push(...allWords('fullName', query.fullName))
   if (query.motherName) and.push(...allWords('motherName', query.motherName))
-  if (query.phone) and.push({ phone: contains(query.phone) })
+  if (query.phone) and.push({ phone: containsText(query.phone) })
   if (query.dateOfBirth) and.push({ dateOfBirth: toDbDate(query.dateOfBirth) })
   return and.length > 0 ? { AND: and } : {}
 }
@@ -107,6 +96,17 @@ async function balancesOf(patientIds: string[]): Promise<Map<string, PatientBala
 
 const NO_BALANCE: PatientBalance = { due: 0, refund: 0 }
 
+/** Latest COMPLETED visit day per patient (one aggregate for the whole page). */
+async function lastCompletedOf(patientIds: string[]): Promise<Map<string, Date>> {
+  if (patientIds.length === 0) return new Map()
+  const groups = await prisma.appointment.groupBy({
+    by: ['patientId'],
+    where: { patientId: { in: patientIds }, status: 'COMPLETED' },
+    _max: { date: true },
+  })
+  return new Map(groups.flatMap((g) => (g._max.date ? [[g.patientId, g._max.date] as const] : [])))
+}
+
 export type PatientsRepository = {
   findPage: (query: ListPatientsQuery) => Promise<{ items: PatientListItem[]; total: number }>
   findById: (id: string) => Promise<Patient | null>
@@ -125,29 +125,23 @@ export function createPatientsRepository(): PatientsRepository {
       const [rows, total] = await Promise.all([
         prisma.patient.findMany({
           where,
-          select: {
-            ...select,
-            _count: { select: { appointments: true } },
-            appointments: {
-              where: { status: 'COMPLETED' },
-              select: { date: true },
-              orderBy: [{ date: 'desc' }],
-              take: 1,
-            },
-          },
+          select: { ...select, _count: { select: { appointments: true } } },
           orderBy: ORDER_BY[query.sort],
-          skip: (query.page - 1) * query.limit,
-          take: query.limit,
+          ...pageArgs(query),
         }),
         prisma.patient.count({ where }),
       ])
-      const balances = await balancesOf(rows.map((row) => row.id))
-      const items = rows.map((row) => ({
-        ...toPatient(row),
-        visitsCount: row._count.appointments,
-        lastVisit: row.appointments[0] ? fromDbDate(row.appointments[0].date) : null,
-        balance: balances.get(row.id) ?? NO_BALANCE,
-      }))
+      const ids = rows.map((row) => row.id)
+      const [balances, lastVisits] = await Promise.all([balancesOf(ids), lastCompletedOf(ids)])
+      const items = rows.map((row) => {
+        const lastVisit = lastVisits.get(row.id)
+        return {
+          ...toPatient(row),
+          visitsCount: row._count.appointments,
+          lastVisit: lastVisit ? fromDbDate(lastVisit) : null,
+          balance: balances.get(row.id) ?? NO_BALANCE,
+        }
+      })
       return { items, total }
     },
 
@@ -206,8 +200,7 @@ export function createPatientsRepository(): PatientsRepository {
             doctor: { select: { id: true, name: true } },
           },
           orderBy: [{ date: dir }, { startTime: dir }, { id: 'asc' }],
-          skip: (query.page - 1) * query.limit,
-          take: query.limit,
+          ...pageArgs(query),
         }),
         prisma.appointment.count({ where }),
       ])

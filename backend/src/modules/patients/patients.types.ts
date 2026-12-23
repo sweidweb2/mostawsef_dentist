@@ -1,4 +1,3 @@
-export type { BloodType } from '../../../../shared/src/appointments.js'
 export type {
   Patient,
   PatientBalance,

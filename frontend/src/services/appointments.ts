@@ -2,6 +2,7 @@ import type { AppointmentStatus } from '@shared/appointment-status'
 import type { Appointment, BloodType, DoctorOption, PatientOption } from '@shared/appointments'
 
 import { apiRequest } from './api'
+import { withId } from './url'
 
 export type { AppointmentStatus } from '@shared/appointment-status'
 export type { Appointment, BloodType, DoctorOption, PatientOption } from '@shared/appointments'
@@ -47,14 +48,14 @@ export function createAppointment(input: CreateAppointmentInput): Promise<Appoin
 }
 
 export function updateAppointment(id: string, input: UpdateAppointmentInput): Promise<Appointment> {
-  return apiRequest<Appointment>(`${BASE}/${encodeURIComponent(id)}`, {
+  return apiRequest<Appointment>(withId(BASE, id), {
     method: 'PATCH',
     body: JSON.stringify(input),
   })
 }
 
 export function deleteAppointment(id: string): Promise<void> {
-  return apiRequest<void>(`${BASE}/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  return apiRequest<void>(withId(BASE, id), { method: 'DELETE' })
 }
 
 export async function searchPatientOptions(

@@ -4,8 +4,9 @@ import { cn } from 'cn'
 import { useI18n } from '@/i18n'
 import type { AppointmentStatus } from '@/services/appointments'
 
+import type { StatusCounts } from '../appointments/status'
 import { STATUS_META, STATUS_ORDER } from '../appointments/status'
-import { countTicks, dayTicks, formatDay, type StatusCounts } from './month'
+import { countTicks, dayTicks, formatDay } from './month'
 
 /**
  * Status colors are shared with the calendar (color follows the status everywhere), but

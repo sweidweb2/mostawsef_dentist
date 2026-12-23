@@ -14,6 +14,7 @@ import type { Patient } from '@/services/patients'
 import { listWorks } from '@/services/works'
 
 import { CLINIC_PATHS } from '../paths'
+import { formatTimestampDay } from '../patients/format'
 import { formatPrice } from '../settings/price'
 import { BALANCE_TONE } from './balance'
 import { BalanceBadge } from './BalanceBadge'
@@ -27,7 +28,7 @@ const patientWorkPath = (patientId: string, workId: string) =>
 
 /** A patient's works as cards, coloured by balance; a card opens the work's details. */
 export function PatientWorks({ patient }: { patient: Patient }) {
-  const { t, intl, formatDate } = useI18n()
+  const { t, intl } = useI18n()
   const [page, setPage] = useState(1)
   const [dialog, setDialog] = useState<WorkDialogState>(null)
 
@@ -80,11 +81,7 @@ export function PatientWorks({ patient }: { patient: Patient }) {
               )}
             >
               {result.data.map((work) => {
-                const date = formatDate(new Date(work.createdAt), {
-                  year: 'numeric',
-                  month: 'short',
-                  day: 'numeric',
-                })
+                const date = formatTimestampDay(work.createdAt, intl)
                 return (
                   <li key={work.id}>
                     <Link

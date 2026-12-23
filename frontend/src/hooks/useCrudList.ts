@@ -12,6 +12,9 @@ export type CrudListApi<T extends Row, Input> = {
 
 const byName = (a: Row, b: Row) => a.name.localeCompare(b.name)
 
+/** Stable empty list while loading, so memoized consumers don't recompute every render. */
+const NO_ROWS: never[] = []
+
 /**
  * A small list sorted by name, with create / update / delete. Mutations wait for the server, then
  * patch the cached list from its answer — no reload, so the screen never flashes back to a
@@ -61,7 +64,7 @@ export function useCrudList<T extends Row, Input>(
   )
 
   return {
-    items: query.data ?? [],
+    items: query.data ?? (NO_ROWS as T[]),
     /** Also true while "Try again" reloads after an error. */
     isLoading: query.isPending || (query.isError && query.isFetching),
     error: query.isFetching ? undefined : (query.error ?? undefined),

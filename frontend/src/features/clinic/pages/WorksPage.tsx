@@ -27,17 +27,13 @@ import {
 
 import { useDoctorOptions } from '../patients/useDoctorOptions'
 import { useWorkCategories } from '../settings/useWorkCategories'
+import { dateSortOptions } from '../sortOptions'
 import { WorkDialog, type WorkDialogState } from '../works/WorkDialog'
 import { WorkSheet } from '../works/WorkSheet'
 import { WorksTable } from '../works/WorksTable'
 
 const balanceOptions = (t: Translate): FilterOption[] =>
   WORK_BALANCES.map((value) => ({ value, label: t(`works.balance.${value}`) }))
-
-const sortOptions = (t: Translate): FilterOption[] => [
-  { value: 'newest', label: t('common.newestFirst') },
-  { value: 'oldest', label: t('common.oldestFirst') },
-]
 
 /** URL keys that filter the list (`work` only opens the sheet, so it doesn't count). */
 const FILTER_KEYS = ['search', 'patientId', 'doctorId', 'workCategoryId', 'balance', 'sort']
@@ -183,7 +179,7 @@ export function WorksPage() {
               label={t('common.sort')}
               value={sort}
               allLabel={null}
-              options={sortOptions(t)}
+              options={dateSortOptions(t)}
               onChange={(value) => update({ sort: value === 'newest' ? undefined : value })}
             />
             {hasFilters ? (

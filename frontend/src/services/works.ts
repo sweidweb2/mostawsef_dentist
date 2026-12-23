@@ -11,6 +11,7 @@ import type {
 } from '@shared/works'
 
 import { apiRequest } from './api'
+import { toQueryString, withId } from './url'
 
 export type {
   Payment,
@@ -40,21 +41,12 @@ export type ListWorksParams = {
 }
 
 const BASE = '/works'
-const workUrl = (id: string) => `${BASE}/${encodeURIComponent(id)}`
+const workUrl = (id: string) => withId(BASE, id)
 const paymentUrl = (workId: string, paymentId: string) =>
-  `${workUrl(workId)}/payments/${encodeURIComponent(paymentId)}`
-
-/** Query string from the defined params only. */
-function toQuery(params: Record<string, string | number | undefined>) {
-  const query = new URLSearchParams()
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== '') query.set(key, String(value))
-  }
-  return query.toString()
-}
+  withId(`${workUrl(workId)}/payments`, paymentId)
 
 export function listWorks(params: ListWorksParams, signal?: AbortSignal) {
-  return apiRequest<WorksPage>(`${BASE}?${toQuery(params)}`, { signal })
+  return apiRequest<WorksPage>(`${BASE}?${toQueryString(params)}`, { signal })
 }
 
 export function getWork(id: string, signal?: AbortSignal) {
@@ -78,7 +70,9 @@ export function listPayments(
   params: { page: number; limit: number },
   signal?: AbortSignal,
 ) {
-  return apiRequest<PaymentsPage>(`${workUrl(workId)}/payments?${toQuery(params)}`, { signal })
+  return apiRequest<PaymentsPage>(`${workUrl(workId)}/payments?${toQueryString(params)}`, {
+    signal,
+  })
 }
 
 export function createPayment(workId: string, input: PaymentInput) {

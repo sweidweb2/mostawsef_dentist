@@ -1,16 +1,8 @@
 import { Eye, ShieldCheck } from 'lucide-react'
 
-import { formatDateTime } from '@/components/data-table'
+import { formatDateTime, TableBodyState } from '@/components/data-table'
 import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { Table, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { ErrorLog } from '@/services/errorLogs'
 
@@ -42,24 +34,16 @@ export function ErrorLogsTable({ rows, isLoading, onOpen }: ErrorLogsTableProps)
           </TableHead>
         </TableRow>
       </TableHeader>
-      <TableBody className={isLoading && rows ? 'opacity-60 transition-opacity' : undefined}>
-        {!rows ? (
-          Array.from({ length: SKELETON_ROWS }, (_, i) => (
-            <TableRow key={i}>
-              <TableCell colSpan={COLUMNS}>
-                <Skeleton className="h-6 w-full" />
-              </TableCell>
-            </TableRow>
-          ))
-        ) : rows.length === 0 ? (
-          <TableRow>
-            <TableCell colSpan={COLUMNS} className="h-32 text-center text-muted-foreground">
-              <ShieldCheck className="mx-auto mb-2 size-6" aria-hidden />
-              No errors match these filters.
-            </TableCell>
-          </TableRow>
-        ) : (
-          rows.map((log) => (
+      <TableBodyState
+        rows={rows}
+        isLoading={isLoading}
+        columns={COLUMNS}
+        skeletonRows={SKELETON_ROWS}
+        emptyIcon={ShieldCheck}
+        emptyText={'No errors match these filters.'}
+      >
+        {(items) =>
+          items.map((log) => (
             <TableRow key={log.id}>
               <TableCell className="text-muted-foreground tabular-nums">
                 {formatDateTime(log.createdAt)}
@@ -104,8 +88,8 @@ export function ErrorLogsTable({ rows, isLoading, onOpen }: ErrorLogsTableProps)
               </TableCell>
             </TableRow>
           ))
-        )}
-      </TableBody>
+        }
+      </TableBodyState>
     </Table>
   )
 }

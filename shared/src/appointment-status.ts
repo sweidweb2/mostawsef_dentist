@@ -75,3 +75,30 @@ export function resolveStatus(input: {
   if (slotChanged || previous === null) return statusForSlot(slot, previous, now)
   return previous === 'PENDING' && isPastSlot(slot, now) ? 'COMPLETED' : previous
 }
+
+/** The slot after a partial change (absent fields keep their value), and whether it moved. */
+export function mergeSlot(
+  current: AppointmentSlot,
+  patch: Partial<AppointmentSlot>,
+): { slot: AppointmentSlot; slotChanged: boolean } {
+  const slot = {
+    date: patch.date ?? current.date,
+    startTime: patch.startTime ?? current.startTime,
+    endTime: patch.endTime ?? current.endTime,
+  }
+  const slotChanged =
+    slot.date !== current.date ||
+    slot.startTime !== current.startTime ||
+    slot.endTime !== current.endTime
+  return { slot, slotChanged }
+}
+
+/** Per-status counts per day of a month (index 0 = day 1). */
+export type StatusCounts = Record<AppointmentStatus, number[]>
+
+/** A zero series for every status. */
+export function emptyStatusCounts(days: number): StatusCounts {
+  return Object.fromEntries(
+    APPOINTMENT_STATUSES.map((s) => [s, Array<number>(days).fill(0)]),
+  ) as StatusCounts
+}

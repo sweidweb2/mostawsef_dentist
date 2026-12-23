@@ -2,16 +2,9 @@ import { cn } from 'cn'
 import { ChevronRight, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
+import { TableBodyState } from '@/components/data-table'
 import { Badge } from '@/components/ui/badge'
-import { Skeleton } from '@/components/ui/skeleton'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { Table, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useI18n } from '@/i18n'
 import type { PatientListItem } from '@/services/patients'
 
@@ -52,24 +45,16 @@ export function PatientsTable({ rows, isLoading, hrefFor, onOpen }: PatientsTabl
           </TableHead>
         </TableRow>
       </TableHeader>
-      <TableBody className={isLoading && rows ? 'opacity-60 transition-opacity' : undefined}>
-        {!rows ? (
-          Array.from({ length: SKELETON_ROWS }, (_, i) => (
-            <TableRow key={i}>
-              <TableCell colSpan={COLUMNS}>
-                <Skeleton className="h-6 w-full" />
-              </TableCell>
-            </TableRow>
-          ))
-        ) : rows.length === 0 ? (
-          <TableRow>
-            <TableCell colSpan={COLUMNS} className="h-32 text-center text-muted-foreground">
-              <Users className="mx-auto mb-2 size-6" aria-hidden />
-              {t('patients.noMatch')}
-            </TableCell>
-          </TableRow>
-        ) : (
-          rows.map((patient) => {
+      <TableBodyState
+        rows={rows}
+        isLoading={isLoading}
+        columns={COLUMNS}
+        skeletonRows={SKELETON_ROWS}
+        emptyIcon={Users}
+        emptyText={t('patients.noMatch')}
+      >
+        {(items) =>
+          items.map((patient) => {
             const age = ageFrom(patient.dateOfBirth, now)
             return (
               <TableRow
@@ -124,8 +109,8 @@ export function PatientsTable({ rows, isLoading, hrefFor, onOpen }: PatientsTabl
               </TableRow>
             )
           })
-        )}
-      </TableBody>
+        }
+      </TableBodyState>
     </Table>
   )
 }

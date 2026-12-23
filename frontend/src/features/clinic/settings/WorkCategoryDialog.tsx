@@ -1,22 +1,21 @@
 import { type FormEvent, useEffect, useState } from 'react'
-import { Trash2 } from 'lucide-react'
 import { z } from 'zod'
 
 import { Field, FieldError, FieldGroup, FieldLabel, Form } from '@/components/forms'
-import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { type MessageKey, type Translate, useI18n } from '@/i18n'
+import { type Translate, useI18n } from '@/i18n'
 import { type FieldErrors, parseForm } from '@/lib/form'
 import type { WorkCategory, WorkCategoryInput } from '@/services/workCategories'
 
+import { FormDialogFooter } from '../components/FormDialogFooter'
+import { useDialogAction } from '../hooks/useDialogAction'
 import { parsePrice } from './price'
 
 export type WorkCategoryDialogState =
@@ -53,36 +52,22 @@ export function WorkCategoryDialog({
   onSubmit,
   onDelete,
 }: WorkCategoryDialogProps) {
-  const { t, toastError } = useI18n()
+  const { t } = useI18n()
   const [name, setName] = useState('')
   const [price, setPrice] = useState('')
   const [errors, setErrors] = useState<FieldErrors<FormField>>({})
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const [isBusy, setIsBusy] = useState(false)
+  const { isBusy, run } = useDialogAction(onClose, state)
 
   useEffect(() => {
     const category = state?.mode === 'edit' ? state.category : null
     setName(category?.name ?? '')
     setPrice(category ? String(category.price) : '')
     setErrors({})
-    setConfirmDelete(false)
-    setIsBusy(false)
   }, [state])
 
   if (!state) return <Dialog open={false} />
 
   const isEdit = state.mode === 'edit'
-
-  async function run(action: () => Promise<unknown>, failure: MessageKey) {
-    setIsBusy(true)
-    try {
-      await action()
-      onClose()
-    } catch (error) {
-      toastError(error, failure)
-      setIsBusy(false)
-    }
-  }
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -138,38 +123,17 @@ export function WorkCategoryDialog({
             </Field>
           </FieldGroup>
 
-          <DialogFooter className="sm:justify-between">
-            {isEdit ? (
-              confirmDelete ? (
-                <Button
-                  type="button"
-                  variant="destructive"
-                  disabled={isBusy}
-                  onClick={() =>
+          <FormDialogFooter
+            isEdit={isEdit}
+            onDelete={
+              isEdit
+                ? () =>
                     void run(() => onDelete(state.category.id), 'workCategory.toast.deleteFailed')
-                  }
-                >
-                  <Trash2 aria-hidden />
-                  {t('common.confirmDelete')}
-                </Button>
-              ) : (
-                <Button type="button" variant="ghost" onClick={() => setConfirmDelete(true)}>
-                  <Trash2 aria-hidden />
-                  {t('common.delete')}
-                </Button>
-              )
-            ) : (
-              <span />
-            )}
-            <div className="flex gap-2">
-              <Button type="button" variant="outline" disabled={isBusy} onClick={onClose}>
-                {t('common.cancel')}
-              </Button>
-              <Button type="submit" disabled={isBusy}>
-                {isEdit ? t('common.save') : t('common.create')}
-              </Button>
-            </div>
-          </DialogFooter>
+                : undefined
+            }
+            onCancel={onClose}
+            isBusy={isBusy}
+          />
         </Form>
       </DialogContent>
     </Dialog>

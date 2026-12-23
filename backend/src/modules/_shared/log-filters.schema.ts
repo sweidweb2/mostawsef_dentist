@@ -25,7 +25,3 @@ export function logListQuerySchema<T extends z.ZodRawShape>(filters: T) {
     },
   )
 }
-
-export const logIdParamsSchema = z.object({ id: z.string().trim().min(1).max(64) })
-
-export type LogIdParams = z.infer<typeof logIdParamsSchema>

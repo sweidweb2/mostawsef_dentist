@@ -8,8 +8,8 @@ import type {
 } from '@shared/logs'
 import type { Page } from '@shared/page'
 
-import { toQueryString } from './activityLogs'
 import { apiRequest } from './api'
+import { toQueryString, withId } from './url'
 
 export type { ErrorLog, ErrorSeverity, ErrorSource, ErrorState, ErrorStats } from '@shared/logs'
 
@@ -39,11 +39,11 @@ export function getErrorStats(signal?: AbortSignal): Promise<ErrorStats> {
 }
 
 export function getErrorLog(id: string, signal?: AbortSignal): Promise<ErrorLog> {
-  return apiRequest(`${BASE}/${encodeURIComponent(id)}`, { signal })
+  return apiRequest(withId(BASE, id), { signal })
 }
 
 export function setErrorResolved(id: string, resolved: boolean): Promise<ErrorLog> {
-  return apiRequest(`${BASE}/${encodeURIComponent(id)}`, {
+  return apiRequest(withId(BASE, id), {
     method: 'PATCH',
     body: JSON.stringify({ resolved }),
   })

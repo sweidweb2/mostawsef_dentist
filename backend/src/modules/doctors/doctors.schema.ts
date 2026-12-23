@@ -1,8 +1,8 @@
 import { z } from 'zod'
 
+import { atLeastOneField, idParamsSchema } from '../_shared/fields.schema.js'
 import { paginationQuerySchema } from '../_shared/pagination.schema.js'
 
-const idSchema = z.string().trim().min(1).max(64)
 const nameSchema = z.string().trim().min(1, { message: 'Name is required' }).max(120)
 const phoneSchema = z
   .string()
@@ -11,7 +11,7 @@ const phoneSchema = z
   .transform((v) => (v === '' ? null : v))
   .nullable()
 
-export const doctorIdParamsSchema = z.object({ id: idSchema })
+export const doctorIdParamsSchema = idParamsSchema
 
 export const listDoctorsQuerySchema = paginationQuerySchema
 
@@ -27,7 +27,7 @@ export const createDoctorBodySchema = z.object({
 
 export const updateDoctorBodySchema = z
   .object({ name: nameSchema.optional(), phone: phoneSchema.optional() })
-  .refine((v) => Object.keys(v).length > 0, { message: 'At least one field is required' })
+  .refine(...atLeastOneField)
 
 export type ListDoctorsQuery = z.infer<typeof listDoctorsQuerySchema>
 export type DoctorStatsQuery = z.infer<typeof doctorStatsQuerySchema>

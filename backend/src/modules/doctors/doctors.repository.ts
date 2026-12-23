@@ -1,15 +1,23 @@
 import {
   fromDbDate,
   hasPrismaCode,
+  pageArgs,
   prisma,
   PrismaErrorCodes,
   toDbDate,
 } from '../../database/index.js'
+import type { Prisma } from '../../generated/prisma/client.js'
 import type { AppointmentCountRow, Doctor, DoctorWrite } from './doctors.types.js'
 
-const select = { id: true, name: true, phone: true, createdAt: true, updatedAt: true } as const
+const select = {
+  id: true,
+  name: true,
+  phone: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.DoctorSelect
 
-type Row = { id: string; name: string; phone: string | null; createdAt: Date; updatedAt: Date }
+type Row = Prisma.DoctorGetPayload<{ select: typeof select }>
 
 const toDoctor = (row: Row): Doctor => ({
   id: row.id,
@@ -37,8 +45,7 @@ export function createDoctorsRepository(): DoctorsRepository {
         prisma.doctor.findMany({
           select,
           orderBy: [{ name: 'asc' }, { id: 'asc' }],
-          skip: (page - 1) * limit,
-          take: limit,
+          ...pageArgs({ page, limit }),
         }),
         prisma.doctor.count(),
       ])

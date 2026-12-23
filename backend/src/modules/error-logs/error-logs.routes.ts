@@ -5,7 +5,7 @@ import { createAuthenticate } from '../../middleware/authenticate.js'
 import { authorize } from '../../middleware/authorize.js'
 import { createClientErrorRateLimiter } from '../../middleware/rate-limit.js'
 import { validate } from '../../middleware/validate.js'
-import { logIdParamsSchema } from '../_shared/log-filters.schema.js'
+import { idParamsSchema } from '../_shared/fields.schema.js'
 import type { ErrorLogsController } from './error-logs.controller.js'
 import {
   clientErrorBodySchema,
@@ -30,10 +30,10 @@ export function createErrorLogsRoutes(controller: ErrorLogsController, config: A
   superOnly.use(createAuthenticate(config), authorize('SUPER'))
   superOnly.get('/', validate({ query: listErrorsQuerySchema }), controller.list)
   superOnly.get('/stats', controller.stats)
-  superOnly.get('/:id', validate({ params: logIdParamsSchema }), controller.getById)
+  superOnly.get('/:id', validate({ params: idParamsSchema }), controller.getById)
   superOnly.patch(
     '/:id',
-    validate({ params: logIdParamsSchema, body: updateErrorBodySchema }),
+    validate({ params: idParamsSchema, body: updateErrorBodySchema }),
     controller.update,
   )
   router.use(superOnly)

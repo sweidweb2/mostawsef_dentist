@@ -1,6 +1,7 @@
 import type { Doctor, DoctorInput, DoctorsMonthStats, DoctorsPage } from '@shared/doctors'
 
 import { apiRequest } from './api'
+import { toQueryString, withId } from './url'
 
 export type {
   Doctor,
@@ -20,7 +21,7 @@ export function listDoctors(
   limit = DOCTORS_PAGE_LIMIT,
   signal?: AbortSignal,
 ): Promise<DoctorsPage> {
-  const query = new URLSearchParams({ page: String(page), limit: String(limit) }).toString()
+  const query = toQueryString({ page, limit })
   return apiRequest<DoctorsPage>(`${BASE}?${query}`, { signal })
 }
 
@@ -29,14 +30,14 @@ export function createDoctor(input: DoctorInput): Promise<Doctor> {
 }
 
 export function updateDoctor(id: string, input: Partial<DoctorInput>): Promise<Doctor> {
-  return apiRequest<Doctor>(`${BASE}/${encodeURIComponent(id)}`, {
+  return apiRequest<Doctor>(withId(BASE, id), {
     method: 'PATCH',
     body: JSON.stringify(input),
   })
 }
 
 export function deleteDoctor(id: string): Promise<void> {
-  return apiRequest<void>(`${BASE}/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  return apiRequest<void>(withId(BASE, id), { method: 'DELETE' })
 }
 
 /** Appointment counts per doctor / day / status for one calendar month (`YYYY-MM`). */

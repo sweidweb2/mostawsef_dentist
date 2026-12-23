@@ -12,8 +12,9 @@ import { useI18n } from '@/i18n'
 import { queryKeys } from '@/lib/query'
 import { getDoctorsMonthStats } from '@/services/doctors'
 
+import { emptyStatusCounts } from '../appointments/status'
 import { DoctorStatsChart } from '../doctors/DoctorStatsChart'
-import { daysInMonth, emptyCounts, formatMonth, shiftMonth, toMonthKey } from '../doctors/month'
+import { daysInMonth, formatMonth, shiftMonth, toMonthKey } from '../doctors/month'
 import { useDoctors } from '../doctors/useDoctors'
 
 /** Clinic · Analytics (public) — each doctor's appointments per day, for one month at a time. */
@@ -33,7 +34,7 @@ export function AnalyticsPage() {
     () => new Map(stats.data?.data.map((s) => [s.doctorId, s.counts])),
     [stats.data],
   )
-  const zeros = useMemo(() => emptyCounts(daysInMonth(month)), [month])
+  const zeros = useMemo(() => emptyStatusCounts(daysInMonth(month)), [month])
   const isCurrentMonth = month === toMonthKey(new Date())
 
   return (

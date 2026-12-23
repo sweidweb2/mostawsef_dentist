@@ -1,7 +1,7 @@
 import type { Response } from 'express'
 
 import type { Req } from '../../middleware/validate.js'
-import type { LogIdParams } from '../_shared/log-filters.schema.js'
+import type { IdParams } from '../_shared/fields.schema.js'
 import type { ListActivityQuery } from './activity-logs.schema.js'
 import type { ActivityLogsService } from './activity-logs.service.js'
 
@@ -14,7 +14,7 @@ export function createActivityLogsController(service: ActivityLogsService) {
     async stats(_req: Req, res: Response) {
       res.status(200).json(await service.stats())
     },
-    async getById(req: Req<{ params: LogIdParams }>, res: Response) {
+    async getById(req: Req<{ params: IdParams }>, res: Response) {
       res.status(200).json(await service.getById(req.params.id))
     },
   }

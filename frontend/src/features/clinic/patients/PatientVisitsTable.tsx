@@ -1,14 +1,7 @@
 import { CalendarX } from 'lucide-react'
 
-import { Skeleton } from '@/components/ui/skeleton'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { TableBodyState } from '@/components/data-table'
+import { Table, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useI18n } from '@/i18n'
 import type { AppointmentStatus } from '@/services/appointments'
 import type { PatientVisit } from '@/services/patients'
@@ -48,24 +41,17 @@ export function PatientVisitsTable({ rows, isLoading }: PatientVisitsTableProps)
           <TableHead>{t('patients.notes')}</TableHead>
         </TableRow>
       </TableHeader>
-      <TableBody className={isLoading && rows ? 'opacity-60 transition-opacity' : undefined}>
-        {!rows ? (
-          Array.from({ length: SKELETON_ROWS }, (_, i) => (
-            <TableRow key={i}>
-              <TableCell colSpan={COLUMNS}>
-                <Skeleton className="h-6 w-full" />
-              </TableCell>
-            </TableRow>
-          ))
-        ) : rows.length === 0 ? (
-          <TableRow>
-            <TableCell colSpan={COLUMNS} className="h-28 text-center text-muted-foreground">
-              <CalendarX className="mx-auto mb-2 size-6" aria-hidden />
-              {t('patients.noVisits')}
-            </TableCell>
-          </TableRow>
-        ) : (
-          rows.map((visit) => (
+      <TableBodyState
+        rows={rows}
+        isLoading={isLoading}
+        columns={COLUMNS}
+        skeletonRows={SKELETON_ROWS}
+        emptyIcon={CalendarX}
+        emptyText={t('patients.noVisits')}
+        emptyClassName="h-28"
+      >
+        {(items) =>
+          items.map((visit) => (
             <TableRow key={visit.id}>
               <TableCell className="tabular-nums">{formatDateKey(visit.date, intl)}</TableCell>
               <TableCell className="text-muted-foreground tabular-nums">
@@ -86,8 +72,8 @@ export function PatientVisitsTable({ rows, isLoading }: PatientVisitsTableProps)
               </TableCell>
             </TableRow>
           ))
-        )}
-      </TableBody>
+        }
+      </TableBodyState>
     </Table>
   )
 }

@@ -1,4 +1,4 @@
-import { prisma } from '../../database/prisma.js'
+import { between, containsText, pageArgs, prisma } from '../../database/index.js'
 import type { Prisma } from '../../generated/prisma/client.js'
 import type { LogMeta } from '../../logging/index.js'
 import type { ListActivityQuery } from './activity-logs.schema.js'
@@ -51,14 +51,10 @@ function buildWhere(query: ListActivityQuery): Prisma.ActivityLogWhereInput {
   if (query.action) where.action = query.action
   if (query.outcome) where.outcome = query.outcome
   if (query.userId) where.userId = query.userId
-  if (query.from || query.to) {
-    where.createdAt = {
-      ...(query.from ? { gte: query.from } : {}),
-      ...(query.to ? { lte: query.to } : {}),
-    }
-  }
+  const createdAt = between(query.from, query.to)
+  if (createdAt) where.createdAt = createdAt
   if (query.q) {
-    const contains = { contains: query.q, mode: 'insensitive' as const }
+    const contains = containsText(query.q)
     where.OR = [
       { action: contains },
       { entity: contains },
@@ -87,8 +83,7 @@ export function createActivityLogsRepository(): ActivityLogsRepository {
           where,
           select: activitySelect,
           orderBy: { createdAt: query.sort === 'oldest' ? 'asc' : 'desc' },
-          skip: (query.page - 1) * query.limit,
-          take: query.limit,
+          ...pageArgs(query),
         }),
         prisma.activityLog.count({ where }),
       ])

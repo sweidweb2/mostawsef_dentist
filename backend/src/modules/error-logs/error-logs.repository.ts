@@ -1,4 +1,4 @@
-import { prisma } from '../../database/prisma.js'
+import { between, containsText, pageArgs, prisma } from '../../database/index.js'
 import type { Prisma } from '../../generated/prisma/client.js'
 import type { LogMeta } from '../../logging/index.js'
 import type { ListErrorsQuery } from './error-logs.schema.js'
@@ -62,14 +62,10 @@ function buildWhere(query: ListErrorsQuery): Prisma.ErrorLogWhereInput {
   if (query.source) where.source = query.source
   if (query.severity) where.severity = query.severity
   if (query.state) where.resolvedAt = query.state === 'open' ? null : { not: null }
-  if (query.from || query.to) {
-    where.createdAt = {
-      ...(query.from ? { gte: query.from } : {}),
-      ...(query.to ? { lte: query.to } : {}),
-    }
-  }
+  const createdAt = between(query.from, query.to)
+  if (createdAt) where.createdAt = createdAt
   if (query.q) {
-    const contains = { contains: query.q, mode: 'insensitive' as const }
+    const contains = containsText(query.q)
     where.OR = [
       { message: contains },
       { code: contains },
@@ -97,8 +93,7 @@ export function createErrorLogsRepository(): ErrorLogsRepository {
           where,
           select: errorSelect,
           orderBy: { createdAt: query.sort === 'oldest' ? 'asc' : 'desc' },
-          skip: (query.page - 1) * query.limit,
-          take: query.limit,
+          ...pageArgs(query),
         }),
         prisma.errorLog.count({ where }),
       ])

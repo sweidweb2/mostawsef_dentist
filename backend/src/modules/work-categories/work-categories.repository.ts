@@ -1,15 +1,16 @@
-import { hasPrismaCode, prisma, PrismaErrorCodes } from '../../database/index.js'
+import { hasPrismaCode, pageArgs, prisma, PrismaErrorCodes } from '../../database/index.js'
+import type { Prisma } from '../../generated/prisma/client.js'
 import type { WorkCategory, WorkCategoryWrite } from './work-categories.types.js'
 
-const select = { id: true, name: true, price: true, createdAt: true, updatedAt: true } as const
+const select = {
+  id: true,
+  name: true,
+  price: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.WorkCategorySelect
 
-type Row = {
-  id: string
-  name: string
-  price: { toNumber: () => number }
-  createdAt: Date
-  updatedAt: Date
-}
+type Row = Prisma.WorkCategoryGetPayload<{ select: typeof select }>
 
 const toWorkCategory = (row: Row): WorkCategory => ({
   id: row.id,
@@ -38,8 +39,7 @@ export function createWorkCategoriesRepository(): WorkCategoriesRepository {
         prisma.workCategory.findMany({
           select,
           orderBy: [{ name: 'asc' }, { id: 'asc' }],
-          skip: (page - 1) * limit,
-          take: limit,
+          ...pageArgs({ page, limit }),
         }),
         prisma.workCategory.count(),
       ])

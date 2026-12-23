@@ -2,6 +2,7 @@ import type { AppointmentStatus } from '@shared/appointment-status'
 import type { PatientDetails, PatientSort, PatientsPage, PatientVisitsPage } from '@shared/patients'
 
 import { apiRequest } from './api'
+import { toQueryString, withId } from './url'
 
 export type {
   Patient,
@@ -37,21 +38,12 @@ export type ListPatientVisitsParams = {
 
 const BASE = '/patients'
 
-/** Query string from the defined params only. */
-function toQuery(params: Record<string, string | number | undefined>) {
-  const query = new URLSearchParams()
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== '') query.set(key, String(value))
-  }
-  return query.toString()
-}
-
 export function listPatients(params: ListPatientsParams, signal?: AbortSignal) {
-  return apiRequest<PatientsPage>(`${BASE}?${toQuery(params)}`, { signal })
+  return apiRequest<PatientsPage>(`${BASE}?${toQueryString(params)}`, { signal })
 }
 
 export function getPatient(id: string, signal?: AbortSignal) {
-  return apiRequest<PatientDetails>(`${BASE}/${encodeURIComponent(id)}`, { signal })
+  return apiRequest<PatientDetails>(withId(BASE, id), { signal })
 }
 
 export function listPatientVisits(
@@ -60,7 +52,7 @@ export function listPatientVisits(
   signal?: AbortSignal,
 ) {
   return apiRequest<PatientVisitsPage>(
-    `${BASE}/${encodeURIComponent(id)}/appointments?${toQuery(params)}`,
+    `${withId(BASE, id)}/appointments?${toQueryString(params)}`,
     { signal },
   )
 }

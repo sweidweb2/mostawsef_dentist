@@ -2,6 +2,7 @@ import type { ActivityLog, ActivityOutcome, ActivityStats, LogSort } from '@shar
 import type { Page } from '@shared/page'
 
 import { apiRequest } from './api'
+import { toQueryString } from './url'
 
 export type { ActivityLog, ActivityOutcome, ActivityStats, LogSort } from '@shared/logs'
 
@@ -18,15 +19,6 @@ export type ActivityLogsQuery = {
 }
 
 const BASE = '/activity-logs'
-
-/** Query string from defined, non-empty values only. */
-export function toQueryString(query: Record<string, string | number | undefined>): string {
-  const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined && value !== '') params.set(key, String(value))
-  }
-  return params.toString()
-}
 
 export function listActivityLogs(
   query: ActivityLogsQuery,

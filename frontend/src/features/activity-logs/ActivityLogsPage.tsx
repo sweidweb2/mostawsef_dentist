@@ -1,11 +1,9 @@
 import { useMemo, useState } from 'react'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Activity, CircleX, FilterX, History, RefreshCw, Users } from 'lucide-react'
 
 import {
   DataTablePagination,
   DateRangeFilter,
-  dayRangeToIso,
   FilterSelect,
   SearchInput,
   StatCard,
@@ -15,63 +13,51 @@ import { PageContainer, PageHeader } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
-import { useListSearchParams } from '@/hooks/useListSearchParams'
+import { LOG_SORT_OPTIONS, useLogList } from '@/hooks/useLogList'
+import { optionsOf } from '@/lib/options'
 import { queryKeys } from '@/lib/query'
 import {
   type ActivityLog,
   type ActivityOutcome,
   getActivityStats,
   listActivityLogs,
-  type LogSort,
 } from '@/services/activityLogs'
 
 import { OUTCOME_LABELS } from './activityLabels'
 import { ActivityLogDetails } from './components/ActivityLogDetails'
 import { ActivityLogsTable } from './components/ActivityLogsTable'
 
-const OUTCOME_OPTIONS = (Object.keys(OUTCOME_LABELS) as ActivityOutcome[]).map((value) => ({
-  value,
-  label: OUTCOME_LABELS[value],
-}))
-
-const SORT_OPTIONS = [
-  { value: 'newest', label: 'Newest first' },
-  { value: 'oldest', label: 'Oldest first' },
-]
+const OUTCOME_OPTIONS = optionsOf(OUTCOME_LABELS)
 
 /** SUPER portal · Activity logs — the audit trail written by the activity engine. */
 export function ActivityLogsPage() {
   useDocumentTitle('Activity logs')
 
-  const { page, limit, get, update, reset, hasFilters } = useListSearchParams()
-  const q = get('q')
-  const action = get('action')
-  const outcome = get('outcome') as ActivityOutcome | undefined
-  const sort = (get('sort') as LogSort | undefined) ?? 'newest'
-  const fromDay = get('from')
-  const toDay = get('to')
-
-  const query = {
+  const {
     page,
     limit,
+    update,
+    reset,
+    hasFilters,
     q,
-    action,
-    outcome,
     sort,
-    ...dayRangeToIso(fromDay, toDay),
-  }
-  // Previous page stays on screen while the next one loads.
-  const logs = useQuery({
-    queryKey: queryKeys.activityLogs.list(query),
-    queryFn: ({ signal }) => listActivityLogs(query, signal),
-    placeholderData: keepPreviousData,
+    fromDay,
+    toDay,
+    filters: { action, outcome },
+    list: logs,
+    stats,
+    refresh,
+  } = useLogList({
+    filters: (get) => ({
+      action: get('action'),
+      outcome: get('outcome') as ActivityOutcome | undefined,
+    }),
+    listKey: queryKeys.activityLogs.list,
+    list: listActivityLogs,
+    statsKey: queryKeys.activityLogs.stats(),
+    stats: getActivityStats,
   })
   const result = logs.data
-
-  const stats = useQuery({
-    queryKey: queryKeys.activityLogs.stats(),
-    queryFn: ({ signal }) => getActivityStats(signal),
-  })
   const statsData = stats.data
 
   const actionOptions = useMemo(
@@ -80,11 +66,6 @@ export function ActivityLogsPage() {
   )
 
   const [selected, setSelected] = useState<ActivityLog | null>(null)
-
-  const refresh = () => {
-    void logs.refetch()
-    void stats.refetch()
-  }
 
   return (
     <PageContainer>
@@ -155,7 +136,7 @@ export function ActivityLogsPage() {
               label="Sort"
               value={sort}
               allLabel={null}
-              options={SORT_OPTIONS}
+              options={LOG_SORT_OPTIONS}
               onChange={(value) => update({ sort: value === 'newest' ? undefined : value })}
             />
             {hasFilters ? (

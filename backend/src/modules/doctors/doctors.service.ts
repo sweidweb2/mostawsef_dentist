@@ -1,7 +1,7 @@
 import { toPage } from '../../../../shared/src/page.js'
 import { conflict, notFound } from '../../errors/app-error.js'
 import { ActivityActions, type ActivityLogger } from '../activity-logs/index.js'
-import { APPOINTMENT_STATUSES } from '../appointments/appointments.status.js'
+import { emptyStatusCounts } from '../appointments/appointments.status.js'
 import type { DoctorsRepository } from './doctors.repository.js'
 import type {
   CreateDoctorBody,
@@ -46,10 +46,7 @@ export function buildMonthStats(
   for (const row of rows) {
     let stats = byDoctor.get(row.doctorId)
     if (!stats) {
-      const counts = Object.fromEntries(
-        APPOINTMENT_STATUSES.map((s) => [s, Array<number>(daysInMonth).fill(0)]),
-      ) as DoctorMonthStats['counts']
-      stats = { doctorId: row.doctorId, counts }
+      stats = { doctorId: row.doctorId, counts: emptyStatusCounts(daysInMonth) }
       byDoctor.set(row.doctorId, stats)
     }
     const dayIndex = Number(row.date.slice(8, 10)) - 1

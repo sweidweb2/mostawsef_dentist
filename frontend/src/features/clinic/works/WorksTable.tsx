@@ -1,18 +1,12 @@
 import { cn } from 'cn'
 import { ChevronRight, ClipboardList } from 'lucide-react'
 
-import { Skeleton } from '@/components/ui/skeleton'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { TableBodyState } from '@/components/data-table'
+import { Table, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useI18n } from '@/i18n'
 import type { Work } from '@/services/works'
 
+import { formatTimestampDay } from '../patients/format'
 import { formatPrice } from '../settings/price'
 import { BALANCE_TONE } from './balance'
 import { BalanceBadge } from './BalanceBadge'
@@ -29,7 +23,7 @@ type WorksTableProps = {
 
 /** Works with their money; rows still to pay are yellow, rows to refund are blue. */
 export function WorksTable({ rows, isLoading, onOpen }: WorksTableProps) {
-  const { t, intl, formatDate } = useI18n()
+  const { t, intl } = useI18n()
   const money = (n: number) => formatPrice(n, intl)
 
   return (
@@ -48,29 +42,17 @@ export function WorksTable({ rows, isLoading, onOpen }: WorksTableProps) {
           </TableHead>
         </TableRow>
       </TableHeader>
-      <TableBody className={isLoading && rows ? 'opacity-60 transition-opacity' : undefined}>
-        {!rows ? (
-          Array.from({ length: SKELETON_ROWS }, (_, i) => (
-            <TableRow key={i}>
-              <TableCell colSpan={COLUMNS}>
-                <Skeleton className="h-6 w-full" />
-              </TableCell>
-            </TableRow>
-          ))
-        ) : rows.length === 0 ? (
-          <TableRow>
-            <TableCell colSpan={COLUMNS} className="h-32 text-center text-muted-foreground">
-              <ClipboardList className="mx-auto mb-2 size-6" aria-hidden />
-              {t('works.noMatch')}
-            </TableCell>
-          </TableRow>
-        ) : (
-          rows.map((work) => {
-            const date = formatDate(new Date(work.createdAt), {
-              year: 'numeric',
-              month: 'short',
-              day: 'numeric',
-            })
+      <TableBodyState
+        rows={rows}
+        isLoading={isLoading}
+        columns={COLUMNS}
+        skeletonRows={SKELETON_ROWS}
+        emptyIcon={ClipboardList}
+        emptyText={t('works.noMatch')}
+      >
+        {(items) =>
+          items.map((work) => {
+            const date = formatTimestampDay(work.createdAt, intl)
             return (
               <TableRow
                 key={work.id}
@@ -111,8 +93,8 @@ export function WorksTable({ rows, isLoading, onOpen }: WorksTableProps) {
               </TableRow>
             )
           })
-        )}
-      </TableBody>
+        }
+      </TableBodyState>
     </Table>
   )
 }

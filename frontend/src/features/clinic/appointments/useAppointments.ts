@@ -12,7 +12,7 @@ import {
   type UpdateAppointmentInput,
 } from '@/services/appointments'
 
-import { resolveStatus } from './status'
+import { mergeSlot, resolveStatus } from './status'
 
 /** An appointment on screen; `optimistic` while the server hasn't confirmed the latest change. */
 export type CalendarAppointment = Appointment & { optimistic?: boolean }
@@ -184,15 +184,7 @@ export function useAppointments() {
       const prev = itemsRef.current.find((a) => a.id === id)
       if (!prev || isTempId(id)) return
 
-      const slot = {
-        date: patch.date ?? prev.date,
-        startTime: patch.startTime ?? prev.startTime,
-        endTime: patch.endTime ?? prev.endTime,
-      }
-      const slotChanged =
-        slot.date !== prev.date ||
-        slot.startTime !== prev.startTime ||
-        slot.endTime !== prev.endTime
+      const { slot, slotChanged } = mergeSlot(prev, patch)
       const next: CalendarAppointment = {
         ...prev,
         ...slot,

@@ -30,7 +30,7 @@ import { ApiError } from '@/services/api'
 import { deletePayment, getWork, listPayments, type Payment, type Work } from '@/services/works'
 
 import { patientPath } from '../paths'
-import { formatDateKey } from '../patients/format'
+import { formatDateKey, formatTimestampDay } from '../patients/format'
 import { formatPrice } from '../settings/price'
 import { BALANCE_TONE } from './balance'
 import { PaymentForm } from './PaymentForm'
@@ -66,7 +66,7 @@ export function WorkSheet({ workId, onClose, onEdit }: WorkSheetProps) {
 }
 
 function WorkSheetBody({ workId, onEdit }: { workId: string; onEdit: (work: Work) => void }) {
-  const { t, intl, formatDate } = useI18n()
+  const { t, intl } = useI18n()
   const work = useQuery({
     queryKey: queryKeys.works.detail(workId),
     queryFn: ({ signal }) => getWork(workId, signal),
@@ -90,13 +90,7 @@ function WorkSheetBody({ workId, onEdit }: { workId: string; onEdit: (work: Work
       <SheetHeader className="pe-12">
         <SheetTitle>{data ? data.workCategory.name : t('works.details')}</SheetTitle>
         <SheetDescription>
-          {data
-            ? formatDate(new Date(data.createdAt), {
-                year: 'numeric',
-                month: 'short',
-                day: 'numeric',
-              })
-            : t('common.loading')}
+          {data ? formatTimestampDay(data.createdAt, intl) : t('common.loading')}
         </SheetDescription>
       </SheetHeader>
 

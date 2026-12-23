@@ -4,7 +4,7 @@ import type { AppConfig } from '../../config/index.js'
 import { createAuthenticate } from '../../middleware/authenticate.js'
 import { authorize } from '../../middleware/authorize.js'
 import { validate } from '../../middleware/validate.js'
-import { logIdParamsSchema } from '../_shared/log-filters.schema.js'
+import { idParamsSchema } from '../_shared/fields.schema.js'
 import type { ActivityLogsController } from './activity-logs.controller.js'
 import { listActivityQuerySchema } from './activity-logs.schema.js'
 
@@ -18,7 +18,7 @@ export function createActivityLogsRoutes(
 
   router.get('/', validate({ query: listActivityQuerySchema }), controller.list)
   router.get('/stats', controller.stats)
-  router.get('/:id', validate({ params: logIdParamsSchema }), controller.getById)
+  router.get('/:id', validate({ params: idParamsSchema }), controller.getById)
 
   return router
 }

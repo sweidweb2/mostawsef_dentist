@@ -1,14 +1,13 @@
 import type { Response } from 'express'
 
 import type { Req } from '../../middleware/validate.js'
+import type { IdParams } from '../_shared/fields.schema.js'
 import type {
   CreateWorkCategoryBody,
   ListWorkCategoriesQuery,
   UpdateWorkCategoryBody,
 } from './work-categories.schema.js'
 import type { WorkCategoriesService } from './work-categories.service.js'
-
-type IdParams = { id: string }
 
 /** HTTP in/out only. Express 5 forwards rejected promises to the error middleware. */
 export function createWorkCategoriesController(service: WorkCategoriesService) {

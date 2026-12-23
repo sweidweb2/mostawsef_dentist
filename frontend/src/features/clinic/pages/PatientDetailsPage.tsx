@@ -35,21 +35,17 @@ import { getPatient, listPatientVisits, type PatientDetails } from '@/services/p
 import { BLOOD_TYPE_LABELS } from '../appointments/bloodTypes'
 import { STATUS_ORDER } from '../appointments/status'
 import { CLINIC_PATHS } from '../paths'
-import { ageFrom, formatDateKey } from '../patients/format'
+import { ageFrom, formatDateKey, formatTimestampDay } from '../patients/format'
 import { PatientVisitsTable } from '../patients/PatientVisitsTable'
 import { useDoctorOptions } from '../patients/useDoctorOptions'
 import { formatPrice } from '../settings/price'
+import { dateSortOptions } from '../sortOptions'
 import { BALANCE_TONE, patientBalanceOf } from '../works/balance'
 import { PatientBalanceBadges } from '../works/PatientBalanceBadges'
 import { PatientWorks } from '../works/PatientWorks'
 
 const statusOptions = (t: Translate): FilterOption[] =>
   STATUS_ORDER.map((value) => ({ value, label: t(`appointmentStatus.${value}`) }))
-
-const sortOptions = (t: Translate): FilterOption[] => [
-  { value: 'newest', label: t('common.newestFirst') },
-  { value: 'oldest', label: t('common.oldestFirst') },
-]
 
 /** Clinic · Patient details (public) — main info + every appointment of the patient. */
 export function PatientDetailsPage() {
@@ -128,7 +124,7 @@ export function PatientDetailsPage() {
 }
 
 function PatientInfo({ patient }: { patient: PatientDetails }) {
-  const { t, intl, formatDate, formatNumber } = useI18n()
+  const { t, intl, formatNumber } = useI18n()
   const age = ageFrom(patient.dateOfBirth, new Date())
   const { visits } = patient
 
@@ -217,11 +213,7 @@ function PatientInfo({ patient }: { patient: PatientDetails }) {
               },
               {
                 label: t('patients.patientSince'),
-                value: formatDate(new Date(patient.createdAt), {
-                  year: 'numeric',
-                  month: 'short',
-                  day: 'numeric',
-                }),
+                value: formatTimestampDay(patient.createdAt, intl),
               },
               ...(patient.balance.due > 0
                 ? [
@@ -301,7 +293,7 @@ function PatientVisits({ patientId }: { patientId: string }) {
             label={t('common.sort')}
             value={sort}
             allLabel={null}
-            options={sortOptions(t)}
+            options={dateSortOptions(t)}
             onChange={(value) => update({ sort: value === 'newest' ? undefined : value })}
           />
           {hasFilters ? (

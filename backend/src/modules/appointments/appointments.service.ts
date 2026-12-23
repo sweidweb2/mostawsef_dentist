@@ -10,6 +10,7 @@ import type {
 import {
   allowedStatuses,
   type AppointmentStatus,
+  hasStarted,
   localClock,
   mergeSlot,
   resolveStatus,
@@ -157,6 +158,13 @@ export function createAppointmentsService(
       const before = await repository.findById(id)
       if (!before) throw appointmentNotFound()
       await assertRefs(input, before.doctorId)
+      // An inactive doctor keeps the appointments that have started (to record what was done),
+      // but none can be moved to a time that hasn't started yet.
+      const movesSlot =
+        input.date !== undefined || input.startTime !== undefined || input.endTime !== undefined
+      const inactiveDoctor =
+        movesSlot &&
+        (await repository.doctorState(input.doctorId ?? before.doctorId)) === 'inactive'
 
       // Decided from the row as it is under the lock (not from `before`), so a parallel edit of
       // the same appointment is built on instead of silently overwritten.
@@ -169,6 +177,12 @@ export function createAppointmentsService(
         const { slot, slotChanged } = mergeSlot(current, input)
         if (slot.endTime <= slot.startTime) {
           throw validationError('End time must be after start time', { field: 'endTime' })
+        }
+        if (inactiveDoctor && slotChanged && !hasStarted(slot, clock())) {
+          throw validationError(
+            'This doctor is inactive: their appointments cannot be moved to a later time',
+            { field: 'doctorId' },
+          )
         }
 
         const next: AppointmentWrite = {

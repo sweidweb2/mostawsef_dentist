@@ -233,6 +233,24 @@ describe('appointments service', () => {
     await expectAppError(service.update(a.id, { doctorId: 'd3' }), 400)
   })
 
+  it("an inactive doctor's appointment can be edited but not moved to a time not started yet", async () => {
+    const past = await service.create({
+      ...base,
+      date: '2026-12-21',
+      startTime: '09:00',
+      endTime: '09:30',
+    })
+    // The doctor has been deactivated since.
+    fake.rows.set(past.id, { ...fake.rows.get(past.id)!, doctorId: 'd3' })
+
+    expect((await service.update(past.id, { notes: 'done' })).notes).toBe('done')
+    expect((await service.update(past.id, { date: '2026-12-20' })).date).toBe('2026-12-20')
+    // Today, already started (now is 10:00): fine. Later today or tomorrow: refused.
+    expect((await service.update(past.id, { date: '2026-12-22' })).date).toBe('2026-12-22')
+    await expectAppError(service.update(past.id, { startTime: '10:30', endTime: '11:00' }), 400)
+    await expectAppError(service.update(past.id, { date: '2026-12-23' }), 400)
+  })
+
   it('moving recalculates the status (drag / resize)', async () => {
     const a = await service.create({
       ...base,

@@ -57,6 +57,12 @@ export const queryKeys = {
     detail: (id: string) => ['works', 'detail', id] as const,
     payments: (id: string, params: object) => ['works', 'payments', id, params] as const,
   },
+  /** Money by payment date: a year's days/months, and one day or month in detail. */
+  accounting: {
+    all: ['accounting'] as const,
+    summary: (year: number, group: string) => ['accounting', 'summary', year, group] as const,
+    period: (params: object) => ['accounting', 'period', params] as const,
+  },
   /** Works linked to an appointment (`/appointments/:id/visits`). */
   visits: {
     all: ['visits'] as const,

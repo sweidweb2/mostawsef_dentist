@@ -13,6 +13,10 @@ export const CLINIC_PATHS = {
   settings: `${CLINIC_HOME}/settings`,
 } as const
 
+/** Accounting details of one day (`YYYY-MM-DD`) or month (`YYYY-MM`). */
+export const accountingPeriodPath = (period: string) =>
+  `${CLINIC_PATHS.accounting}/${encodeURIComponent(period)}`
+
 /** Details page of one patient. */
 export const patientPath = (id: string) => `${CLINIC_PATHS.patients}/${encodeURIComponent(id)}`
 

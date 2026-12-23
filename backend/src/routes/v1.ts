@@ -3,6 +3,7 @@ import type { Pool } from 'pg'
 
 import type { AppConfig } from '../config/index.js'
 import { loadConfig } from '../config/index.js'
+import { createAccountingModule } from '../modules/accounting/index.js'
 import { createActivityLogsModule } from '../modules/activity-logs/index.js'
 import { createAppointmentsModule } from '../modules/appointments/index.js'
 import { createAuthModule } from '../modules/auth/index.js'
@@ -37,6 +38,7 @@ export function createV1Router(deps: V1Deps = {}): Router {
   router.use('/patients', createPatientsModule())
   router.use('/work-categories', createWorkCategoriesModule())
   router.use('/works', createWorksModule())
+  router.use('/accounting', createAccountingModule())
 
   return router
 }

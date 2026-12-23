@@ -15,7 +15,8 @@ const toneClassName: Record<StatTone, string> = {
 
 type StatCardProps = {
   label: string
-  value: number | undefined
+  /** A count, or text already formatted (e.g. money). */
+  value: number | string | undefined
   icon: LucideIcon
   hint?: string
   tone?: StatTone
@@ -32,7 +33,7 @@ export function StatCard({ label, value, icon: Icon, hint, tone = 'default' }: S
             <Skeleton className="h-7 w-16" />
           ) : (
             <p className="text-2xl font-semibold tracking-tight tabular-nums">
-              {value.toLocaleString()}
+              {typeof value === 'number' ? value.toLocaleString() : value}
             </p>
           )}
           {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}

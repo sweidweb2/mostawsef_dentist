@@ -121,6 +121,14 @@ export const routes: RouteObject[] = [
             },
           },
           {
+            path: 'accounting/:period',
+            lazy: async () => {
+              const { AccountingPeriodPage } =
+                await import('@/features/clinic/pages/AccountingPeriodPage')
+              return { Component: AccountingPeriodPage }
+            },
+          },
+          {
             path: 'works',
             lazy: async () => {
               const { WorksPage } = await import('@/features/clinic/pages/WorksPage')

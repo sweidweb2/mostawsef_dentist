@@ -319,6 +319,8 @@ model Payment {
   work      Work        @relation(fields: [workId], references: [id], onDelete: Restrict)
 
   @@index([workId, paidAt])
+  // Accounting: every payment of a day / month / year.
+  @@index([paidAt])
   @@map("payments")
 }
 

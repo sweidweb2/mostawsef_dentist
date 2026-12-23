@@ -21,6 +21,7 @@ export function useWorkCache() {
       void queryClient.invalidateQueries({ queryKey: [...queryKeys.works.all, 'payments'] })
       void queryClient.invalidateQueries({ queryKey: queryKeys.patients.all })
       void queryClient.invalidateQueries({ queryKey: queryKeys.visits.all })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.accounting.all })
     },
     [queryClient],
   )

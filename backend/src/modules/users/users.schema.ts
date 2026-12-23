@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { paginationQuerySchema } from '../_shared/pagination.schema.js'
 
 export const userIdParamsSchema = z.object({
-  id: z.string().trim().min(1),
+  id: z.string().trim().min(1).max(64),
 })
 
 export const listUsersQuerySchema = paginationQuerySchema

@@ -62,12 +62,26 @@ export function createApp(deps: AppDeps = {}) {
  */
 function serveFrontend(app: Express, staticDir: string) {
   const root = path.resolve(staticDir)
-  app.use(express.static(root, { index: 'index.html' }))
+  const hashedAssets = path.join(root, 'assets') + path.sep
+  app.use(
+    express.static(root, {
+      index: 'index.html',
+      // Same policy as frontend/nginx.conf: Vite fingerprints `assets/` → cache forever;
+      // everything else (index.html) revalidates so a new version is picked up at once.
+      setHeaders: (res, file) => {
+        res.setHeader('Cache-Control', file.startsWith(hashedAssets) ? IMMUTABLE : NO_CACHE)
+      },
+    }),
+  )
   app.use((req, res, next) => {
     if (req.method !== 'GET' || req.path.startsWith('/api/') || !req.accepts('html')) {
       next()
       return
     }
+    res.setHeader('Cache-Control', NO_CACHE)
     res.sendFile(path.join(root, 'index.html'))
   })
 }
+
+const IMMUTABLE = 'public, max-age=31536000, immutable'
+const NO_CACHE = 'no-cache'

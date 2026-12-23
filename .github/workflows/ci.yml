@@ -12,6 +12,11 @@ on:
     branches: [dev, main]
   workflow_dispatch:
 
+# Least privilege for GITHUB_TOKEN: CI only reads (paths-filter reads PR files on pull_request).
+permissions:
+  contents: read
+  pull-requests: read
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

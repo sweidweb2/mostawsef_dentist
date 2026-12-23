@@ -19,7 +19,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-my_app}
     ports:
-      - '${POSTGRES_PORT:-5432}:5432'
+      # Loopback only: the default password must never be reachable from the LAN.
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
     volumes:
       - my_app_postgres_data:/var/lib/postgresql/data
       # Creates the `my_app_test` database on first start (used by backend tests)

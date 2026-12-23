@@ -20,6 +20,7 @@ import {
   type Work,
   type WorkBalance,
   type WorkInput,
+  type WorkItemInput,
 } from './works.types.js'
 
 type Money = { toNumber: () => number }
@@ -28,7 +29,11 @@ export type Tx = Prisma.TransactionClient
 export const workInclude = {
   patient: { select: { id: true, fullName: true, fileNumber: true } },
   doctor: { select: { id: true, name: true } },
-  workCategory: { select: { id: true, name: true } },
+  // cuid ids grow with time: the order the items were added.
+  items: {
+    include: { workCategory: { select: { id: true, name: true } } },
+    orderBy: { id: 'asc' },
+  },
 } satisfies Prisma.WorkInclude
 
 type WorkRow = Prisma.WorkGetPayload<{ include: typeof workInclude }>
@@ -43,10 +48,16 @@ export const toWork = (row: WorkRow): Work => {
     balance: balanceOf(remaining),
     patientId: row.patientId,
     doctorId: row.doctorId,
-    workCategoryId: row.workCategoryId,
     patient: row.patient,
     doctor: row.doctor,
-    workCategory: row.workCategory,
+    items: row.items.map((item) => ({
+      id: item.id,
+      workCategoryId: item.workCategoryId,
+      workCategory: item.workCategory,
+      price: item.price.toNumber(),
+      quantity: item.quantity,
+      amount: (cents(item.price) * item.quantity) / 100,
+    })),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   }
@@ -79,7 +90,9 @@ export function worksWhere(query: Partial<ListWorksQuery>): Prisma.WorkWhereInpu
   const and: Prisma.WorkWhereInput[] = []
   if (query.patientId) and.push({ patientId: query.patientId })
   if (query.doctorId) and.push({ doctorId: query.doctorId })
-  if (query.workCategoryId) and.push({ workCategoryId: query.workCategoryId })
+  if (query.workCategoryId) {
+    and.push({ items: { some: { workCategoryId: query.workCategoryId } } })
+  }
   if (query.balance) and.push(BALANCE_WHERE[query.balance])
   if (query.search) {
     const contains = containsText(query.search)
@@ -116,7 +129,23 @@ async function syncTotals(tx: Tx, workId: string): Promise<WorkRow> {
   })
 }
 
-export type WorkRefs = Pick<WorkInput, 'patientId' | 'doctorId' | 'workCategoryId'>
+export type WorkRefs = {
+  patientId: string
+  doctorId: string
+  /** Every category of the items. */
+  workCategoryIds: string[]
+}
+
+/** Total of the items in whole cents. */
+const itemsCents = (items: readonly WorkItemInput[]) =>
+  items.reduce((sum, item) => sum + cents(item.price) * item.quantity, 0)
+
+const itemRows = (items: readonly WorkItemInput[]) =>
+  items.map((item) => ({
+    workCategoryId: item.workCategoryId,
+    price: money(cents(item.price)),
+    quantity: item.quantity,
+  }))
 
 export type PaymentWrite =
   | { kind: 'create'; input: PaymentInput }
@@ -129,16 +158,17 @@ export type PaymentWriteResult =
   | { status: 'payment-not-found' }
   | { status: 'refused'; reason: PaymentRefusal }
 
-/** Inserts a work (nothing paid yet) inside the caller's transaction. */
+/** Inserts a work with its items (nothing paid yet) inside the caller's transaction. */
 export async function createWorkTx(tx: Tx, input: WorkInput): Promise<Work> {
+  const total = itemsCents(input.items)
   const row = await tx.work.create({
     data: {
       patientId: input.patientId,
       doctorId: input.doctorId,
-      workCategoryId: input.workCategoryId,
-      total: money(cents(input.total)),
+      total: money(total),
       paid: money(0),
-      remaining: money(cents(input.total)),
+      remaining: money(total),
+      items: { create: itemRows(input.items) },
     },
     include: workInclude,
   })
@@ -225,8 +255,11 @@ export type WorksRepository = {
   /** Which of the given references don't exist. */
   missingRefs: (refs: Partial<WorkRefs>) => Promise<(keyof WorkRefs)[]>
   create: (input: WorkInput) => Promise<Work>
-  /** Keeps `remaining = total - paid` (may go negative = refund). null when missing. */
-  update: (id: string, input: Partial<WorkInput>) => Promise<Work | null>
+  /**
+   * `items` replaces the list and recomputes `total`, keeping `remaining = total - paid` (may go
+   * negative = refund). The patient and doctor can't change while the work is in appointments.
+   */
+  update: (id: string, input: Partial<WorkInput>) => Promise<Work | 'not-found' | 'has-visits'>
   delete: (id: string) => Promise<'deleted' | 'not-found' | 'has-payments' | 'has-visits'>
   findPaymentsPage: (
     workId: string,
@@ -268,19 +301,18 @@ export function createWorksRepository(): WorksRepository {
 
     async missingRefs(refs) {
       const has = async (count: Promise<number> | null) => (count ? (await count) > 0 : true)
-      const [patient, doctor, category] = await Promise.all([
+      const categoryIds = [...new Set(refs.workCategoryIds ?? [])]
+      const [patient, doctor, categories] = await Promise.all([
         has(refs.patientId ? prisma.patient.count({ where: { id: refs.patientId } }) : null),
         has(refs.doctorId ? prisma.doctor.count({ where: { id: refs.doctorId } }) : null),
-        has(
-          refs.workCategoryId
-            ? prisma.workCategory.count({ where: { id: refs.workCategoryId } })
-            : null,
-        ),
+        categoryIds.length > 0
+          ? prisma.workCategory.count({ where: { id: { in: categoryIds } } })
+          : Promise.resolve(0),
       ])
       const missing: (keyof WorkRefs)[] = []
       if (!patient) missing.push('patientId')
       if (!doctor) missing.push('doctorId')
-      if (!category) missing.push('workCategoryId')
+      if (categories < categoryIds.length) missing.push('workCategoryIds')
       return missing
     },
 
@@ -290,19 +322,31 @@ export function createWorksRepository(): WorksRepository {
 
     async update(id, input) {
       return prisma.$transaction(async (tx) => {
-        if (!(await lockWork(tx, id))) return null
+        if (!(await lockWork(tx, id))) return 'not-found' as const
+        const current = await tx.work.findUniqueOrThrow({
+          where: { id },
+          select: { patientId: true, doctorId: true, paid: true },
+        })
+        // A visit links the work to an appointment of the same patient and doctor.
+        const movesPeople =
+          (input.patientId !== undefined && input.patientId !== current.patientId) ||
+          (input.doctorId !== undefined && input.doctorId !== current.doctorId)
+        if (movesPeople && (await tx.visit.count({ where: { workId: id } })) > 0) {
+          return 'has-visits' as const
+        }
+
         const data: Prisma.WorkUncheckedUpdateInput = {
           patientId: input.patientId,
           doctorId: input.doctorId,
-          workCategoryId: input.workCategoryId,
         }
-        if (input.total !== undefined) {
-          const { paid } = await tx.work.findUniqueOrThrow({
-            where: { id },
-            select: { paid: true },
+        if (input.items !== undefined) {
+          await tx.workItem.deleteMany({ where: { workId: id } })
+          await tx.workItem.createMany({
+            data: itemRows(input.items).map((row) => ({ ...row, workId: id })),
           })
-          data.total = money(cents(input.total))
-          data.remaining = money(cents(input.total) - cents(paid))
+          const total = itemsCents(input.items)
+          data.total = money(total)
+          data.remaining = money(total - cents(current.paid))
         }
         return toWork(await tx.work.update({ where: { id }, data, include: workInclude }))
       })

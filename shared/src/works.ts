@@ -2,7 +2,9 @@ import type { Page } from './page.js'
 
 /**
  * Works (treatments) and their payments. Money is USD with two decimals, sent as numbers.
- * `paid` is the sum of the work's payments and `remaining = total - paid`; the API keeps both.
+ * A work has one or more items (a category × quantity at the work's own unit price);
+ * `total` is the sum of its items, `paid` the sum of its payments and `remaining = total - paid`.
+ * The API keeps all three.
  */
 
 /** Where a work's money stands: still owed, settled, or paid more than the (lowered) total. */
@@ -12,8 +14,20 @@ export type WorkBalance = (typeof WORK_BALANCES)[number]
 export const WORK_SORTS = ['newest', 'oldest'] as const
 export type WorkSort = (typeof WORK_SORTS)[number]
 
+/** One category on a work: its own unit price (copied from the price list, then kept). */
+export type WorkItem = {
+  id: string
+  workCategoryId: string
+  workCategory: { id: string; name: string }
+  price: number
+  quantity: number
+  /** `price × quantity`. */
+  amount: number
+}
+
 export type Work = {
   id: string
+  /** Sum of the items' amounts. */
   total: number
   paid: number
   /** `total - paid`; negative = the clinic owes the patient a refund. */
@@ -21,20 +35,35 @@ export type Work = {
   balance: WorkBalance
   patientId: string
   doctorId: string
-  workCategoryId: string
   patient: { id: string; fullName: string; fileNumber: string }
   doctor: { id: string; name: string }
-  workCategory: { id: string; name: string }
+  /** At least one; each category at most once. In the order they were added. */
+  items: WorkItem[]
   createdAt: string
   updatedAt: string
 }
 
-/** Fields written by create/update. */
+/** One item as written: the total is computed from these, never sent. */
+export type WorkItemInput = {
+  workCategoryId: string
+  price: number
+  quantity: number
+}
+
+/** Fields written by create/update. An update with `items` replaces the whole list. */
 export type WorkInput = {
   patientId: string
   doctorId: string
-  workCategoryId: string
-  total: number
+  items: WorkItemInput[]
+}
+
+/** Most categories on one work, and most of one category. */
+export const MAX_WORK_ITEMS = 20
+export const MAX_ITEM_QUANTITY = 100
+
+/** `price × quantity` of every item, summed in whole cents (no float drift). */
+export function itemsTotal(items: readonly { price: number; quantity: number }[]): number {
+  return fromCents(items.reduce((sum, item) => sum + toCents(item.price) * item.quantity, 0))
 }
 
 export type WorksPage = Page<Work>

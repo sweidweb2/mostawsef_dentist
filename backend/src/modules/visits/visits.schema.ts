@@ -1,7 +1,8 @@
 import { z } from 'zod'
 
 import { idParamsSchema, idSchema, isoDateSchema, optionalText } from '../_shared/fields.schema.js'
-import { moneySchema, positiveMoneySchema } from '../_shared/money.schema.js'
+import { positiveMoneySchema } from '../_shared/money.schema.js'
+import { workItemsSchema } from '../works/index.js'
 
 /** `/appointments/:id/visits` */
 export const appointmentIdParamsSchema = idParamsSchema
@@ -23,7 +24,7 @@ const visitPaymentSchema = z.object({
 export const createVisitBodySchema = z
   .object({
     workId: idSchema.optional(),
-    newWork: z.object({ workCategoryId: idSchema, total: moneySchema }).optional(),
+    newWork: z.object({ items: workItemsSchema }).optional(),
     payment: visitPaymentSchema.nullish().transform((v) => v ?? null),
   })
   .refine((v) => (v.workId === undefined) !== (v.newWork === undefined), {

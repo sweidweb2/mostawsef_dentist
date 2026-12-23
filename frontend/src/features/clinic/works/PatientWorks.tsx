@@ -19,6 +19,7 @@ import { formatPrice } from '../settings/price'
 import { BALANCE_TONE } from './balance'
 import { BalanceBadge } from './BalanceBadge'
 import { WorkDialog, type WorkDialogState } from './WorkDialog'
+import { workTitle } from './workItems'
 
 const WORKS_PER_PAGE = 12
 
@@ -90,7 +91,7 @@ export function PatientWorks({ patientId, patient }: { patientId: string; patien
                   <li key={work.id}>
                     <Link
                       to={patientWorkPath(patientId, work.id)}
-                      aria-label={`${work.workCategory.name}, ${t('works.openWork', { date })}`}
+                      aria-label={`${workTitle(work)}, ${t('works.openWork', { date })}`}
                       data-balance={work.balance}
                       className={cn(
                         'flex h-full flex-col gap-2 rounded-xl border bg-card p-4 text-sm outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring',
@@ -98,7 +99,7 @@ export function PatientWorks({ patientId, patient }: { patientId: string; patien
                       )}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <span className="font-medium">{work.workCategory.name}</span>
+                        <span className="font-medium">{workTitle(work)}</span>
                         <BalanceBadge work={work} />
                       </div>
                       <span className="flex items-center gap-1.5 text-xs text-muted-foreground">

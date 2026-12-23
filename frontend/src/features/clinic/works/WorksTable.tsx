@@ -10,6 +10,7 @@ import { formatTimestampDay } from '../patients/format'
 import { formatPrice } from '../settings/price'
 import { BALANCE_TONE } from './balance'
 import { BalanceBadge } from './BalanceBadge'
+import { workTitle } from './workItems'
 
 const COLUMNS = 8
 const SKELETON_ROWS = 8
@@ -75,7 +76,9 @@ export function WorksTable({ rows, isLoading, onOpen }: WorksTableProps) {
                     {work.patient.fileNumber}
                   </bdi>
                 </TableCell>
-                <TableCell className="max-w-48 truncate">{work.workCategory.name}</TableCell>
+                <TableCell className="max-w-48 truncate" title={workTitle(work)}>
+                  {workTitle(work)}
+                </TableCell>
                 <TableCell className="max-w-40 truncate text-muted-foreground">
                   {work.doctor.name}
                 </TableCell>

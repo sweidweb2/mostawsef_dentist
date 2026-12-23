@@ -3,6 +3,7 @@ import { expect, type Page, type Route, test } from '@playwright/test'
 // The pure money rules come from the shared contract (the app's services pull in Vite env).
 import {
   balanceOf,
+  itemsTotal,
   type Payment,
   paymentChangeRefusal,
   type PaymentInput,
@@ -39,6 +40,9 @@ const REFUSAL_MESSAGES: Record<PaymentRefusal, string> = {
     'Less would be paid than was already refunded. Lower or delete the refunds first.',
 }
 
+type ItemInput = { workCategoryId: string; price: number; quantity: number }
+
+/** A work of one category at `total` (quantity 1). */
 function makeWork(
   id: string,
   patient: keyof typeof patients,
@@ -46,7 +50,17 @@ function makeWork(
   total: number,
   paid: number,
 ): Work {
-  const category = categories.find((c) => c.id === categoryId) ?? categories[0]!
+  return workOf(id, patient, [{ workCategoryId: categoryId, price: total, quantity: 1 }], paid)
+}
+
+/** A work with these items; its total is their sum, like the API computes it. */
+function workOf(
+  id: string,
+  patient: keyof typeof patients,
+  items: ItemInput[],
+  paid: number,
+): Work {
+  const total = itemsTotal(items)
   const remaining = Math.round((total - paid) * 100) / 100
   return {
     id,
@@ -56,14 +70,23 @@ function makeWork(
     balance: balanceOf(remaining),
     patientId: patient,
     doctorId: doctor.id,
-    workCategoryId: category.id,
     patient: {
       id: patient,
       fullName: patients[patient].fullName,
       fileNumber: patients[patient].fileNumber,
     },
     doctor,
-    workCategory: { id: category.id, name: category.name },
+    items: items.map((item, i) => {
+      const category = categories.find((c) => c.id === item.workCategoryId) ?? categories[0]!
+      return {
+        id: `${id}-i${i}`,
+        workCategoryId: category.id,
+        workCategory: { id: category.id, name: category.name },
+        price: item.price,
+        quantity: item.quantity,
+        amount: itemsTotal([item]),
+      }
+    }),
     createdAt: NOW.toISOString(),
     updatedAt: NOW.toISOString(),
   }
@@ -129,7 +152,7 @@ function sync(store: Store, workId: string): Work {
     .filter((p) => p.workId === workId)
     .reduce((sum, p) => sum + (p.type === 'REFUND' ? -1 : 1) * Math.round(p.amount * 100), 0)
   const paid = paidCents / 100
-  const updated = makeWork(work.id, work.patientId as 'p1', work.workCategoryId, work.total, paid)
+  const updated = workOf(work.id, work.patientId as 'p1', work.items, paid)
   store.works[index] = updated
   return updated
 }
@@ -162,14 +185,8 @@ async function mockWorksApi(page: Page) {
 
     if (!workId) {
       if (method === 'POST') {
-        const input = body() as { patientId: 'p1'; workCategoryId: string; total: number }
-        const work = makeWork(
-          `new${nextId++}`,
-          input.patientId,
-          input.workCategoryId,
-          input.total,
-          0,
-        )
+        const input = body() as { patientId: 'p1'; items: ItemInput[] }
+        const work = workOf(`new${nextId++}`, input.patientId, input.items, 0)
         store.works.unshift(work)
         return route.fulfill({ status: 201, json: work })
       }
@@ -187,8 +204,11 @@ async function mockWorksApi(page: Page) {
 
     if (sub !== 'payments') {
       if (method === 'PATCH') {
-        const input = body() as { total?: number }
-        if (input.total !== undefined) work.total = input.total
+        const input = body() as { items?: ItemInput[] }
+        if (input.items) {
+          const index = store.works.indexOf(work)
+          store.works[index] = workOf(work.id, work.patientId as 'p1', input.items, work.paid)
+        }
         return route.fulfill({ json: sync(store, work.id) })
       }
       return route.fulfill({ json: work })
@@ -430,7 +450,8 @@ test.describe('clinic: works', () => {
     await dialog.getByRole('button', { name: /Lina Haddad/ }).click()
     await dialog.getByRole('combobox', { name: 'Work' }).click()
     await page.getByRole('option', { name: 'Cleaning' }).click()
-    await expect(dialog.getByLabel('Total (USD)')).toHaveValue('30.5')
+    await expect(dialog.locator('#work-items-0-price')).toHaveValue('30.5')
+    await expect(dialog.getByTestId('work-items-total')).toHaveText('$30.50')
     await dialog.getByRole('combobox', { name: 'Doctor' }).click()
     await page.getByRole('option', { name: 'Dr. Sami' }).click()
     await dialog.getByRole('button', { name: 'Create' }).click()
@@ -445,7 +466,7 @@ test.describe('clinic: works', () => {
 
     await sheet(page).getByRole('button', { name: 'Edit work' }).click()
     const edit = page.getByRole('dialog', { name: 'Edit work' })
-    await edit.getByLabel('Total (USD)').fill('20')
+    await edit.locator('#work-items-0-price').fill('20')
     await expect(edit).toContainText('The difference becomes a refund')
     // A work with payments can't be deleted.
     await expect(edit.getByRole('button', { name: 'Delete' })).toHaveCount(0)
@@ -454,5 +475,60 @@ test.describe('clinic: works', () => {
     await expect(sheet(page)).toContainText('Refund due')
     await expect(sheet(page)).toContainText('$10.50')
     await expect(rows(page).first()).toHaveAttribute('data-balance', 'refund')
+  })
+
+  test('a work with several works and quantities totals their amounts', async ({ page }) => {
+    const posts: unknown[] = []
+    page.on('request', (req) => {
+      if (req.method() === 'POST' && /\/api\/v1\/works$/.test(req.url())) {
+        posts.push(req.postDataJSON())
+      }
+    })
+    await mockWorksApi(page)
+    await page.goto('/clinic/works')
+    await page.getByRole('button', { name: 'New work' }).click()
+    const dialog = page.getByRole('dialog', { name: 'New work' })
+
+    await dialog.getByPlaceholder('Search name, file no. or phone').fill('lina')
+    await dialog.getByRole('button', { name: /Lina Haddad/ }).click()
+    await dialog.getByRole('combobox', { name: 'Doctor' }).click()
+    await page.getByRole('option', { name: 'Dr. Sami' }).click()
+
+    await dialog.locator('#work-items-0-category').click()
+    await page.getByRole('option', { name: 'Filling' }).click()
+    await dialog.locator('#work-items-0-quantity').fill('2')
+    await dialog.getByRole('button', { name: 'Add another work' }).click()
+    await dialog.locator('#work-items-1-category').click()
+    // A category already on the record isn't offered again.
+    await expect(page.getByRole('option')).toHaveCount(1)
+    await page.getByRole('option', { name: 'Cleaning' }).click()
+    // A discount: the unit price can differ from the list.
+    await dialog.locator('#work-items-1-price').fill('25')
+    await expect(dialog.getByTestId('work-items-total')).toHaveText('$225')
+    // Both categories are used: nothing more to add.
+    await expect(dialog.getByRole('button', { name: 'Add another work' })).toBeDisabled()
+
+    await dialog.locator('#work-items-1-quantity').fill('0')
+    await dialog.getByRole('button', { name: 'Create' }).click()
+    await expect(dialog).toContainText('Quantity must be a whole number from 1 to 100')
+    await dialog.locator('#work-items-1-quantity').fill('1')
+    await dialog.getByRole('button', { name: 'Create' }).click()
+
+    await expect(page).toHaveURL(/work=new1/)
+    expect(posts).toEqual([
+      {
+        patientId: 'p1',
+        doctorId: 'd1',
+        items: [
+          { workCategoryId: 'c1', price: 100, quantity: 2 },
+          { workCategoryId: 'c2', price: 25, quantity: 1 },
+        ],
+      },
+    ])
+    await expect(
+      sheet(page).getByRole('heading', { name: /Filling\W*×2\W*\+ Cleaning/ }),
+    ).toBeVisible()
+    await expect(sheet(page)).toContainText('Cleaning')
+    await expect(sheet(page)).toContainText('$225')
   })
 })

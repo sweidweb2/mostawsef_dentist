@@ -1,0 +1,144 @@
+import request from 'supertest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+
+import { createApp } from '../../src/app.js'
+import { getPrisma } from '../../src/database/prisma.js'
+import { loadTestConfig } from '../helpers/test-config.js'
+import { canConnectToDatabase, disconnectPrisma, migrateTestDatabase } from '../helpers/test-db.js'
+
+const hasDb = await canConnectToDatabase()
+
+const pad = (n: number) => String(n).padStart(2, '0')
+const dayKey = (offsetDays: number) => {
+  const d = new Date()
+  d.setDate(d.getDate() + offsetDays)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+describe.skipIf(!hasDb)('works with items (integration)', () => {
+  const config = loadTestConfig({ DATABASE_URL: process.env.DATABASE_URL })
+  const app = createApp({ config })
+  let patientId = ''
+  let doctorId = ''
+  let otherDoctorId = ''
+  let filling = ''
+  let cleaning = ''
+
+  async function clearClinic() {
+    const prisma = getPrisma()
+    await prisma.visit.deleteMany()
+    await prisma.payment.deleteMany()
+    await prisma.appointment.deleteMany()
+    await prisma.work.deleteMany()
+    await prisma.patient.deleteMany()
+    await prisma.doctor.deleteMany()
+    await prisma.workCategory.deleteMany()
+  }
+
+  const item = (workCategoryId: string, price: number, quantity = 1) => ({
+    workCategoryId,
+    price,
+    quantity,
+  })
+
+  const createWork = (items: ReturnType<typeof item>[]) =>
+    request(app).post('/api/v1/works').send({ patientId, doctorId, items })
+
+  beforeAll(async () => {
+    await migrateTestDatabase()
+  }, 60_000)
+
+  beforeEach(async () => {
+    await clearClinic()
+    const prisma = getPrisma()
+    patientId = (await prisma.patient.create({ data: { fullName: 'Maya', fileNumber: 'F-1' } })).id
+    doctorId = (await prisma.doctor.create({ data: { name: 'Dr. Rami' } })).id
+    otherDoctorId = (await prisma.doctor.create({ data: { name: 'Dr. Lina' } })).id
+    filling = (await prisma.workCategory.create({ data: { name: 'Filling', price: 100 } })).id
+    cleaning = (await prisma.workCategory.create({ data: { name: 'Cleaning', price: 30.5 } })).id
+  })
+
+  afterAll(async () => {
+    await clearClinic()
+    await disconnectPrisma()
+  })
+
+  it('totals price × quantity of every item, in the order they were added', async () => {
+    const res = await createWork([item(filling, 100, 2), item(cleaning, 30.5)])
+    expect(res.status).toBe(201)
+    expect(res.body).toMatchObject({ total: 230.5, paid: 0, remaining: 230.5, balance: 'due' })
+    expect(
+      res.body.items.map((i: { workCategory: { name: string }; amount: number }) => [
+        i.workCategory.name,
+        i.amount,
+      ]),
+    ).toEqual([
+      ['Filling', 200],
+      ['Cleaning', 30.5],
+    ])
+  })
+
+  it('replacing the items recomputes the total and keeps what was paid', async () => {
+    const { body: work } = await createWork([item(filling, 100, 2)])
+    await request(app)
+      .post(`/api/v1/works/${work.id}/payments`)
+      .send({ amount: 150, paidAt: dayKey(0) })
+
+    // Lowered below what was paid: the difference becomes a refund due.
+    const lowered = await request(app)
+      .patch(`/api/v1/works/${work.id}`)
+      .send({ items: [item(filling, 100), item(cleaning, 20)] })
+    expect(lowered.status).toBe(200)
+    expect(lowered.body).toMatchObject({ total: 120, paid: 150, remaining: -30, balance: 'refund' })
+    expect(lowered.body.items).toHaveLength(2)
+    expect(await getPrisma().workItem.count({ where: { workId: work.id } })).toBe(2)
+  })
+
+  it('refuses unknown categories, no items and repeated categories', async () => {
+    expect((await createWork([item('missing', 1)])).status).toBe(400)
+    expect((await createWork([])).status).toBe(400)
+    expect((await createWork([item(filling, 1), item(filling, 2)])).status).toBe(400)
+    expect(await getPrisma().work.count()).toBe(0)
+  })
+
+  it('filters by a category the work includes; a used category cannot be deleted', async () => {
+    await createWork([item(filling, 100), item(cleaning, 30)])
+    await createWork([item(filling, 100)])
+
+    const withCleaning = await request(app).get(`/api/v1/works?workCategoryId=${cleaning}`)
+    expect(withCleaning.body.meta.total).toBe(1)
+
+    const blocked = await request(app).delete(`/api/v1/work-categories/${cleaning}`)
+    expect(blocked.status).toBe(409)
+  })
+
+  it('a work in an appointment keeps its doctor; its items can still change', async () => {
+    const { body: work } = await createWork([item(filling, 100)])
+    const appointment = await request(app)
+      .post('/api/v1/appointments')
+      .send({
+        patientId,
+        doctorId,
+        date: dayKey(-1),
+        startTime: '09:00',
+        endTime: '09:30',
+        status: 'COMPLETED',
+      })
+    const linked = await request(app)
+      .post(`/api/v1/appointments/${appointment.body.id}/visits`)
+      .send({ workId: work.id })
+    expect(linked.status).toBe(201)
+
+    const moved = await request(app)
+      .patch(`/api/v1/works/${work.id}`)
+      .send({ doctorId: otherDoctorId })
+    expect(moved.status).toBe(409)
+    expect(moved.body.code).toBe('WORK_HAS_VISITS')
+
+    const repriced = await request(app)
+      .patch(`/api/v1/works/${work.id}`)
+      .send({ doctorId, items: [item(filling, 80, 2)] })
+    expect(repriced.status).toBe(200)
+    expect(repriced.body.total).toBe(160)
+  })
+})

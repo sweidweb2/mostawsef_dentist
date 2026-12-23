@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import {
   balanceOf,
+  itemsTotal,
   maxPaymentAmount,
   maxRefundAmount,
   paymentChangeRefusal,
@@ -26,10 +27,18 @@ const work: Work = {
   balance: 'due',
   patientId: 'p1',
   doctorId: 'd1',
-  workCategoryId: 'c1',
   patient: { id: 'p1', fullName: 'Lina Haddad', fileNumber: 'F-1' },
   doctor: { id: 'd1', name: 'Dr. Sami' },
-  workCategory: { id: 'c1', name: 'Filling' },
+  items: [
+    {
+      id: 'i1',
+      workCategoryId: 'c1',
+      workCategory: { id: 'c1', name: 'Filling' },
+      price: 100,
+      quantity: 1,
+      amount: 100,
+    },
+  ],
   createdAt: 'x',
   updatedAt: 'x',
 }
@@ -55,7 +64,7 @@ function fakeRepository(overrides: Partial<WorksRepository> = {}): WorksReposito
     findById: async (id) => (id === 'w1' ? work : null),
     missingRefs: async () => [],
     create: async () => work,
-    update: async (id) => (id === 'w1' ? work : null),
+    update: async (id) => (id === 'w1' ? work : 'not-found'),
     delete: async () => 'deleted',
     findPaymentsPage: async () => ({ items: [], total: 0 }),
     writePayment: ruleWrite({ total: 100, paid: 40 }),
@@ -143,22 +152,46 @@ describe('money rules (shared)', () => {
 })
 
 describe('works schemas', () => {
-  it('accepts a work with a 2-decimal total', () => {
-    const body = { patientId: 'p1', doctorId: 'd1', workCategoryId: 'c1', total: 120.5 }
+  const item = (workCategoryId: string, price: number, quantity = 1) => ({
+    workCategoryId,
+    price,
+    quantity,
+  })
+  const base = { patientId: 'p1', doctorId: 'd1' }
+
+  it('accepts a work with several items at 2-decimal prices', () => {
+    const body = { ...base, items: [item('c1', 120.5), item('c2', 30, 3)] }
     expect(createWorkBodySchema.parse(body)).toEqual(body)
   })
 
-  it('rejects a negative / 3-decimal / string total and missing refs', () => {
-    const base = { patientId: 'p1', doctorId: 'd1', workCategoryId: 'c1' }
-    expect(createWorkBodySchema.safeParse({ ...base, total: -1 }).success).toBe(false)
-    expect(createWorkBodySchema.safeParse({ ...base, total: 1.234 }).success).toBe(false)
-    expect(createWorkBodySchema.safeParse({ ...base, total: '10' }).success).toBe(false)
-    expect(createWorkBodySchema.safeParse({ total: 10 }).success).toBe(false)
+  it('rejects bad prices / quantities, no items, repeated categories and a sent total', () => {
+    const bad = (items: unknown) => createWorkBodySchema.safeParse({ ...base, items }).success
+    expect(bad([item('c1', -1)])).toBe(false)
+    expect(bad([item('c1', 1.234)])).toBe(false)
+    expect(bad([{ workCategoryId: 'c1', price: '10', quantity: 1 }])).toBe(false)
+    expect(bad([item('c1', 10, 0)])).toBe(false)
+    expect(bad([item('c1', 10, 1.5)])).toBe(false)
+    expect(bad([item('c1', 10, 101)])).toBe(false)
+    expect(bad([])).toBe(false)
+    expect(bad([item('c1', 10), item('c1', 5)])).toBe(false)
+    expect(bad(Array.from({ length: 21 }, (_, i) => item(`c${i}`, 1)))).toBe(false)
+    expect(bad([item('c1', 9_999_999_999, 2)])).toBe(false)
+    // The total is derived: an object without items is refused, a sent total is ignored.
+    expect(createWorkBodySchema.safeParse({ ...base, total: 10 }).success).toBe(false)
+    expect(createWorkBodySchema.parse({ ...base, items: [item('c1', 1)], total: 99 })).toEqual({
+      ...base,
+      items: [item('c1', 1)],
+    })
+  })
+
+  it('sums price × quantity in whole cents', () => {
+    expect(itemsTotal([item('c1', 0.1, 3), item('c2', 0.2)])).toBe(0.5)
+    expect(itemsTotal([item('c1', 30.5, 2), item('c2', 100)])).toBe(161)
   })
 
   it('update needs at least one field', () => {
     expect(updateWorkBodySchema.safeParse({}).success).toBe(false)
-    expect(updateWorkBodySchema.safeParse({ total: 0 }).success).toBe(true)
+    expect(updateWorkBodySchema.safeParse({ items: [item('c1', 0)] }).success).toBe(true)
   })
 
   it('a payment defaults to PAYMENT, needs an amount above 0 and a real date', () => {
@@ -200,7 +233,11 @@ describe('works service', () => {
   it('creates a work and records the activity', async () => {
     const record = vi.fn(async () => {})
     const service = createWorksService(fakeRepository(), { record }, NOW)
-    await service.create({ patientId: 'p1', doctorId: 'd1', workCategoryId: 'c1', total: 100 })
+    await service.create({
+      patientId: 'p1',
+      doctorId: 'd1',
+      items: [{ workCategoryId: 'c1', price: 100, quantity: 1 }],
+    })
     expect(record).toHaveBeenCalledWith({ action: 'work.create', entity: 'work', entityId: 'w1' })
   })
 
@@ -212,7 +249,11 @@ describe('works service', () => {
     )
     expect(
       await failureOf(
-        service.create({ patientId: 'p1', doctorId: 'x', workCategoryId: 'c1', total: 1 }),
+        service.create({
+          patientId: 'p1',
+          doctorId: 'x',
+          items: [{ workCategoryId: 'c1', price: 1, quantity: 1 }],
+        }),
       ),
     ).toEqual([400, 'VALIDATION_ERROR'])
   })
@@ -220,10 +261,25 @@ describe('works service', () => {
   it('404s a missing work', async () => {
     const service = createWorksService(fakeRepository(), undefined, NOW)
     expect(await failureOf(service.getById('nope'))).toEqual([404, 'WORK_NOT_FOUND'])
-    expect(await failureOf(service.update('nope', { total: 1 }))).toEqual([404, 'WORK_NOT_FOUND'])
+    expect(await failureOf(service.update('nope', { doctorId: 'd1' }))).toEqual([
+      404,
+      'WORK_NOT_FOUND',
+    ])
     expect(await failureOf(service.listPayments('nope', { page: 1, limit: 20 }))).toEqual([
       404,
       'WORK_NOT_FOUND',
+    ])
+  })
+
+  it('keeps the patient and doctor of a work that is in appointments (409)', async () => {
+    const service = createWorksService(
+      fakeRepository({ update: async () => 'has-visits' }),
+      undefined,
+      NOW,
+    )
+    expect(await failureOf(service.update('w1', { doctorId: 'd2' }))).toEqual([
+      409,
+      'WORK_HAS_VISITS',
     ])
   })
 

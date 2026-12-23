@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, queryOptions, usePrefetchQuery, useQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
 import {
   ChevronLeft,
@@ -35,8 +35,21 @@ import { formatPrice } from '../settings/price'
 import { BALANCE_TONE } from './balance'
 import { PaymentForm } from './PaymentForm'
 import { useWorkCache } from './useWorkCache'
+import { workTitle } from './workItems'
 
 const PAYMENTS_PER_PAGE = 20
+
+/** One page of a work's payments — shared by the list and the sheet's prefetch (same key). */
+const paymentsQuery = (workId: string, page: number) => {
+  const params = { page, limit: PAYMENTS_PER_PAGE }
+  return queryOptions({
+    queryKey: queryKeys.works.payments(workId, params),
+    queryFn: ({ signal }) => listPayments(workId, params, signal),
+    // Fresh for a moment, so the list mounting right after the prefetch reuses it instead of
+    // reloading. Payment writes invalidate it (useWorkCache), which always reloads.
+    staleTime: 10_000,
+  })
+}
 
 type WorkSheetProps = {
   /** The open work; null = closed. */
@@ -71,6 +84,8 @@ function WorkSheetBody({ workId, onEdit }: { workId: string; onEdit: (work: Work
     queryKey: queryKeys.works.detail(workId),
     queryFn: ({ signal }) => getWork(workId, signal),
   })
+  // The id is known up front: load the first payments page alongside the work, not after it.
+  usePrefetchQuery(paymentsQuery(workId, 1))
 
   if (work.error instanceof ApiError && work.error.status === 404) {
     return (
@@ -88,7 +103,7 @@ function WorkSheetBody({ workId, onEdit }: { workId: string; onEdit: (work: Work
   return (
     <>
       <SheetHeader className="pe-12">
-        <SheetTitle>{data ? data.workCategory.name : t('works.details')}</SheetTitle>
+        <SheetTitle>{data ? workTitle(data) : t('works.details')}</SheetTitle>
         <SheetDescription>
           {data ? formatTimestampDay(data.createdAt, intl) : t('common.loading')}
         </SheetDescription>
@@ -98,6 +113,7 @@ function WorkSheetBody({ workId, onEdit }: { workId: string; onEdit: (work: Work
         isLoading={work.isPending}
         error={work.isFetching ? undefined : (work.error ?? undefined)}
         onRetry={() => void work.refetch()}
+        loadingFallback={<WorkSheetSkeleton />}
       >
         {data ? (
           <div className="flex flex-col gap-5 px-4 pb-6">
@@ -117,6 +133,8 @@ function WorkSheetBody({ workId, onEdit }: { workId: string; onEdit: (work: Work
                 {data.doctor.name}
               </p>
             </div>
+
+            <ItemsList work={data} />
 
             <MoneySummary work={data} />
 
@@ -139,18 +157,65 @@ function WorkSheetBody({ workId, onEdit }: { workId: string; onEdit: (work: Work
               <PaymentsList work={data} />
             </section>
           </div>
-        ) : (
-          <div className="flex flex-col gap-3 px-4">
-            <Skeleton className="h-5 w-48" />
-            <Skeleton className="h-20 w-full" />
-            <Skeleton className="h-32 w-full" />
-          </div>
-        )}
+        ) : null}
       </AsyncState>
       <span className="sr-only" aria-live="polite">
         {data ? `${t('works.remaining')}: ${formatPrice(data.remaining, intl)}` : ''}
       </span>
     </>
+  )
+}
+
+/** Same shape as the loaded panel (people, money, edit, payments), so nothing jumps when it fills. */
+function WorkSheetSkeleton() {
+  const { t } = useI18n()
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label={t('common.loading')}
+      className="flex flex-col gap-5 px-4 pb-6"
+    >
+      <div className="flex flex-col gap-1.5">
+        <Skeleton className="h-5 w-48" />
+        <Skeleton className="h-5 w-36" />
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {Array.from({ length: 3 }, (_, i) => (
+          <Skeleton key={i} className="h-14 w-full" />
+        ))}
+      </div>
+      <Skeleton className="h-8 w-28" />
+      <Separator />
+      <Skeleton className="h-5 w-24" />
+      <Skeleton className="h-32 w-full" />
+    </div>
+  )
+}
+
+/** The record's works: each with its quantity, unit price and amount. */
+function ItemsList({ work }: { work: Work }) {
+  const { t, intl } = useI18n()
+  const money = (n: number) => formatPrice(n, intl)
+  return (
+    <ul
+      aria-label={t('works.items.label')}
+      className="flex flex-col divide-y rounded-lg border text-sm"
+    >
+      {work.items.map((item) => (
+        <li key={item.id} className="flex items-center justify-between gap-3 px-3 py-2">
+          <span className="min-w-0">
+            <span className="font-medium">{item.workCategory.name}</span>
+            <span className="ms-2 text-xs text-muted-foreground tabular-nums">
+              <bdi dir="ltr">
+                {item.quantity} × {money(item.price)}
+              </bdi>
+            </span>
+          </span>
+          <span className="font-medium tabular-nums">{money(item.amount)}</span>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -204,10 +269,8 @@ function PaymentStatus({ work }: { work: Work }) {
 function PaymentsList({ work }: { work: Work }) {
   const { t } = useI18n()
   const [page, setPage] = useState(1)
-  const params = { page, limit: PAYMENTS_PER_PAGE }
   const payments = useQuery({
-    queryKey: queryKeys.works.payments(work.id, params),
-    queryFn: ({ signal }) => listPayments(work.id, params, signal),
+    ...paymentsQuery(work.id, page),
     placeholderData: keepPreviousData,
   })
   const [editingId, setEditingId] = useState<string | null>(null)

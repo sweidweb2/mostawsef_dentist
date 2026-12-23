@@ -253,37 +253,52 @@ model Appointment {
 // =============================================================================
 
 model WorkCategory {
-  id        String   @id @default(cuid())
-  name      String   @unique
-  price     Decimal  @db.Decimal(12, 2)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  works     Work[]
+  id        String     @id @default(cuid())
+  name      String     @unique
+  price     Decimal    @db.Decimal(12, 2)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  workItems WorkItem[]
 
   @@map("work_categories")
 }
 
+/// `total` = SUM(items.price × items.quantity), kept by the works service with every item write.
 model Work {
-  id             String       @id @default(cuid())
-  workCategoryId String
-  patientId      String
-  doctorId       String
-  total          Decimal      @db.Decimal(12, 2)
-  paid           Decimal      @default(0) @db.Decimal(12, 2)
-  remaining      Decimal      @db.Decimal(12, 2) // always total - paid (DB check constraint)
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
-  workCategory   WorkCategory @relation(fields: [workCategoryId], references: [id], onDelete: Restrict)
-  patient        Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  doctor         Doctor       @relation(fields: [doctorId], references: [id], onDelete: Restrict)
-  payments       Payment[]
-  visits         Visit[]
+  id        String     @id @default(cuid())
+  patientId String
+  doctorId  String
+  total     Decimal    @db.Decimal(12, 2)
+  paid      Decimal    @default(0) @db.Decimal(12, 2)
+  remaining Decimal    @db.Decimal(12, 2) // always total - paid (DB check constraint)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  patient   Patient    @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor    Doctor     @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  items     WorkItem[]
+  payments  Payment[]
+  visits    Visit[]
 
   @@index([patientId, createdAt])
   @@index([doctorId, createdAt])
-  @@index([workCategoryId])
   @@index([createdAt])
   @@map("works")
+}
+
+/// One category on a work. `price` is this work's unit price (copied from the category, then
+/// its own); quantity ≥ 1 (DB check constraints). A category appears at most once per work.
+model WorkItem {
+  id             String       @id @default(cuid())
+  workId         String
+  workCategoryId String
+  price          Decimal      @db.Decimal(12, 2)
+  quantity       Int
+  work           Work         @relation(fields: [workId], references: [id], onDelete: Cascade)
+  workCategory   WorkCategory @relation(fields: [workCategoryId], references: [id], onDelete: Restrict)
+
+  @@unique([workId, workCategoryId])
+  @@index([workCategoryId])
+  @@map("work_items")
 }
 
 /// PAYMENT = money received from the patient; REFUND = money given back (counts against `paid`).

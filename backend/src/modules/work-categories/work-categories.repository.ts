@@ -65,7 +65,7 @@ export function createWorkCategoriesRepository(): WorkCategoriesRepository {
       }
     },
     async delete(id) {
-      if ((await prisma.work.count({ where: { workCategoryId: id } })) > 0) return 'in-use'
+      if ((await prisma.workItem.count({ where: { workCategoryId: id } })) > 0) return 'in-use'
       try {
         const { count } = await prisma.workCategory.deleteMany({ where: { id } })
         return count > 0 ? 'deleted' : 'not-found'

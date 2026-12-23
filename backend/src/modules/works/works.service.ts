@@ -48,11 +48,14 @@ export type WorksService = {
 const workNotFound = () => notFound('Work not found', 'WORK_NOT_FOUND')
 const paymentNotFound = () => notFound('Payment not found', 'PAYMENT_NOT_FOUND')
 
-const REF_ERRORS: Record<keyof WorkRefs, string> = {
-  patientId: 'Patient not found',
-  doctorId: 'Doctor not found',
-  workCategoryId: 'Work category not found',
+const REF_ERRORS: Record<keyof WorkRefs, [message: string, field: string]> = {
+  patientId: ['Patient not found', 'patientId'],
+  doctorId: ['Doctor not found', 'doctorId'],
+  workCategoryIds: ['Work category not found', 'items'],
 }
+
+const hasVisits = () =>
+  conflict('This work is linked to appointments. Remove it from them first.', 'WORK_HAS_VISITS')
 
 /** HTTP answer for each way the money rule (`paymentChangeRefusal`) can refuse a write. */
 export const PAYMENT_REFUSALS: Record<PaymentRefusal, [message: string, code: string]> = {
@@ -80,9 +83,16 @@ export function createWorksService(
   const audit = (action: ActivityAction, entity: string, id: string) =>
     activity?.record({ action, entity, entityId: id })
 
-  const assertRefsExist = async (refs: Partial<WorkRefs>) => {
-    const [missing] = await repository.missingRefs(refs)
-    if (missing) throw validationError(REF_ERRORS[missing], { field: missing })
+  const assertRefsExist = async (input: Partial<CreateWorkBody>) => {
+    const [missing] = await repository.missingRefs({
+      patientId: input.patientId,
+      doctorId: input.doctorId,
+      workCategoryIds: input.items?.map((item) => item.workCategoryId),
+    })
+    if (missing) {
+      const [message, field] = REF_ERRORS[missing]
+      throw validationError(message, { field })
+    }
   }
 
   const assertNotFuture = (paidAt: string | undefined) => {
@@ -127,7 +137,8 @@ export function createWorksService(
     async update(id, input) {
       await assertRefsExist(input)
       const updated = await repository.update(id, input)
-      if (!updated) throw workNotFound()
+      if (updated === 'not-found') throw workNotFound()
+      if (updated === 'has-visits') throw hasVisits()
       await audit(ActivityActions.WORK_UPDATE, 'work', id)
       return updated
     },
@@ -138,12 +149,7 @@ export function createWorksService(
       if (result === 'has-payments') {
         throw conflict('This work has payments. Delete its payments first.', 'WORK_HAS_PAYMENTS')
       }
-      if (result === 'has-visits') {
-        throw conflict(
-          'This work is linked to appointments. Remove it from them first.',
-          'WORK_HAS_VISITS',
-        )
-      }
+      if (result === 'has-visits') throw hasVisits()
       await audit(ActivityActions.WORK_DELETE, 'work', id)
     },
 

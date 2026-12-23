@@ -32,13 +32,18 @@ import { formatTimestampDay } from '../patients/format'
 import { formatPrice, parsePrice } from '../settings/price'
 import { useWorkCategories } from '../settings/useWorkCategories'
 import { useWorkCache } from '../works/useWorkCache'
+import { draftsTotal, emptyItem, type ItemDraft, parseItems, workTitle } from '../works/workItems'
+import { WorkItemsField } from '../works/WorkItemsField'
 import { toDateKey } from './status'
 
 type Mode = 'existing' | 'new'
 
-type FormField = 'workId' | 'workCategoryId' | 'total' | 'amount' | 'paidAt' | 'notes'
+type FormField = 'workId' | 'items' | 'amount' | 'paidAt' | 'notes'
 
-type FormValues = Record<FormField, string> & { mode: Mode; withPayment: boolean }
+type FormValues = Record<Exclude<FormField, 'items'>, string> & {
+  mode: Mode
+  withPayment: boolean
+}
 
 /** The most one request loads: a patient's works list for the picker (the API's page cap). */
 const PATIENT_WORKS_LIMIT = 100
@@ -52,8 +57,6 @@ const formSchema = (t: Translate, { maxPayment, today, money }: SchemaOptions) =
       mode: z.enum(['existing', 'new']),
       withPayment: z.boolean(),
       workId: z.string(),
-      workCategoryId: z.string(),
-      total: z.string().trim(),
       amount: z.string().trim(),
       paidAt: z.string(),
       notes: z.string().trim().max(500, t('works.payments.errors.notesTooLong')),
@@ -61,12 +64,8 @@ const formSchema = (t: Translate, { maxPayment, today, money }: SchemaOptions) =
     .superRefine((v, ctx) => {
       const fail = (path: FormField, message: string) =>
         ctx.addIssue({ code: 'custom', path: [path], message })
-      if (v.mode === 'existing') {
-        if (!v.workId) fail('workId', t('appointments.works.errors.chooseWork'))
-      } else {
-        if (!v.workCategoryId) fail('workCategoryId', t('works.errors.chooseCategory'))
-        if (!v.total) fail('total', t('works.errors.totalRequired'))
-        else if (parsePrice(v.total) === null) fail('total', t('works.errors.totalFormat'))
+      if (v.mode === 'existing' && !v.workId) {
+        fail('workId', t('appointments.works.errors.chooseWork'))
       }
       if (!v.withPayment) return
       const amount = parsePrice(v.amount)
@@ -120,13 +119,12 @@ export function AppointmentWorkPanel({
     mode: 'existing',
     withPayment: false,
     workId: '',
-    workCategoryId: '',
-    total: '',
     amount: '',
     // The visit's own day when it already took place; never a future day.
     paidAt: appointment.date < today ? appointment.date : today,
     notes: '',
   })
+  const [items, setItems] = useState<ItemDraft[]>(() => [emptyItem()])
   const [errors, setErrors] = useState<FieldErrors<FormField>>({})
   const [isBusy, setIsBusy] = useState(false)
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) =>
@@ -144,24 +142,16 @@ export function AppointmentWorkPanel({
     ? selected
       ? maxPaymentAmount(selected)
       : null
-    : parsePrice(values.total)
+    : draftsTotal(items)
   const isFullyPaid = isExisting && selected !== undefined && maxPayment === 0
-
-  function pickCategory(id: string) {
-    const picked = categories.find((c) => c.id === id)
-    setValues((prev) => ({
-      ...prev,
-      workCategoryId: id,
-      // A new work starts at the list price.
-      total: picked ? String(picked.price) : prev.total,
-    }))
-  }
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     const parsed = parseForm(formSchema(t, { maxPayment, today, money }), values)
-    if (!parsed.success) {
-      setErrors(parsed.fieldErrors)
+    const parsedItems = isExisting ? null : parseItems(items, t)
+    const itemsError = parsedItems && 'error' in parsedItems ? parsedItems.error : undefined
+    if (!parsed.success || itemsError) {
+      setErrors({ ...(parsed.success ? {} : parsed.fieldErrors), items: itemsError })
       return
     }
     setErrors({})
@@ -170,15 +160,10 @@ export function AppointmentWorkPanel({
       v.withPayment && !isFullyPaid
         ? { amount: parsePrice(v.amount) ?? 0, paidAt: v.paidAt, notes: v.notes || null }
         : null
-    const input: CreateVisitInput = isExisting
-      ? { workId: v.workId, payment }
-      : {
-          newWork: {
-            workCategoryId: v.workCategoryId,
-            total: parsePrice(v.total) ?? 0,
-          },
-          payment,
-        }
+    const input: CreateVisitInput =
+      parsedItems && 'items' in parsedItems
+        ? { newWork: { items: parsedItems.items }, payment }
+        : { workId: v.workId, payment }
     setIsBusy(true)
     try {
       const { work } = await addAppointmentWork(appointment.id, input)
@@ -191,15 +176,13 @@ export function AppointmentWorkPanel({
   }
 
   const workItems = Object.fromEntries(candidates.map((w) => [w.id, workLabel(w)]))
-  const categoryItems = Object.fromEntries(categories.map((c) => [c.id, c.name]))
-  const category = categories.find((c) => c.id === values.workCategoryId)
 
   function workLabel(work: Work) {
     const balance =
       work.balance === 'settled'
         ? t('works.balance.settled')
         : `${t(`works.balance.${work.balance}`)} ${money(Math.abs(work.remaining))}`
-    return `${work.workCategory.name} · ${formatTimestampDay(work.createdAt, intl)} · ${balance}`
+    return `${workTitle(work)} · ${formatTimestampDay(work.createdAt, intl)} · ${balance}`
   }
 
   return (
@@ -274,58 +257,18 @@ export function AppointmentWorkPanel({
                   {t('appointments.works.noOtherWorks')}
                 </p>
               ) : null}
-              <Field data-invalid={Boolean(errors.workCategoryId) || undefined}>
-                <FieldLabel htmlFor="visit-category">{t('works.category')}</FieldLabel>
-                <Select
-                  items={categoryItems}
-                  value={values.workCategoryId || null}
-                  onValueChange={(v) => pickCategory((v as string | null) ?? '')}
-                >
-                  <SelectTrigger
-                    id="visit-category"
-                    className="w-full"
-                    aria-invalid={Boolean(errors.workCategoryId) || undefined}
-                  >
-                    <SelectValue
-                      placeholder={
-                        categories.length ? t('works.chooseCategory') : t('works.noCategoriesYet')
-                      }
-                    />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {categories.map((c) => (
-                      <SelectItem key={c.id} value={c.id}>
-                        {c.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <FieldError>{errors.workCategoryId}</FieldError>
-              </Field>
+              <WorkItemsField
+                id="visit-items"
+                value={items}
+                onChange={setItems}
+                categories={categories}
+                error={errors.items}
+              />
 
               <Field>
                 <FieldLabel htmlFor="visit-doctor">{t('works.doctor')}</FieldLabel>
                 <Input id="visit-doctor" value={appointment.doctor.name} readOnly disabled />
                 <FieldDescription>{t('appointments.works.doctorFixed')}</FieldDescription>
-              </Field>
-
-              <Field data-invalid={Boolean(errors.total) || undefined}>
-                <FieldLabel htmlFor="visit-total">{t('works.totalUsd')}</FieldLabel>
-                <Input
-                  id="visit-total"
-                  inputMode="decimal"
-                  dir="ltr"
-                  className="rtl:text-right"
-                  value={values.total}
-                  onChange={(e) => set('total', e.target.value)}
-                  aria-invalid={Boolean(errors.total) || undefined}
-                />
-                {category ? (
-                  <FieldDescription>
-                    {t('works.listPrice', { price: money(category.price) })}
-                  </FieldDescription>
-                ) : null}
-                <FieldError>{errors.total}</FieldError>
               </Field>
             </>
           )}

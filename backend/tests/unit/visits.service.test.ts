@@ -52,12 +52,12 @@ describe('visits service', () => {
     const payment = { amount: 10, paidAt: '2026-12-22', notes: null }
 
     await service.create('a1', {
-      newWork: { workCategoryId: 'c1', total: 100 },
+      newWork: { items: [{ workCategoryId: 'c1', price: 100, quantity: 1 }] },
       payment,
     })
     expect(plans[0]).toEqual({
       kind: 'new',
-      work: { workCategoryId: 'c1', total: 100 },
+      work: { items: [{ workCategoryId: 'c1', price: 100, quantity: 1 }] },
       payment,
     })
     expect(record.mock.calls.map(([event]) => event.action)).toEqual([

@@ -3,7 +3,7 @@ import { expect, type Page, type Route, test } from '@playwright/test'
 // Pure rules from the shared contract (the app's services pull in Vite env).
 import type { Appointment } from '../../../shared/src/appointments'
 import type { CreateVisitInput } from '../../../shared/src/visits'
-import { balanceOf, type Work } from '../../../shared/src/works'
+import { balanceOf, itemsTotal, type Work } from '../../../shared/src/works'
 
 /**
  * Appointment visits: the edit dialog lists the appointment's works and opens an "Add work" panel
@@ -49,10 +49,18 @@ function makeWork(id: string, categoryId: string, total: number, paid: number, b
     balance: balanceOf(remaining),
     patientId: patient.id,
     doctorId: by.id,
-    workCategoryId: category.id,
     patient,
     doctor: by,
-    workCategory: { id: category.id, name: category.name },
+    items: [
+      {
+        id: `${id}-i0`,
+        workCategoryId: category.id,
+        workCategory: { id: category.id, name: category.name },
+        price: total,
+        quantity: 1,
+        amount: total,
+      },
+    ],
     createdAt: '2026-12-01T09:00:00.000Z',
     updatedAt: '2026-12-01T09:00:00.000Z',
   }
@@ -104,8 +112,18 @@ async function mockApi(page: Page, appt: Appointment, works: Work[]): Promise<Fa
       api.posts.push(body)
       const paid = body.payment?.amount ?? 0
       const work = body.workId
-        ? makeWork(body.workId, works.find((w) => w.id === body.workId)!.workCategoryId, 100, paid)
-        : makeWork(`new${++seq}`, body.newWork!.workCategoryId, body.newWork!.total, paid)
+        ? makeWork(
+            body.workId,
+            works.find((w) => w.id === body.workId)!.items[0]!.workCategoryId,
+            100,
+            paid,
+          )
+        : makeWork(
+            `new${++seq}`,
+            body.newWork!.items[0]!.workCategoryId,
+            itemsTotal(body.newWork!.items),
+            paid,
+          )
       api.linked.push(work)
       return route.fulfill({ status: 201, json: { work } })
     }
@@ -184,9 +202,10 @@ test.describe('appointment visits: works of an appointment', () => {
     // The doctor is the appointment's and can't be changed here.
     await expect(panel.locator('#visit-doctor')).toHaveValue('Dr. Rami')
     await expect(panel.locator('#visit-doctor')).toBeDisabled()
-    await panel.locator('#visit-category').click()
+    await panel.locator('#visit-items-0-category').click()
     await page.getByRole('option', { name: 'Filling' }).click()
-    await expect(panel.locator('#visit-total')).toHaveValue('100')
+    await expect(panel.locator('#visit-items-0-price')).toHaveValue('100')
+    await expect(panel.getByTestId('visit-items-total')).toHaveText('$100')
     await panel.getByText('Take a payment now').click()
     await panel.locator('#visit-amount').fill('150')
     await panel.getByRole('button', { name: 'Add work' }).click()
@@ -198,7 +217,7 @@ test.describe('appointment visits: works of an appointment', () => {
     await expect(panel).toBeHidden()
     expect(api.posts).toEqual([
       {
-        newWork: { workCategoryId: 'c1', total: 100 },
+        newWork: { items: [{ workCategoryId: 'c1', price: 100, quantity: 1 }] },
         payment: { amount: 50, paidAt: '2026-12-21', notes: null },
       },
     ])

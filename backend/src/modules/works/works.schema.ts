@@ -10,7 +10,15 @@ import {
 } from '../_shared/fields.schema.js'
 import { moneySchema, positiveMoneySchema } from '../_shared/money.schema.js'
 import { paginationQuerySchema } from '../_shared/pagination.schema.js'
-import { PAYMENT_TYPES, WORK_BALANCES, WORK_SORTS } from './works.types.js'
+import {
+  itemsTotal,
+  MAX_ITEM_QUANTITY,
+  MAX_MONEY,
+  MAX_WORK_ITEMS,
+  PAYMENT_TYPES,
+  WORK_BALANCES,
+  WORK_SORTS,
+} from './works.types.js'
 
 export const workIdParamsSchema = idParamsSchema
 export const paymentIdParamsSchema = idParamsSchema.extend({ paymentId: idSchema })
@@ -19,6 +27,7 @@ export const paymentIdParamsSchema = idParamsSchema.extend({ paymentId: idSchema
 export const listWorksQuerySchema = paginationQuerySchema.extend({
   patientId: idSchema.optional(),
   doctorId: idSchema.optional(),
+  /** Works that include this category. */
   workCategoryId: idSchema.optional(),
   balance: z.enum(WORK_BALANCES).optional(),
   /** Patient name or file number, partial match. Blank counts as absent. */
@@ -26,16 +35,33 @@ export const listWorksQuerySchema = paginationQuerySchema.extend({
   sort: z.enum(WORK_SORTS).default('newest'),
 })
 
+const workItemSchema = z.object({
+  workCategoryId: idSchema,
+  /** USD unit price. Defaults to the category's price on the form; each work keeps its own. */
+  price: moneySchema,
+  quantity: z.number().int().min(1).max(MAX_ITEM_QUANTITY),
+})
+
+/** 1–20 items, each category once, and a total that fits a money column. */
+export const workItemsSchema = z
+  .array(workItemSchema)
+  .min(1, { message: 'A work needs at least one category' })
+  .max(MAX_WORK_ITEMS, { message: `A work can have at most ${MAX_WORK_ITEMS} categories` })
+  .refine((items) => new Set(items.map((i) => i.workCategoryId)).size === items.length, {
+    message: 'Each category can appear only once; raise its quantity instead',
+  })
+  .refine((items) => itemsTotal(items) <= MAX_MONEY, { message: 'Total is too large' })
+
 const workFields = {
   patientId: idSchema,
   doctorId: idSchema,
-  workCategoryId: idSchema,
-  /** USD. Defaults to the category's price on the form, but each work keeps its own. */
-  total: moneySchema,
+  /** The total is the sum of the items; it is never sent. */
+  items: workItemsSchema,
 }
 
 export const createWorkBodySchema = z.object(workFields)
 
+/** Any field; `items` replaces the whole list. */
 export const updateWorkBodySchema = createWorkBodySchema.partial().refine(...atLeastOneField)
 
 export const listPaymentsQuerySchema = paginationQuerySchema

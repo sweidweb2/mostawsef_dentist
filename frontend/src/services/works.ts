@@ -23,10 +23,20 @@ export type {
   Work,
   WorkBalance,
   WorkInput,
+  WorkItem,
+  WorkItemInput,
   WorkSort,
   WorksPage,
 } from '@shared/works'
-export { balanceOf, maxPaymentAmount, maxRefundAmount, WORK_BALANCES } from '@shared/works'
+export {
+  balanceOf,
+  itemsTotal,
+  MAX_ITEM_QUANTITY,
+  MAX_WORK_ITEMS,
+  maxPaymentAmount,
+  maxRefundAmount,
+  WORK_BALANCES,
+} from '@shared/works'
 
 /** Filters are AND-ed; `search` matches the patient's name or file number. */
 export type ListWorksParams = {

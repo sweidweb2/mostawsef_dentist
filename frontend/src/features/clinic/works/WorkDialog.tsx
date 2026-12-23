@@ -1,14 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react'
 import { z } from 'zod'
 
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-  Form,
-} from '@/components/forms'
+import { Field, FieldError, FieldGroup, FieldLabel, Form } from '@/components/forms'
 import {
   Dialog,
   DialogContent,
@@ -16,7 +9,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -33,26 +25,22 @@ import { PatientPicker } from '../appointments/PatientPicker'
 import { FormDialogFooter } from '../components/FormDialogFooter'
 import { useDoctors } from '../doctors/useDoctors'
 import { useDialogAction } from '../hooks/useDialogAction'
-import { formatPrice, parsePrice } from '../settings/price'
+import { formatPrice } from '../settings/price'
 import { useWorkCategories } from '../settings/useWorkCategories'
 import { useWorkCache } from './useWorkCache'
+import { draftsOf, draftsTotal, emptyItem, type ItemDraft, parseItems } from './workItems'
+import { WorkItemsField } from './WorkItemsField'
 
 export type WorkDialogState =
   { mode: 'create'; patient?: PatientOption } | { mode: 'edit'; work: Work } | null
 
-type FormField = 'patient' | 'doctorId' | 'workCategoryId' | 'total'
+type FormField = 'patient' | 'doctorId' | 'items'
 
 /** Built per language: the messages are what the form shows. */
 const formSchema = (t: Translate) =>
   z.object({
     patient: z.custom<PatientOption>((v) => v !== null, t('works.errors.choosePatient')),
     doctorId: z.string().min(1, t('works.errors.chooseDoctor')),
-    workCategoryId: z.string().min(1, t('works.errors.chooseCategory')),
-    total: z
-      .string()
-      .trim()
-      .min(1, t('works.errors.totalRequired'))
-      .refine((v) => parsePrice(v) !== null, t('works.errors.totalFormat')),
   })
 
 const toPatientOption = (work: Work): PatientOption => ({ ...work.patient, phone: null })
@@ -75,8 +63,7 @@ export function WorkDialog({ state, onClose, onSaved, onDeleted }: WorkDialogPro
 
   const [patient, setPatient] = useState<PatientOption | null>(null)
   const [doctorId, setDoctorId] = useState('')
-  const [workCategoryId, setWorkCategoryId] = useState('')
-  const [total, setTotal] = useState('')
+  const [items, setItems] = useState<ItemDraft[]>([])
   const [errors, setErrors] = useState<FieldErrors<FormField>>({})
   const { isBusy, run } = useDialogAction(onClose, state)
 
@@ -86,40 +73,31 @@ export function WorkDialog({ state, onClose, onSaved, onDeleted }: WorkDialogPro
       work ? toPatientOption(work) : state?.mode === 'create' ? (state.patient ?? null) : null,
     )
     setDoctorId(work?.doctorId ?? '')
-    setWorkCategoryId(work?.workCategoryId ?? '')
-    setTotal(work ? String(work.total) : '')
+    setItems(work ? draftsOf(work) : [emptyItem()])
     setErrors({})
   }, [state])
 
   if (!state) return <Dialog open={false} />
 
   const editing = state.mode === 'edit' ? state.work : null
-  const category = categories.find((c) => c.id === workCategoryId)
-  const parsedTotal = parsePrice(total)
-  const isBelowPaid = editing !== null && parsedTotal !== null && parsedTotal < editing.paid
+  const isBelowPaid = editing !== null && draftsTotal(items) < editing.paid
 
   const doctorItems = Object.fromEntries(doctors.map((d) => [d.id, d.name]))
-  const categoryItems = Object.fromEntries(categories.map((c) => [c.id, c.name]))
-
-  function pickCategory(id: string) {
-    setWorkCategoryId(id)
-    // A new work starts at the list price; an existing one keeps what was agreed.
-    const picked = categories.find((c) => c.id === id)
-    if (picked && !editing) setTotal(String(picked.price))
-  }
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    const parsed = parseForm(formSchema(t), { patient, doctorId, workCategoryId, total })
-    if (!parsed.success) {
-      setErrors(parsed.fieldErrors)
+    const parsed = parseForm(formSchema(t), { patient, doctorId })
+    const parsedItems = parseItems(items, t)
+    const itemsError = 'error' in parsedItems ? parsedItems.error : undefined
+    if (!parsed.success || itemsError) {
+      setErrors({ ...(parsed.success ? {} : parsed.fieldErrors), items: itemsError })
       return
     }
+    if ('error' in parsedItems) return
     const input: WorkInput = {
       patientId: parsed.data.patient.id,
       doctorId: parsed.data.doctorId,
-      workCategoryId: parsed.data.workCategoryId,
-      total: parsePrice(parsed.data.total) ?? 0,
+      items: parsedItems.items,
     }
     void run(async () => {
       const saved = editing ? await updateWork(editing.id, input) : await createWork(input)
@@ -140,7 +118,7 @@ export function WorkDialog({ state, onClose, onSaved, onDeleted }: WorkDialogPro
 
   return (
     <Dialog open onOpenChange={(open) => !open && !isBusy && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{editing ? t('works.editWork') : t('works.newWork')}</DialogTitle>
           <DialogDescription>
@@ -159,35 +137,6 @@ export function WorkDialog({ state, onClose, onSaved, onDeleted }: WorkDialogPro
                 invalid={Boolean(errors.patient)}
               />
               <FieldError>{errors.patient}</FieldError>
-            </Field>
-
-            <Field data-invalid={Boolean(errors.workCategoryId) || undefined}>
-              <FieldLabel htmlFor="work-category">{t('works.category')}</FieldLabel>
-              <Select
-                items={categoryItems}
-                value={workCategoryId || null}
-                onValueChange={(v) => pickCategory((v as string | null) ?? '')}
-              >
-                <SelectTrigger
-                  id="work-category"
-                  className="w-full"
-                  aria-invalid={Boolean(errors.workCategoryId) || undefined}
-                >
-                  <SelectValue
-                    placeholder={
-                      categories.length ? t('works.chooseCategory') : t('works.noCategoriesYet')
-                    }
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  {categories.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <FieldError>{errors.workCategoryId}</FieldError>
             </Field>
 
             <Field data-invalid={Boolean(errors.doctorId) || undefined}>
@@ -217,29 +166,18 @@ export function WorkDialog({ state, onClose, onSaved, onDeleted }: WorkDialogPro
               <FieldError>{errors.doctorId}</FieldError>
             </Field>
 
-            <Field data-invalid={Boolean(errors.total) || undefined}>
-              <FieldLabel htmlFor="work-total">{t('works.totalUsd')}</FieldLabel>
-              <Input
-                id="work-total"
-                inputMode="decimal"
-                dir="ltr"
-                className="rtl:text-right"
-                value={total}
-                onChange={(e) => setTotal(e.target.value)}
-                aria-invalid={Boolean(errors.total) || undefined}
-              />
-              {category ? (
-                <FieldDescription>
-                  {t('works.listPrice', { price: formatPrice(category.price, intl) })}
-                </FieldDescription>
-              ) : null}
-              {isBelowPaid ? (
-                <p role="status" className="text-sm text-sky-700 dark:text-sky-300">
-                  {t('works.belowPaid', { paid: formatPrice(editing.paid, intl) })}
-                </p>
-              ) : null}
-              <FieldError>{errors.total}</FieldError>
-            </Field>
+            <WorkItemsField
+              id="work-items"
+              value={items}
+              onChange={setItems}
+              categories={categories}
+              error={errors.items}
+            />
+            {isBelowPaid ? (
+              <p role="status" className="text-sm text-sky-700 dark:text-sky-300">
+                {t('works.belowPaid', { paid: formatPrice(editing.paid, intl) })}
+              </p>
+            ) : null}
           </FieldGroup>
 
           {hasPayments ? (

@@ -1,5 +1,10 @@
 import type { AppointmentStatus } from '../../../../shared/src/appointment-status.js'
-import type { PaymentChange, PaymentRefusal, Work } from '../../../../shared/src/works.js'
+import type {
+  PaymentChange,
+  PaymentRefusal,
+  Work,
+  WorkItemInput,
+} from '../../../../shared/src/works.js'
 import { hasPrismaCode, prisma, PrismaErrorCodes } from '../../database/index.js'
 import { createWorkTx, toWork, type Tx, workInclude, writePaymentTx } from '../works/index.js'
 import type { VisitPaymentInput, VisitRefusal } from './visits.types.js'
@@ -9,7 +14,7 @@ export type VisitPlan =
   | { kind: 'existing'; workId: string; payment: VisitPaymentInput | null }
   | {
       kind: 'new'
-      work: { workCategoryId: string; total: number }
+      work: { items: WorkItemInput[] }
       payment: VisitPaymentInput | null
     }
 
@@ -80,8 +85,9 @@ async function linkTx(
     if (linked > 0) return { status: 'already-linked' }
     work = toWork(row)
   } else {
-    const category = await tx.workCategory.count({ where: { id: plan.work.workCategoryId } })
-    if (category === 0) return { status: 'category-not-found' }
+    const categoryIds = [...new Set(plan.work.items.map((item) => item.workCategoryId))]
+    const found = await tx.workCategory.count({ where: { id: { in: categoryIds } } })
+    if (found < categoryIds.length) return { status: 'category-not-found' }
     work = await createWorkTx(tx, {
       ...plan.work,
       patientId: appointment.patientId,

@@ -54,10 +54,12 @@ describe.skipIf(!hasDb)('appointment visits API (integration)', () => {
   const newWork = async (forPatient = patientId, byDoctor = doctorId) => {
     const res = await request(app)
       .post('/api/v1/works')
-      .send({ patientId: forPatient, doctorId: byDoctor, workCategoryId: categoryId, total: 100 })
+      .send({ patientId: forPatient, doctorId: byDoctor, items: [item(100)] })
     expect(res.status).toBe(201)
     return res.body.id as string
   }
+
+  const item = (price: number, quantity = 1) => ({ workCategoryId: categoryId, price, quantity })
 
   const visits = (id = appointmentId) => `/api/v1/appointments/${id}/visits`
 
@@ -100,7 +102,7 @@ describe.skipIf(!hasDb)('appointment visits API (integration)', () => {
     const res = await request(app)
       .post(visits())
       .send({
-        newWork: { workCategoryId: categoryId, total: 250 },
+        newWork: { items: [item(125, 2)] },
         payment: { amount: 50, paidAt: today, notes: 'cash' },
       })
     expect(res.status).toBe(201)
@@ -118,7 +120,7 @@ describe.skipIf(!hasDb)('appointment visits API (integration)', () => {
     const res = await request(app)
       .post(visits())
       .send({
-        newWork: { workCategoryId: categoryId, total: 100 },
+        newWork: { items: [item(100)] },
         payment: { amount: 150, paidAt: today },
       })
     expect(res.status).toBe(409)
@@ -153,7 +155,7 @@ describe.skipIf(!hasDb)('appointment visits API (integration)', () => {
 
     const both = await request(app)
       .post(visits())
-      .send({ workId, newWork: { workCategoryId: categoryId, total: 1 } })
+      .send({ workId, newWork: { items: [item(1)] } })
     expect(both.status).toBe(400)
 
     const future = await request(app)

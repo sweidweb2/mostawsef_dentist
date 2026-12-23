@@ -11,6 +11,7 @@ import type { Work } from '@/services/works'
 
 import { formatPrice } from '../settings/price'
 import { BalanceBadge } from '../works/BalanceBadge'
+import { workTitle } from '../works/workItems'
 import type { CalendarAppointment } from './useAppointments'
 
 type AppointmentWorksProps = {
@@ -74,7 +75,7 @@ export function AppointmentWorks({
           {works.map((work) => (
             <li key={work.id} className="flex items-center gap-2 px-3 py-2 text-sm">
               <div className="flex min-w-0 flex-1 flex-col">
-                <span className="font-medium">{work.workCategory.name}</span>
+                <span className="font-medium">{workTitle(work)}</span>
                 <span className="text-xs text-muted-foreground">
                   {work.doctor.name} · {formatPrice(work.total, intl)}
                 </span>
@@ -84,8 +85,8 @@ export function AppointmentWorks({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                aria-label={t('appointments.works.remove', { name: work.workCategory.name })}
-                title={t('appointments.works.remove', { name: work.workCategory.name })}
+                aria-label={t('appointments.works.remove', { name: workTitle(work) })}
+                title={t('appointments.works.remove', { name: workTitle(work) })}
                 disabled={removingId !== null}
                 onClick={() => void remove(work)}
               >

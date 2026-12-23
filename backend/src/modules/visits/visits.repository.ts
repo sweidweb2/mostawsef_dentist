@@ -34,6 +34,7 @@ export type LinkResult =
   | { status: 'work-other-doctor' }
   | { status: 'already-linked' }
   | { status: 'category-not-found' }
+  | { status: 'category-inactive' }
   | { status: 'payment-refused'; reason: PaymentRefusal }
 
 /** The business rules the repository applies inside the transaction (from the service). */
@@ -96,8 +97,12 @@ async function linkTx(
     work = toWork(row)
   } else {
     const categoryIds = [...new Set(plan.work.items.map((item) => item.workCategoryId))]
-    const found = await tx.workCategory.count({ where: { id: { in: categoryIds } } })
-    if (found < categoryIds.length) return { status: 'category-not-found' }
+    const categories = await tx.workCategory.findMany({
+      where: { id: { in: categoryIds } },
+      select: { isActive: true },
+    })
+    if (categories.length < categoryIds.length) return { status: 'category-not-found' }
+    if (categories.some((c) => !c.isActive)) return { status: 'category-inactive' }
     work = await createWorkTx(tx, {
       ...plan.work,
       patientId: appointment.patientId,

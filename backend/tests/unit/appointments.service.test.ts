@@ -105,8 +105,9 @@ function fakeRepository() {
     async patientExists(id) {
       return id === 'p1' || id === 'p2'
     },
-    async doctorExists(id) {
-      return id === 'd1' || id === 'd2'
+    async doctorState(id) {
+      if (id === 'd1' || id === 'd2') return 'active'
+      return id === 'd3' ? 'inactive' : 'missing'
     },
   }
   return { repo, rows, settled, created, visits }
@@ -221,6 +222,13 @@ describe('appointments service', () => {
       }),
       400,
     )
+  })
+
+  it('an inactive doctor cannot be chosen for a new or moved appointment', async () => {
+    const slot = { date: '2026-12-23', startTime: '09:00', endTime: '09:30' }
+    await expectAppError(service.create({ ...slot, patientId: 'p1', doctorId: 'd3' }), 400)
+    const a = await service.create({ ...base, ...slot })
+    await expectAppError(service.update(a.id, { doctorId: 'd3' }), 400)
   })
 
   it('moving recalculates the status (drag / resize)', async () => {

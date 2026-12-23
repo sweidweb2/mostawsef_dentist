@@ -67,6 +67,10 @@ export const en = {
       column: '{label}, column {n}',
       actions: 'Actions',
       edit: 'Edit {name}',
+      active: 'Active',
+      activeToggle: '{name} is active',
+      activeHint: 'Inactive ones keep their history but can’t be chosen for anything new.',
+      toggleFailed: 'Could not change the status',
     },
     priceList: {
       title: 'Price list',

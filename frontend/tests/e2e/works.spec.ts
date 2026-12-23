@@ -26,8 +26,8 @@ const patients = {
 }
 const doctor = { id: 'd1', name: 'Dr. Sami' }
 const categories = [
-  { id: 'c1', name: 'Filling', price: 100, createdAt: '', updatedAt: '' },
-  { id: 'c2', name: 'Cleaning', price: 30.5, createdAt: '', updatedAt: '' },
+  { id: 'c1', name: 'Filling', price: 100, isActive: true, createdAt: '', updatedAt: '' },
+  { id: 'c2', name: 'Cleaning', price: 30.5, isActive: true, createdAt: '', updatedAt: '' },
 ]
 
 type Store = { works: Work[]; payments: Payment[] }
@@ -164,7 +164,7 @@ async function mockWorksApi(page: Page) {
   await page.route(/\/api\/v1\/doctors(\?.*)?$/, (route) =>
     route.fulfill({
       json: {
-        data: [{ ...doctor, phone: null, createdAt: '', updatedAt: '' }],
+        data: [{ ...doctor, phone: null, isActive: true, createdAt: '', updatedAt: '' }],
         meta: { page: 1, limit: 100, total: 1 },
       },
     }),

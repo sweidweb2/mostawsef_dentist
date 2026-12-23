@@ -11,10 +11,18 @@ export const workCategoryIdParamsSchema = idParamsSchema
 
 export const listWorkCategoriesQuerySchema = paginationQuerySchema
 
-export const createWorkCategoryBodySchema = z.object({ name: nameSchema, price: priceSchema })
+export const createWorkCategoryBodySchema = z.object({
+  name: nameSchema,
+  price: priceSchema,
+  isActive: z.boolean().optional(),
+})
 
 export const updateWorkCategoryBodySchema = z
-  .object({ name: nameSchema.optional(), price: priceSchema.optional() })
+  .object({
+    name: nameSchema.optional(),
+    price: priceSchema.optional(),
+    isActive: z.boolean().optional(),
+  })
   .refine(...atLeastOneField)
 
 export type ListWorkCategoriesQuery = z.infer<typeof listWorkCategoriesQuerySchema>

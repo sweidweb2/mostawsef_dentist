@@ -51,6 +51,8 @@ function finish(result: LinkResult): Extract<LinkResult, { status: 'ok' }> {
       throw conflict('This work is already in this appointment', 'VISIT_EXISTS')
     case 'category-not-found':
       throw validationError('Work category not found', { field: 'newWork.items' })
+    case 'category-inactive':
+      throw validationError('This work category is inactive', { field: 'newWork.items' })
     case 'payment-refused':
       throw conflict(...PAYMENT_REFUSALS[result.reason])
   }

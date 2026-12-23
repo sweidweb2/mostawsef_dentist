@@ -13,7 +13,13 @@ function fakeRepository(
 ): WorkCategoriesRepository {
   return {
     findPage: async () => ({ items: [], total: 0 }),
-    create: async (input) => ({ id: 'w1', ...input, createdAt: 'x', updatedAt: 'x' }),
+    create: async (input) => ({
+      id: 'w1',
+      ...input,
+      isActive: input.isActive ?? true,
+      createdAt: 'x',
+      updatedAt: 'x',
+    }),
     update: async () => null,
     delete: async () => 'deleted',
     ...overrides,

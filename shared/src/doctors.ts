@@ -5,12 +5,14 @@ export type Doctor = {
   id: string
   name: string
   phone: string | null
+  /** Inactive: kept with its history, but not offered for new appointments or works. */
+  isActive: boolean
   createdAt: string
   updatedAt: string
 }
 
 /** Fields written by create/update. */
-export type DoctorInput = { name: string; phone: string | null }
+export type DoctorInput = { name: string; phone: string | null; isActive?: boolean }
 
 export type DoctorsPage = Page<Doctor>
 

@@ -13,6 +13,7 @@ const select = {
   id: true,
   name: true,
   phone: true,
+  isActive: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.DoctorSelect
@@ -23,6 +24,7 @@ const toDoctor = (row: Row): Doctor => ({
   id: row.id,
   name: row.name,
   phone: row.phone,
+  isActive: row.isActive,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 })

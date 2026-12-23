@@ -72,7 +72,11 @@ export function createDoctorsService(
     },
 
     async create(input) {
-      const doctor = await repository.create({ name: input.name, phone: input.phone ?? null })
+      const doctor = await repository.create({
+        name: input.name,
+        phone: input.phone ?? null,
+        isActive: input.isActive ?? true,
+      })
       await audit(ActivityActions.DOCTOR_CREATE, doctor.id)
       return doctor
     },
@@ -89,7 +93,7 @@ export function createDoctorsService(
       if (result === 'not-found') throw doctorNotFound()
       if (result === 'in-use') {
         throw conflict(
-          'This doctor has appointments or treatments and cannot be deleted',
+          'This doctor has appointments or treatments and cannot be deleted. Deactivate them instead.',
           'DOCTOR_IN_USE',
         )
       }

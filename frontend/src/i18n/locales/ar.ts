@@ -66,6 +66,10 @@ export const ar: Messages = {
       column: '{label}، العمود {n}',
       actions: 'إجراءات',
       edit: 'تعديل {name}',
+      active: 'نشط',
+      activeToggle: '{name} نشط',
+      activeHint: 'غير النشط يحتفظ بسجله، لكن لا يمكن اختياره لأي شيء جديد.',
+      toggleFailed: 'تعذّر تغيير الحالة',
     },
     priceList: {
       title: 'قائمة الأسعار',

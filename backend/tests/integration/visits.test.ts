@@ -38,13 +38,16 @@ describe.skipIf(!hasDb)('appointment visits API (integration)', () => {
     await prisma.workCategory.deleteMany()
   }
 
-  const newAppointment = async (status: 'COMPLETED' | 'CANCELLED' = 'COMPLETED') => {
+  const newAppointment = async (
+    status: 'COMPLETED' | 'CANCELLED' = 'COMPLETED',
+    [startTime, endTime] = ['09:00', '09:30'],
+  ) => {
     const res = await request(app).post('/api/v1/appointments').send({
       patientId,
       doctorId,
       date: yesterday,
-      startTime: '09:00',
-      endTime: '09:30',
+      startTime,
+      endTime,
       status,
     })
     expect(res.status).toBe(201)
@@ -166,17 +169,82 @@ describe.skipIf(!hasDb)('appointment visits API (integration)', () => {
     expect((await request(app).get(visits('missing'))).status).toBe(404)
   })
 
-  it('a linked work cannot be deleted until it is unlinked', async () => {
+  it('deleting a linked work removes it from its appointments too', async () => {
+    const workId = await newWork()
+    const other = await newAppointment('COMPLETED', ['10:00', '10:30'])
+    await request(app).post(visits()).send({ workId })
+    await request(app).post(visits(other)).send({ workId })
+
+    expect((await request(app).delete(`/api/v1/works/${workId}`)).status).toBe(204)
+    expect((await request(app).get(visits())).body.works).toEqual([])
+    expect((await request(app).get(visits(other))).body.works).toEqual([])
+    // The appointments themselves stay.
+    expect(
+      await getPrisma().appointment.count({ where: { id: { in: [appointmentId, other] } } }),
+    ).toBe(2)
+  })
+
+  it('an inactive doctor or category is kept on old records but cannot be chosen anew', async () => {
     const workId = await newWork()
     await request(app).post(visits()).send({ workId })
 
-    const blocked = await request(app).delete(`/api/v1/works/${workId}`)
-    expect(blocked.status).toBe(409)
-    expect(blocked.body.code).toBe('WORK_HAS_VISITS')
+    const doctor = await request(app).patch(`/api/v1/doctors/${doctorId}`).send({ isActive: false })
+    expect(doctor.body.isActive).toBe(false)
+    const category = await request(app)
+      .patch(`/api/v1/work-categories/${categoryId}`)
+      .send({ isActive: false })
+    expect(category.body.isActive).toBe(false)
 
-    expect((await request(app).delete(`${visits()}/${workId}`)).status).toBe(204)
-    expect((await request(app).delete(`${visits()}/${workId}`)).status).toBe(404)
-    expect((await request(app).delete(`/api/v1/works/${workId}`)).status).toBe(204)
+    // Not offered, and refused, for anything new.
+    const lookups = await request(app).get('/api/v1/appointments/lookups/doctors')
+    expect(lookups.body.data.map((d: { id: string }) => d.id)).not.toContain(doctorId)
+    const appointment = await request(app).post('/api/v1/appointments').send({
+      patientId,
+      doctorId,
+      date: yesterday,
+      startTime: '11:00',
+      endTime: '11:30',
+    })
+    expect(appointment.status).toBe(400)
+    const work = await request(app)
+      .post('/api/v1/works')
+      .send({ patientId, doctorId, items: [item(100)] })
+    expect(work.status).toBe(400)
+    const fromAppointment = await request(app)
+      .post(visits())
+      .send({ newWork: { items: [item(50)] } })
+    expect(fromAppointment.status).toBe(400)
+
+    // What already uses them can still be edited.
+    const notes = await request(app)
+      .patch(`/api/v1/appointments/${appointmentId}`)
+      .send({ notes: 'ok' })
+    expect(notes.status).toBe(200)
+    const items = await request(app)
+      .patch(`/api/v1/works/${workId}`)
+      .send({ items: [item(120)] })
+    expect(items.status).toBe(200)
+    expect(items.body.total).toBe(120)
+
+    // Doctors list still shows them, marked inactive; with history they can't be deleted.
+    const doctors = await request(app).get('/api/v1/doctors')
+    expect(doctors.body.data).toContainEqual(
+      expect.objectContaining({ id: doctorId, isActive: false }),
+    )
+    const blocked = await request(app).delete(`/api/v1/doctors/${doctorId}`)
+    expect(blocked.status).toBe(409)
+    expect(blocked.body.code).toBe('DOCTOR_IN_USE')
+
+    // Active again: choosable again.
+    await request(app).patch(`/api/v1/doctors/${doctorId}`).send({ isActive: true })
+    await request(app).patch(`/api/v1/work-categories/${categoryId}`).send({ isActive: true })
+    expect(
+      (
+        await request(app)
+          .post('/api/v1/works')
+          .send({ patientId, doctorId, items: [item(1)] })
+      ).status,
+    ).toBe(201)
   })
 
   it('keeps the patient, doctor and a visit status while works are linked; no delete until unlinked', async () => {

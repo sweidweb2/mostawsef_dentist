@@ -1,12 +1,4 @@
-import {
-  containsText,
-  fromDbDate,
-  hasPrismaCode,
-  pageArgs,
-  prisma,
-  PrismaErrorCodes,
-  toDbDate,
-} from '../../database/index.js'
+import { containsText, fromDbDate, pageArgs, prisma, toDbDate } from '../../database/index.js'
 import type { Payment as PaymentRow, Prisma } from '../../generated/prisma/client.js'
 import type { ListWorksQuery } from './works.schema.js'
 import {
@@ -239,21 +231,15 @@ export async function writePaymentTx(
   return { status: 'ok', payment: payment ? toPayment(payment) : null, work: toWork(updated) }
 }
 
-/** Why a work can't be deleted: payments come first (they must be deleted), then visits. */
-async function deleteBlocker(id: string): Promise<'has-payments' | 'has-visits' | null> {
-  const [payments, visits] = await Promise.all([
-    prisma.payment.count({ where: { workId: id } }),
-    prisma.visit.count({ where: { workId: id } }),
-  ])
-  if (payments > 0) return 'has-payments'
-  return visits > 0 ? 'has-visits' : null
-}
-
 export type WorksRepository = {
   findPage: (query: ListWorksQuery) => Promise<{ items: Work[]; total: number }>
   findById: (id: string) => Promise<Work | null>
   /** Which of the given references don't exist. */
   missingRefs: (refs: Partial<WorkRefs>) => Promise<(keyof WorkRefs)[]>
+  /** Which of the given doctor / categories are inactive (can't be chosen anew). */
+  inactiveRefs: (
+    refs: Partial<Pick<WorkRefs, 'doctorId' | 'workCategoryIds'>>,
+  ) => Promise<('doctorId' | 'workCategoryIds')[]>
   create: (input: WorkInput) => Promise<Work>
   /**
    * `items` replaces the list and recomputes `total`, keeping `remaining = total - paid` (may go
@@ -264,7 +250,8 @@ export type WorksRepository = {
     id: string,
     input: Partial<WorkInput>,
   ) => Promise<Work | 'not-found' | 'has-visits' | 'has-payments'>
-  delete: (id: string) => Promise<'deleted' | 'not-found' | 'has-payments' | 'has-visits'>
+  /** Removes the work's links to appointments with it; refused while it has payments. */
+  delete: (id: string) => Promise<'deleted' | 'not-found' | 'has-payments'>
   findPaymentsPage: (
     workId: string,
     page: number,
@@ -320,6 +307,22 @@ export function createWorksRepository(): WorksRepository {
       return missing
     },
 
+    async inactiveRefs(refs) {
+      const categoryIds = [...new Set(refs.workCategoryIds ?? [])]
+      const [doctor, categories] = await Promise.all([
+        refs.doctorId
+          ? prisma.doctor.count({ where: { id: refs.doctorId, isActive: false } })
+          : Promise.resolve(0),
+        categoryIds.length > 0
+          ? prisma.workCategory.count({ where: { id: { in: categoryIds }, isActive: false } })
+          : Promise.resolve(0),
+      ])
+      const inactive: ('doctorId' | 'workCategoryIds')[] = []
+      if (doctor > 0) inactive.push('doctorId')
+      if (categories > 0) inactive.push('workCategoryIds')
+      return inactive
+    },
+
     async create(input) {
       return createWorkTx(prisma, input)
     },
@@ -361,20 +364,16 @@ export function createWorksRepository(): WorksRepository {
       })
     },
 
+    // Under the work's row lock (payments and links take it too): payments block the delete;
+    // links to appointments are removed with the work.
     async delete(id) {
-      const blocker = await deleteBlocker(id)
-      if (blocker) return blocker
-      try {
-        const { count } = await prisma.work.deleteMany({ where: { id } })
-        return count > 0 ? 'deleted' : 'not-found'
-      } catch (error) {
-        // A payment or visit was added between the check and the delete; the FK error doesn't
-        // say which table blocked it, so count again.
-        if (hasPrismaCode(error, PrismaErrorCodes.FOREIGN_KEY)) {
-          return (await deleteBlocker(id)) ?? 'has-payments'
-        }
-        throw error
-      }
+      return prisma.$transaction(async (tx) => {
+        if (!(await lockWork(tx, id))) return 'not-found' as const
+        if ((await tx.payment.count({ where: { workId: id } })) > 0) return 'has-payments' as const
+        await tx.visit.deleteMany({ where: { workId: id } })
+        await tx.work.delete({ where: { id } })
+        return 'deleted' as const
+      })
     },
 
     async findPaymentsPage(workId, page, limit) {

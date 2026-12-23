@@ -43,6 +43,9 @@ export function DoctorsSection() {
       >
         <CardContent>
           <AsyncState isLoading={isLoading} error={error} onRetry={reload}>
+            {doctors.length > 0 ? (
+              <p className="mb-3 text-xs text-muted-foreground">{t('settings.table.activeHint')}</p>
+            ) : null}
             {doctors.length === 0 ? (
               <div className="flex flex-col items-center gap-3 py-8 text-center">
                 <Stethoscope className="size-8 text-muted-foreground" aria-hidden />
@@ -56,6 +59,11 @@ export function DoctorsSection() {
                 getName={(d) => d.name}
                 columns={doctorColumns(t)}
                 onEdit={(doctor) => setDialog({ mode: 'edit', doctor })}
+                active={{
+                  isActive: (d) => d.isActive,
+                  onToggle: (d, isActive) =>
+                    update(d.id, { name: d.name, phone: d.phone, isActive }),
+                }}
               />
             )}
           </AsyncState>

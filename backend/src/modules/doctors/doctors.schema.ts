@@ -23,10 +23,15 @@ export const doctorStatsQuerySchema = z.object({
 export const createDoctorBodySchema = z.object({
   name: nameSchema,
   phone: phoneSchema.optional(),
+  isActive: z.boolean().optional(),
 })
 
 export const updateDoctorBodySchema = z
-  .object({ name: nameSchema.optional(), phone: phoneSchema.optional() })
+  .object({
+    name: nameSchema.optional(),
+    phone: phoneSchema.optional(),
+    isActive: z.boolean().optional(),
+  })
   .refine(...atLeastOneField)
 
 export type ListDoctorsQuery = z.infer<typeof listDoctorsQuerySchema>

@@ -16,8 +16,8 @@ const patient = { id: 'p1', fullName: 'Ahmad Saleh', fileNumber: 'F-0001' }
 const doctor = { id: 'd1', name: 'Dr. Rami' }
 const otherDoctor = { id: 'd2', name: 'Dr. Lina' }
 const categories = [
-  { id: 'c1', name: 'Filling', price: 100, createdAt: '', updatedAt: '' },
-  { id: 'c2', name: 'Cleaning', price: 30, createdAt: '', updatedAt: '' },
+  { id: 'c1', name: 'Filling', price: 100, isActive: true, createdAt: '', updatedAt: '' },
+  { id: 'c2', name: 'Cleaning', price: 30, isActive: true, createdAt: '', updatedAt: '' },
 ]
 
 function appointment(overrides: Partial<Appointment> = {}): Appointment {
@@ -84,7 +84,7 @@ async function mockApi(page: Page, appt: Appointment, works: Work[]): Promise<Fa
   await page.route(/\/api\/v1\/doctors(\?.*)?$/, (route) =>
     route.fulfill({
       json: {
-        data: [{ ...doctor, phone: null, createdAt: '', updatedAt: '' }],
+        data: [{ ...doctor, phone: null, isActive: true, createdAt: '', updatedAt: '' }],
         meta: { page: 1, limit: 100, total: 1 },
       },
     }),

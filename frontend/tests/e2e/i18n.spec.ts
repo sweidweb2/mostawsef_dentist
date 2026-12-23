@@ -23,6 +23,7 @@ async function mockClinicApi(page: Page) {
             id: 'd1',
             name: 'Dr. Lina',
             phone: '+963 11 555 0101',
+            isActive: true,
             createdAt: NOW.toISOString(),
             updatedAt: NOW.toISOString(),
           },

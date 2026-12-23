@@ -140,7 +140,13 @@ async function mockDoctors(page: Page, doctors: Array<{ id: string; name: string
   await page.route(/\/api\/v1\/doctors(\?.*)?$/, (route) =>
     route.fulfill({
       json: {
-        data: doctors.map((d) => ({ ...d, phone: null, createdAt: '', updatedAt: '' })),
+        data: doctors.map((d) => ({
+          ...d,
+          phone: null,
+          isActive: true,
+          createdAt: '',
+          updatedAt: '',
+        })),
         meta: { page: 1, limit: 100, total: doctors.length },
       },
     }),

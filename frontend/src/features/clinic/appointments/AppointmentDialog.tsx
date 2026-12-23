@@ -191,12 +191,21 @@ const MemoAppointmentWorkPanel = memo(AppointmentWorkPanel)
 /** Create / edit / delete an appointment. Submitting closes at once — the save is optimistic. */
 export function AppointmentDialog({
   state,
-  doctors,
+  doctors: activeDoctors,
   onClose,
   onSubmit,
   onDelete,
 }: AppointmentDialogProps) {
   const { t } = useI18n()
+  // The choices are the active doctors; an edited appointment keeps its own (maybe inactive) one.
+  const ownDoctor = state?.mode === 'edit' ? state.appointment.doctor : null
+  const doctors = useMemo(
+    () =>
+      ownDoctor && !activeDoctors.some((d) => d.id === ownDoctor.id)
+        ? [...activeDoctors, ownDoctor]
+        : activeDoctors,
+    [activeDoctors, ownDoctor],
+  )
   const [form, setForm] = useState<FormState | null>(null)
   const [errors, setErrors] = useState<FieldErrors<FormField>>({})
   const [isAddingWork, setIsAddingWork] = useState(false)

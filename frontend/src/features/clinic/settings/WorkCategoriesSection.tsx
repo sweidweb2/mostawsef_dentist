@@ -78,8 +78,14 @@ export function WorkCategoriesSection() {
                     getName={(c) => c.name}
                     columns={categoryColumns(i18n)}
                     onEdit={(category) => setDialog({ mode: 'edit', category })}
+                    active={{
+                      isActive: (c) => c.isActive,
+                      onToggle: (c, isActive) =>
+                        update(c.id, { name: c.name, price: c.price, isActive }),
+                    }}
                   />
                 )}
+                <p className="text-xs text-muted-foreground">{t('settings.table.activeHint')}</p>
                 <p className="text-xs text-muted-foreground" aria-live="polite">
                   {visible.length === categories.length
                     ? t('settings.priceList.count', { count: formatNumber(categories.length) })

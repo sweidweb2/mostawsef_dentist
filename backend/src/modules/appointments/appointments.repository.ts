@@ -101,7 +101,8 @@ export type AppointmentsRepository = {
   searchPatients: (search: string, limit: number) => Promise<PatientOption[]>
   listDoctors: () => Promise<DoctorOption[]>
   patientExists: (id: string) => Promise<boolean>
-  doctorExists: (id: string) => Promise<boolean>
+  /** Whether the doctor exists, and whether they can still take new appointments. */
+  doctorState: (id: string) => Promise<'missing' | 'inactive' | 'active'>
 }
 
 /** Locks the appointment's row until the transaction ends (links lock it too). */
@@ -247,14 +248,21 @@ export function createAppointmentsRepository(): AppointmentsRepository {
         take: limit,
       })
     },
+    // Only active doctors are offered for new appointments.
     async listDoctors() {
-      return prisma.doctor.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } })
+      return prisma.doctor.findMany({
+        where: { isActive: true },
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+      })
     },
     async patientExists(id) {
       return (await prisma.patient.count({ where: { id } })) > 0
     },
-    async doctorExists(id) {
-      return (await prisma.doctor.count({ where: { id } })) > 0
+    async doctorState(id) {
+      const doctor = await prisma.doctor.findUnique({ where: { id }, select: { isActive: true } })
+      if (!doctor) return 'missing'
+      return doctor.isActive ? 'active' : 'inactive'
     },
   }
 }

@@ -45,6 +45,10 @@ export function WorkItemsField({ id, value, onChange, categories, error }: WorkI
   }
 
   const isFull = value.length >= MAX_WORK_ITEMS
+  // What can be on this record: the active categories, plus inactive ones it already has.
+  const choosable = categories.filter(
+    (c) => c.isActive || value.some((d) => d.workCategoryId === c.id),
+  )
 
   return (
     <fieldset className="flex flex-col gap-2" aria-invalid={Boolean(error) || undefined}>
@@ -60,7 +64,10 @@ export function WorkItemsField({ id, value, onChange, categories, error }: WorkI
           const taken = new Set(
             value.filter((d) => d.key !== draft.key).map((d) => d.workCategoryId),
           )
-          const options = categories.filter((c) => !taken.has(c.id))
+          // Inactive categories can't be picked anew; a row keeps the one it already has.
+          const options = categories.filter(
+            (c) => !taken.has(c.id) && (c.isActive || c.id === draft.workCategoryId),
+          )
           const name = nameOf(draft.workCategoryId)
           const rowId = `${id}-${index}`
           return (
@@ -80,7 +87,7 @@ export function WorkItemsField({ id, value, onChange, categories, error }: WorkI
                   <SelectTrigger id={`${rowId}-category`} className="w-full">
                     <SelectValue
                       placeholder={
-                        categories.length ? t('works.chooseCategory') : t('works.noCategoriesYet')
+                        choosable.length ? t('works.chooseCategory') : t('works.noCategoriesYet')
                       }
                     />
                   </SelectTrigger>
@@ -141,7 +148,7 @@ export function WorkItemsField({ id, value, onChange, categories, error }: WorkI
           type="button"
           variant="outline"
           size="sm"
-          disabled={isFull || value.length >= categories.length}
+          disabled={isFull || value.length >= choosable.length}
           onClick={() => onChange([...value, emptyItem()])}
         >
           <Plus aria-hidden />

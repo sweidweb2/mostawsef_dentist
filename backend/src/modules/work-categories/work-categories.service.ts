@@ -39,7 +39,11 @@ export function createWorkCategoriesService(
     },
 
     async create(input) {
-      const created = await repository.create({ name: input.name, price: input.price })
+      const created = await repository.create({
+        name: input.name,
+        price: input.price,
+        isActive: input.isActive ?? true,
+      })
       if (created === 'name-taken') throw nameTaken()
       await audit(ActivityActions.WORK_CATEGORY_CREATE, created.id)
       return created
@@ -58,7 +62,7 @@ export function createWorkCategoriesService(
       if (result === 'not-found') throw categoryNotFound()
       if (result === 'in-use') {
         throw conflict(
-          'This work category is used by treatments and cannot be deleted',
+          'This work category is used by treatments and cannot be deleted. Deactivate it instead.',
           'WORK_CATEGORY_IN_USE',
         )
       }

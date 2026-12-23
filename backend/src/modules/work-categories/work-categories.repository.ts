@@ -6,6 +6,7 @@ const select = {
   id: true,
   name: true,
   price: true,
+  isActive: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.WorkCategorySelect
@@ -16,6 +17,7 @@ const toWorkCategory = (row: Row): WorkCategory => ({
   id: row.id,
   name: row.name,
   price: row.price.toNumber(),
+  isActive: row.isActive,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 })

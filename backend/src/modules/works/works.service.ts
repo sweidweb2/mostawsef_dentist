@@ -95,6 +95,25 @@ export function createWorksService(
     }
   }
 
+  /**
+   * A newly chosen doctor or category must be active. On an edit, what the work already has may
+   * stay even if it was deactivated since (`current`).
+   */
+  const assertActive = async (
+    input: Partial<CreateWorkBody>,
+    current?: { doctorId: string; categoryIds: string[] },
+  ) => {
+    const doctorId = input.doctorId !== current?.doctorId ? input.doctorId : undefined
+    const workCategoryIds = input.items
+      ?.map((item) => item.workCategoryId)
+      .filter((id) => !current?.categoryIds.includes(id))
+    if (!doctorId && !workCategoryIds?.length) return
+    const [inactive] = await repository.inactiveRefs({ doctorId, workCategoryIds })
+    if (inactive === 'doctorId')
+      throw validationError('This doctor is inactive', { field: 'doctorId' })
+    if (inactive) throw validationError('This work category is inactive', { field: 'items' })
+  }
+
   const assertNotFuture = (paidAt: string | undefined) => {
     if (paidAt && paidAt > toDateKey(now())) {
       throw validationError('Payment date cannot be in the future', { field: 'paidAt' })
@@ -129,6 +148,7 @@ export function createWorksService(
 
     async create(input) {
       await assertRefsExist(input)
+      await assertActive(input)
       const created = await repository.create(input)
       await audit(ActivityActions.WORK_CREATE, 'work', created.id)
       return created
@@ -136,6 +156,14 @@ export function createWorksService(
 
     async update(id, input) {
       await assertRefsExist(input)
+      if (input.doctorId !== undefined || input.items !== undefined) {
+        const current = await repository.findById(id)
+        if (!current) throw workNotFound()
+        await assertActive(input, {
+          doctorId: current.doctorId,
+          categoryIds: current.items.map((item) => item.workCategoryId),
+        })
+      }
       const updated = await repository.update(id, input)
       if (updated === 'not-found') throw workNotFound()
       if (updated === 'has-visits') throw hasVisits()
@@ -155,7 +183,6 @@ export function createWorksService(
       if (result === 'has-payments') {
         throw conflict('This work has payments. Delete its payments first.', 'WORK_HAS_PAYMENTS')
       }
-      if (result === 'has-visits') throw hasVisits()
       await audit(ActivityActions.WORK_DELETE, 'work', id)
     },
 

@@ -15,6 +15,7 @@ const doctor = (id: string, name: string, phone: string | null = null): Doctor =
   id,
   name,
   phone,
+  isActive: true,
   createdAt: NOW.toISOString(),
   updatedAt: NOW.toISOString(),
 })

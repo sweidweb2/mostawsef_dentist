@@ -46,13 +46,23 @@ export function createAppointmentsService(
   /** Activity engine (omitted in unit tests). Ids and statuses only, never patient data. */
   activity?: ActivityLogger,
 ): AppointmentsService {
-  async function assertRefs(input: { patientId?: string; doctorId?: string }) {
-    const [patientOk, doctorOk] = await Promise.all([
+  /**
+   * The patient and doctor exist, and a newly chosen doctor is active. An appointment that keeps
+   * its (since deactivated) doctor can still be edited — `currentDoctorId` is that doctor.
+   */
+  async function assertRefs(
+    input: { patientId?: string; doctorId?: string },
+    currentDoctorId?: string,
+  ) {
+    const [patientOk, doctor] = await Promise.all([
       input.patientId ? repository.patientExists(input.patientId) : true,
-      input.doctorId ? repository.doctorExists(input.doctorId) : true,
+      input.doctorId ? repository.doctorState(input.doctorId) : 'active',
     ])
     if (!patientOk) throw validationError('Patient not found', { field: 'patientId' })
-    if (!doctorOk) throw validationError('Doctor not found', { field: 'doctorId' })
+    if (doctor === 'missing') throw validationError('Doctor not found', { field: 'doctorId' })
+    if (doctor === 'inactive' && input.doctorId !== currentDoctorId) {
+      throw validationError('This doctor is inactive', { field: 'doctorId' })
+    }
   }
 
   function finalStatus(args: Parameters<typeof resolveStatus>[0]) {
@@ -148,7 +158,7 @@ export function createAppointmentsService(
     async update(id, input) {
       const current = await repository.findById(id)
       if (!current) throw appointmentNotFound()
-      await assertRefs(input)
+      await assertRefs(input, current.doctorId)
       const changesPeople =
         (input.patientId !== undefined && input.patientId !== current.patientId) ||
         (input.doctorId !== undefined && input.doctorId !== current.doctorId)

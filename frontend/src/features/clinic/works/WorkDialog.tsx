@@ -83,6 +83,8 @@ export function WorkDialog({ state, onClose, onSaved, onDeleted }: WorkDialogPro
   const isBelowPaid = editing !== null && draftsTotal(items) < editing.paid
 
   const doctorItems = Object.fromEntries(doctors.map((d) => [d.id, d.name]))
+  // Inactive doctors can't be chosen; an edited work keeps its own.
+  const doctorChoices = doctors.filter((d) => d.isActive || d.id === editing?.doctorId)
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -152,11 +154,13 @@ export function WorkDialog({ state, onClose, onSaved, onDeleted }: WorkDialogPro
                   aria-invalid={Boolean(errors.doctorId) || undefined}
                 >
                   <SelectValue
-                    placeholder={doctors.length ? t('works.chooseDoctor') : t('works.noDoctorsYet')}
+                    placeholder={
+                      doctorChoices.length ? t('works.chooseDoctor') : t('works.noDoctorsYet')
+                    }
                   />
                 </SelectTrigger>
                 <SelectContent>
-                  {doctors.map((d) => (
+                  {doctorChoices.map((d) => (
                     <SelectItem key={d.id} value={d.id}>
                       {d.name}
                     </SelectItem>

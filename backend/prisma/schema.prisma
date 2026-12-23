@@ -202,6 +202,8 @@ model Doctor {
   id           String        @id @default(cuid())
   name         String
   phone        String?
+  /// Inactive: kept with its history, but can't be chosen for new appointments or works.
+  isActive     Boolean       @default(true)
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   appointments Appointment[]
@@ -256,6 +258,8 @@ model WorkCategory {
   id        String     @id @default(cuid())
   name      String     @unique
   price     Decimal    @db.Decimal(12, 2)
+  /// Inactive: kept on the works that use it, but can't be chosen for new works.
+  isActive  Boolean    @default(true)
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
   workItems WorkItem[]

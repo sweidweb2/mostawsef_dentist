@@ -1,8 +1,9 @@
+import { type ReactNode, useState } from 'react'
 import { cn } from 'cn'
 import { Pencil } from 'lucide-react'
-import type { ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
 import {
   Table,
   TableBody,
@@ -36,6 +37,11 @@ type SplitTablesProps<T> = {
   getName: (item: T) => string
   columns: SplitTableColumn<T>[]
   onEdit: (item: T) => void
+  /** An "Active" switch per row; inactive rows are dimmed. */
+  active?: {
+    isActive: (item: T) => boolean
+    onToggle: (item: T, isActive: boolean) => Promise<unknown>
+  }
 }
 
 /**
@@ -49,8 +55,28 @@ export function SplitTables<T>({
   getName,
   columns,
   onEdit,
+  active,
 }: SplitTablesProps<T>) {
-  const { t } = useI18n()
+  const { t, toastError } = useI18n()
+  // Rows whose switch is saving (each waits for the server).
+  const [saving, setSaving] = useState<ReadonlySet<string>>(new Set())
+
+  async function toggle(item: T, isActive: boolean) {
+    const key = getKey(item)
+    setSaving((prev) => new Set(prev).add(key))
+    try {
+      await active?.onToggle(item, isActive)
+    } catch (error) {
+      toastError(error, 'settings.table.toggleFailed')
+    } finally {
+      setSaving((prev) => {
+        const next = new Set(prev)
+        next.delete(key)
+        return next
+      })
+    }
+  }
+
   return (
     <div
       role="group"
@@ -73,6 +99,11 @@ export function SplitTables<T>({
                     {column.header}
                   </TableHead>
                 ))}
+                {active ? (
+                  <TableHead className="h-8 w-16 text-center">
+                    {t('settings.table.active')}
+                  </TableHead>
+                ) : null}
                 <TableHead className="h-8 w-10">
                   <span className="sr-only">{t('settings.table.actions')}</span>
                 </TableHead>
@@ -80,7 +111,11 @@ export function SplitTables<T>({
             </TableHeader>
             <TableBody>
               {chunk.map((item) => (
-                <TableRow key={getKey(item)}>
+                <TableRow
+                  key={getKey(item)}
+                  data-inactive={active && !active.isActive(item) ? '' : undefined}
+                  className="data-inactive:text-muted-foreground"
+                >
                   {columns.map((column) => (
                     <TableCell
                       key={column.header}
@@ -90,6 +125,17 @@ export function SplitTables<T>({
                       {column.cell(item)}
                     </TableCell>
                   ))}
+                  {active ? (
+                    <TableCell className="py-1 text-center">
+                      <Switch
+                        size="sm"
+                        checked={active.isActive(item)}
+                        disabled={saving.has(getKey(item))}
+                        aria-label={t('settings.table.activeToggle', { name: getName(item) })}
+                        onCheckedChange={(checked) => void toggle(item, checked)}
+                      />
+                    </TableCell>
+                  ) : null}
                   <TableCell className="py-1 text-center">
                     <Button
                       variant="ghost"

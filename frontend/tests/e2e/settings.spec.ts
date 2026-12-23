@@ -12,6 +12,7 @@ const category = (id: string, name: string, price: number): WorkCategory => ({
   id,
   name,
   price,
+  isActive: true,
   createdAt: '2026-12-22T10:00:00.000Z',
   updatedAt: '2026-12-22T10:00:00.000Z',
 })
@@ -81,6 +82,7 @@ const doctor = (id: string, name: string, phone: string | null = null): Doctor =
   id,
   name,
   phone,
+  isActive: true,
   createdAt: '2026-12-22T10:00:00.000Z',
   updatedAt: '2026-12-22T10:00:00.000Z',
 })
@@ -331,6 +333,29 @@ test.describe('clinic: settings doctors', () => {
     await expect(dialog).toBeHidden()
     await expect(doctorRows(page)).toHaveCount(1)
     await expect(doctorRows(page).first()).toContainText('Dr. Rami')
+  })
+})
+
+test.describe('clinic: settings active switch', () => {
+  test('deactivates and reactivates a doctor and a work category', async ({ page }) => {
+    const api = await openSettings(page, SEED, [doctor('d1', 'Dr. Rami'), doctor('d2', 'Dr. Lina')])
+
+    const rami = page.getByRole('switch', { name: 'Dr. Rami is active' })
+    await expect(rami).toBeChecked()
+    await rami.click()
+    await expect(rami).not.toBeChecked()
+    await expect(page.getByRole('row', { name: /Dr. Rami/ })).toHaveAttribute('data-inactive', '')
+    expect(api.doctors.get('d1')?.isActive).toBe(false)
+    // Its details are kept as they were.
+    expect(api.doctors.get('d1')?.name).toBe('Dr. Rami')
+    await rami.click()
+    await expect(rami).toBeChecked()
+    expect(api.doctors.get('d1')?.isActive).toBe(true)
+
+    const category = page.getByRole('switch', { name: 'قلع ضرس عادي is active' })
+    await category.click()
+    await expect(category).not.toBeChecked()
+    expect(api.rows.get('w1')).toMatchObject({ isActive: false, price: 25 })
   })
 })
 

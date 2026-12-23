@@ -8,6 +8,7 @@ import {
   CalendarX,
   FilterX,
   History,
+  Pencil,
   UserX,
 } from 'lucide-react'
 import { Link, useLocation, useParams } from 'react-router-dom'
@@ -36,6 +37,7 @@ import { getPatient, listPatientVisits, type PatientDetails } from '@/services/p
 import { BLOOD_TYPE_LABELS } from '../appointments/bloodTypes'
 import { STATUS_ORDER } from '../appointments/status'
 import { CLINIC_PATHS } from '../paths'
+import { EditPatientDialog } from '../patients/EditPatientDialog'
 import { ageFrom, formatDateKey, formatTimestampDay } from '../patients/format'
 import { PatientVisitsTable } from '../patients/PatientVisitsTable'
 import { useDoctorOptions } from '../patients/useDoctorOptions'
@@ -64,6 +66,8 @@ export function PatientDetailsPage() {
     queryFn: ({ signal }) => getPatient(patientId, signal),
   })
   const details = patient.data
+  // A snapshot: a background refetch must not reset what is being typed.
+  const [editing, setEditing] = useState<PatientDetails | null>(null)
   useDocumentTitle(details?.fullName ?? t('patients.patient'))
 
   const backLink = (
@@ -104,8 +108,19 @@ export function PatientDetailsPage() {
           )
         }
         description={t('patients.detailsDescription')}
-        actions={backLink}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            {details ? (
+              <Button type="button" variant="outline" onClick={() => setEditing(details)}>
+                <Pencil aria-hidden />
+                {t('patients.edit')}
+              </Button>
+            ) : null}
+            {backLink}
+          </div>
+        }
       />
+      <EditPatientDialog patient={editing} onClose={() => setEditing(null)} />
 
       {/* Works and visits only need the id from the URL: they load alongside the patient. */}
       <div className="flex flex-col gap-6">

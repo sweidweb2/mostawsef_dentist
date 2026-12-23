@@ -15,6 +15,7 @@ export function createWorksModule() {
  */
 export {
   createWorkTx,
+  lockWork,
   type PaymentWriteResult,
   toWork,
   type Tx,

@@ -2,13 +2,20 @@ import {
   containsText,
   fromDbDate,
   fromDbTime,
+  hasPrismaCode,
   pageArgs,
   prisma,
+  PrismaErrorCodes,
   toDbDate,
 } from '../../database/index.js'
 import type { Prisma } from '../../generated/prisma/client.js'
 import type { AppointmentStatus } from '../appointments/appointments.status.js'
-import type { ListPatientsQuery, ListPatientVisitsQuery, PatientSort } from './patients.schema.js'
+import type {
+  ListPatientsQuery,
+  ListPatientVisitsQuery,
+  PatientSort,
+  UpdatePatientBody,
+} from './patients.schema.js'
 import type { Patient, PatientBalance, PatientListItem, PatientVisit } from './patients.types.js'
 
 const select = {
@@ -107,9 +114,29 @@ async function lastCompletedOf(patientIds: string[]): Promise<Map<string, Date>>
   return new Map(groups.flatMap((g) => (g._max.date ? [[g.patientId, g._max.date] as const] : [])))
 }
 
+/**
+ * Whether another patient already has this file number, ignoring case (`a12` is `A12` on paper).
+ * The unique index only catches the exact spelling; this runs in the writer's transaction.
+ */
+export async function fileNumberTaken(
+  tx: Prisma.TransactionClient,
+  fileNumber: string,
+  exceptId?: string,
+): Promise<boolean> {
+  const count = await tx.patient.count({
+    where: {
+      fileNumber: { equals: fileNumber, mode: 'insensitive' },
+      ...(exceptId ? { id: { not: exceptId } } : {}),
+    },
+  })
+  return count > 0
+}
+
 export type PatientsRepository = {
   findPage: (query: ListPatientsQuery) => Promise<{ items: PatientListItem[]; total: number }>
   findById: (id: string) => Promise<Patient | null>
+  /** Corrects the patient's own fields. null when the row no longer exists. */
+  update: (id: string, input: UpdatePatientBody) => Promise<Patient | null | 'file-number-taken'>
   visitStats: (patientId: string) => Promise<VisitStats>
   balance: (patientId: string) => Promise<PatientBalance>
   findVisitsPage: (
@@ -152,6 +179,32 @@ export function createPatientsRepository(): PatientsRepository {
     async findById(id) {
       const row = await prisma.patient.findUnique({ where: { id }, select })
       return row ? toPatient(row) : null
+    },
+
+    async update(id, input) {
+      try {
+        return await prisma.$transaction(async (tx) => {
+          if ((await tx.patient.count({ where: { id } })) === 0) return null
+          if (input.fileNumber && (await fileNumberTaken(tx, input.fileNumber, id))) {
+            return 'file-number-taken' as const
+          }
+          const { dateOfBirth, ...fields } = input
+          const row = await tx.patient.update({
+            where: { id },
+            data: {
+              ...fields,
+              ...(dateOfBirth === undefined
+                ? {}
+                : { dateOfBirth: dateOfBirth ? toDbDate(dateOfBirth) : null }),
+            },
+            select,
+          })
+          return toPatient(row)
+        })
+      } catch (error) {
+        if (hasPrismaCode(error, PrismaErrorCodes.UNIQUE)) return 'file-number-taken'
+        throw error
+      }
     },
 
     async visitStats(patientId) {

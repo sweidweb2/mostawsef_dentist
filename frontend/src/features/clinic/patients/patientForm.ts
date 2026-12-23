@@ -1,0 +1,45 @@
+import type { BloodType, NewPatientInput } from '@/services/appointments'
+
+import { toDateKey } from '../appointments/status'
+
+/** A patient's own fields as typed in a form (blank = not given). */
+export type PatientFieldsState = {
+  fullName: string
+  fileNumber: string
+  phone: string
+  motherName: string
+  dateOfBirth: string
+  bloodType: BloodType | ''
+}
+
+export const EMPTY_PATIENT_FIELDS: PatientFieldsState = {
+  fullName: '',
+  fileNumber: '',
+  phone: '',
+  motherName: '',
+  dateOfBirth: '',
+  bloodType: '',
+}
+
+/** Fields with a validation message of their own. */
+export type PatientFieldErrors = Partial<
+  Record<'fullName' | 'fileNumber' | 'dateOfBirth', string | undefined>
+>
+
+const orNull = (v: string) => (v.trim() ? v.trim() : null)
+
+/** The form state as the API takes it (trimmed; blanks become null). */
+export function toPatientInput(value: PatientFieldsState): NewPatientInput {
+  return {
+    fullName: value.fullName.trim(),
+    fileNumber: value.fileNumber.trim(),
+    phone: orNull(value.phone),
+    motherName: orNull(value.motherName),
+    dateOfBirth: value.dateOfBirth || null,
+    bloodType: value.bloodType || null,
+  }
+}
+
+/** A birth date is today at the latest (blank is fine). */
+export const isBirthDateValid = (dateOfBirth: string, now = new Date()) =>
+  dateOfBirth === '' || dateOfBirth <= toDateKey(now)

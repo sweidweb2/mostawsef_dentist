@@ -1,5 +1,12 @@
 import type { AppointmentStatus } from '@shared/appointment-status'
-import type { PatientDetails, PatientSort, PatientsPage, PatientVisitsPage } from '@shared/patients'
+import type {
+  Patient,
+  PatientDetails,
+  PatientSort,
+  PatientsPage,
+  PatientUpdate,
+  PatientVisitsPage,
+} from '@shared/patients'
 
 import { apiRequest } from './api'
 import { toQueryString, withId } from './url'
@@ -8,9 +15,11 @@ export type {
   Patient,
   PatientBalance,
   PatientDetails,
+  PatientInput,
   PatientListItem,
   PatientSort,
   PatientsPage,
+  PatientUpdate,
   PatientVisit,
   PatientVisitsPage,
   PatientVisitSummary,
@@ -55,4 +64,9 @@ export function listPatientVisits(
     `${withId(BASE, id)}/appointments?${toQueryString(params)}`,
     { signal },
   )
+}
+
+/** Corrects a patient's own fields; answers with the saved patient. */
+export function updatePatient(id: string, input: PatientUpdate): Promise<Patient> {
+  return apiRequest<Patient>(withId(BASE, id), { method: 'PATCH', body: JSON.stringify(input) })
 }

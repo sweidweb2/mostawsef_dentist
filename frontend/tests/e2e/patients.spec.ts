@@ -116,6 +116,9 @@ function pageOf<T>(rows: T[], url: URL) {
 
 async function mockPatientsApi(page: Page) {
   const listQueries: URLSearchParams[] = []
+  /** PATCH bodies, and the fields they changed per patient (the fixtures stay untouched). */
+  const patches: Partial<PatientListItem>[] = []
+  const edits = new Map<string, Partial<PatientListItem>>()
 
   await page.route(/\/api\/v1\/doctors(\?.*)?$/, (route) =>
     route.fulfill({
@@ -158,12 +161,29 @@ async function mockPatientsApi(page: Page) {
       return route.fulfill({ json: body })
     }
 
-    const found = patients.find((p) => p.id === id)
+    const stored = patients.find((p) => p.id === id)
+    const found = stored ? { ...stored, ...edits.get(stored.id) } : undefined
     if (!found) {
       return route.fulfill({
         status: 404,
         json: { code: 'PATIENT_NOT_FOUND', message: 'Patient not found' },
       })
+    }
+
+    if (route.request().method() === 'PATCH') {
+      const body = route.request().postDataJSON() as Partial<PatientListItem>
+      patches.push(body)
+      if (body.fileNumber?.toLowerCase() === 'f-002') {
+        return route.fulfill({
+          status: 409,
+          json: {
+            code: 'PATIENT_FILE_NUMBER_TAKEN',
+            message: 'A patient with this file number already exists',
+          },
+        })
+      }
+      edits.set(found.id, { ...edits.get(found.id), ...body })
+      return route.fulfill({ json: { ...found, ...body } })
     }
 
     if (sub === 'appointments') {
@@ -201,7 +221,7 @@ async function mockPatientsApi(page: Page) {
     return route.fulfill({ json: body })
   })
 
-  return { lastListQuery: () => listQueries.at(-1) }
+  return { lastListQuery: () => listQueries.at(-1), patches }
 }
 
 const rows = (page: Page) => page.getByRole('table', { name: 'Patients' }).locator('tbody tr')
@@ -334,6 +354,41 @@ test.describe('clinic: patients', () => {
     await page.getByRole('link', { name: 'All patients' }).click()
     await expect(page).toHaveURL(/\/clinic\/patients\?fullName=patient\+01$/)
     await expect(page.getByRole('searchbox', { name: 'Full name' })).toHaveValue('patient 01')
+  })
+
+  test('edits the patient from the details page; a taken file number keeps the dialog open', async ({
+    page,
+  }) => {
+    const api = await mockPatientsApi(page)
+    await page.goto('/clinic/patients/p1')
+    await page.getByRole('button', { name: 'Edit patient' }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'Edit patient' })
+    await expect(dialog.getByLabel('Full name')).toHaveValue('Patient 01')
+    // A birth date in the future is refused before anything is sent.
+    await dialog.getByLabel('Date of birth').fill('2027-01-01')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog.getByText('Date of birth cannot be in the future')).toBeVisible()
+    expect(api.patches).toHaveLength(0)
+
+    await dialog.getByLabel('Date of birth').fill('1990-04-03')
+    await dialog.getByLabel('File no.').fill('f-002')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('A patient with this file number already exists')).toBeVisible()
+    await expect(dialog).toBeVisible()
+
+    await dialog.getByLabel('File no.').fill('F-001')
+    await dialog.getByLabel('Full name').fill('Patient 01 Renamed')
+    await dialog.getByLabel('Phone').fill('')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toBeHidden()
+    expect(api.patches.at(-1)).toMatchObject({
+      fullName: 'Patient 01 Renamed',
+      fileNumber: 'F-001',
+      phone: null,
+      dateOfBirth: '1990-04-03',
+    })
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Patient 01 Renamed')
   })
 
   test('the calendar icon of a row opens a new appointment for that patient', async ({ page }) => {

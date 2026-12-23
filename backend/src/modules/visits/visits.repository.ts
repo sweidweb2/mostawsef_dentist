@@ -6,7 +6,14 @@ import type {
   WorkItemInput,
 } from '../../../../shared/src/works.js'
 import { hasPrismaCode, prisma, PrismaErrorCodes } from '../../database/index.js'
-import { createWorkTx, toWork, type Tx, workInclude, writePaymentTx } from '../works/index.js'
+import {
+  createWorkTx,
+  lockWork,
+  toWork,
+  type Tx,
+  workInclude,
+  writePaymentTx,
+} from '../works/index.js'
 import type { VisitPaymentInput, VisitRefusal } from './visits.types.js'
 
 /** What one save does: link an existing work or create one, plus an optional payment. */
@@ -41,8 +48,8 @@ export type VisitsRepository = {
   /**
    * One transaction: the new work (if any), its payment (if any) and the link — all or nothing.
    * A new work gets the appointment's patient and doctor; a linked one must already have them.
-   * The appointment's row stays locked meanwhile, so a parallel patient/doctor change or link
-   * waits.
+   * The appointment's row (and a linked work's row) stays locked meanwhile, so a parallel
+   * patient/doctor change or link waits.
    */
   link: (appointmentId: string, plan: VisitPlan, rules: LinkRules) => Promise<LinkResult>
   /** false when the link doesn't exist. */
@@ -77,6 +84,9 @@ async function linkTx(
 
   let work: Work
   if (plan.kind === 'existing') {
+    // Locked like a work edit, so a parallel patient/doctor change of the work waits (and then
+    // sees this link) instead of moving it away from the appointment's people.
+    if (!(await lockWork(tx, plan.workId))) return { status: 'work-not-found' }
     const row = await tx.work.findUnique({ where: { id: plan.workId }, include: workInclude })
     if (!row) return { status: 'work-not-found' }
     if (row.patientId !== appointment.patientId) return { status: 'work-other-patient' }

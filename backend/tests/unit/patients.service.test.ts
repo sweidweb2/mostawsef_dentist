@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { AppError } from '../../src/errors/app-error.js'
 import {
@@ -8,6 +8,8 @@ import {
 import {
   listPatientsQuerySchema,
   listPatientVisitsQuerySchema,
+  patientFieldsSchema,
+  updatePatientBodySchema,
 } from '../../src/modules/patients/patients.schema.js'
 import {
   buildVisitSummary,
@@ -36,6 +38,7 @@ function fakeRepository(overrides: Partial<PatientsRepository> = {}): PatientsRe
     visitStats: async () => noStats,
     balance: async () => ({ due: 0, refund: 0 }),
     findVisitsPage: async () => ({ items: [], total: 0 }),
+    update: async (id, input) => (id === 'p1' ? { ...patient, ...input } : null),
     ...overrides,
   }
 }
@@ -187,5 +190,63 @@ describe('patients service', () => {
     const result = await service.listVisits('p1', query)
     expect(seen).toEqual({ id: 'p1', query })
     expect(result.meta).toEqual({ page: 1, limit: 5, total: 7 })
+  })
+
+  it('settles past pending appointments before reading stats', async () => {
+    const settle = vi.fn(async () => 0)
+    const service = createPatientsService(fakeRepository(), undefined, settle)
+    await service.getById('p1')
+    await service.list(listPatientsQuerySchema.parse({}))
+    await service.listVisits('p1', listPatientVisitsQuerySchema.parse({}))
+    expect(settle).toHaveBeenCalledTimes(3)
+  })
+
+  it('corrects a patient and records the changed field names only', async () => {
+    const record = vi.fn(async () => {})
+    const service = createPatientsService(fakeRepository(), { record })
+    const updated = await service.update('p1', { fullName: 'Lina H. Haddad' })
+    expect(updated.fullName).toBe('Lina H. Haddad')
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'patient.update',
+        entityId: 'p1',
+        meta: { fields: ['fullName'] },
+      }),
+    )
+  })
+
+  it('update: 404 for a missing patient, 409 for a taken file number', async () => {
+    const service = createPatientsService(fakeRepository())
+    expect(await errorOf(service.update('nope', { fullName: 'x' }))).toEqual([
+      404,
+      'PATIENT_NOT_FOUND',
+    ])
+    const taken = createPatientsService(fakeRepository({ update: async () => 'file-number-taken' }))
+    expect(await errorOf(taken.update('p1', { fileNumber: 'f-002' }))).toEqual([
+      409,
+      'PATIENT_FILE_NUMBER_TAKEN',
+    ])
+  })
+})
+
+describe('patient fields', () => {
+  it('refuses a birth date in the future, accepts today', () => {
+    const tomorrow = new Date()
+    tomorrow.setDate(tomorrow.getDate() + 1)
+    const key = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const base = { fullName: 'A', fileNumber: 'F' }
+    expect(patientFieldsSchema.safeParse({ ...base, dateOfBirth: key(tomorrow) }).success).toBe(
+      false,
+    )
+    expect(patientFieldsSchema.safeParse({ ...base, dateOfBirth: key(new Date()) }).success).toBe(
+      true,
+    )
+  })
+
+  it('an update needs a field; blank optional fields clear, required ones cannot be blank', () => {
+    expect(updatePatientBodySchema.safeParse({}).success).toBe(false)
+    expect(updatePatientBodySchema.parse({ phone: '' })).toEqual({ phone: null })
+    expect(updatePatientBodySchema.safeParse({ fullName: '  ' }).success).toBe(false)
   })
 })

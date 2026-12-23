@@ -61,3 +61,15 @@ export type PatientVisit = {
 }
 
 export type PatientVisitsPage = Page<PatientVisit>
+
+/**
+ * A patient's own fields as written (from the appointment form, or corrected on the details
+ * page). The file number is unique whatever its letter case; the birth date is today at latest.
+ */
+export type PatientInput = Pick<
+  Patient,
+  'fullName' | 'fileNumber' | 'phone' | 'motherName' | 'dateOfBirth' | 'bloodType'
+>
+
+/** `PATCH /patients/:id`: any of the fields; blank optional text clears it. */
+export type PatientUpdate = Partial<PatientInput>

@@ -1,7 +1,16 @@
 import { z } from 'zod'
 
+import { toDateKey } from '../../../../shared/src/appointment-status.js'
+import { BLOOD_TYPES } from '../../../../shared/src/appointments.js'
 import { PATIENT_SORTS, type PatientSort } from '../../../../shared/src/patients.js'
-import { filterText, idParamsSchema, idSchema } from '../_shared/fields.schema.js'
+import {
+  atLeastOneField,
+  filterText,
+  idParamsSchema,
+  idSchema,
+  isoDateSchema,
+  optionalText,
+} from '../_shared/fields.schema.js'
 import { paginationQuerySchema } from '../_shared/pagination.schema.js'
 import { APPOINTMENT_STATUSES } from '../appointments/appointments.status.js'
 
@@ -28,6 +37,29 @@ export const listPatientVisitsQuerySchema = paginationQuerySchema.extend({
   sort: z.enum(['newest', 'oldest']).default('newest'),
 })
 
+/** A birth date: a real `YYYY-MM-DD` day, today at the latest (the clinic's local day). */
+const birthDateSchema = isoDateSchema.refine((day) => day <= toDateKey(new Date()), {
+  message: 'Date of birth cannot be in the future',
+})
+
+/** A patient's own fields, as written from the appointment form or the details page. */
+export const patientFieldsSchema = z.object({
+  fullName: z.string().trim().min(1, 'Full name is required').max(120),
+  fileNumber: z.string().trim().min(1, 'File number is required').max(40),
+  phone: optionalText(40),
+  motherName: optionalText(120),
+  dateOfBirth: birthDateSchema.nullish().transform((v) => v ?? null),
+  bloodType: z
+    .enum(BLOOD_TYPES)
+    .nullish()
+    .transform((v) => v ?? null),
+})
+
+/** Corrections from the details page: any field; blank optional fields are cleared. */
+export const updatePatientBodySchema = patientFieldsSchema.partial().refine(...atLeastOneField)
+
 export type { PatientSort }
+export type PatientFields = z.infer<typeof patientFieldsSchema>
+export type UpdatePatientBody = z.infer<typeof updatePatientBodySchema>
 export type ListPatientsQuery = z.infer<typeof listPatientsQuerySchema>
 export type ListPatientVisitsQuery = z.infer<typeof listPatientVisitsQuerySchema>

@@ -18,7 +18,8 @@ import type {
   AppointmentDialogState,
   AppointmentFormValues,
 } from '../appointments/AppointmentDialog'
-import { STATUS_META, toDateKey, toTimeKey } from '../appointments/status'
+import { nextHalfHourSlot, sameDay, slotOf } from '../appointments/slots'
+import { STATUS_META, toDateKey } from '../appointments/status'
 import {
   type CalendarAppointment,
   isTempId,
@@ -33,12 +34,6 @@ const AppointmentDialog = lazy(() => loadDialog().then((m) => ({ default: m.Appo
 /** Minimal shape of FullCalendar's event in drop / resize callbacks. */
 type MovedEvent = { id: string; start: Date | null; end: Date | null }
 
-/** A slot the API accepts: start and end on the same day. */
-function slotOf(start: Date, end: Date) {
-  return { date: toDateKey(start), startTime: toTimeKey(start), endTime: toTimeKey(end) }
-}
-const sameDay = (start: Date, end: Date) => toDateKey(start) === toDateKey(end)
-
 function toEvent(a: CalendarAppointment): EventInput {
   return {
     id: a.id,
@@ -51,17 +46,6 @@ function toEvent(a: CalendarAppointment): EventInput {
     className: a.optimistic ? 'opacity-70' : undefined,
     extendedProps: { status: a.status },
   }
-}
-
-/** Next round half hour from now, for the "New appointment" button. */
-function nextHalfHourSlot() {
-  const start = new Date()
-  start.setSeconds(0, 0)
-  start.setMinutes(start.getMinutes() < 30 ? 30 : 60)
-  const end = new Date(start.getTime() + 30 * 60_000)
-  return sameDay(start, end)
-    ? slotOf(start, end)
-    : { date: toDateKey(start), startTime: '09:00', endTime: '09:30' }
 }
 
 /** Static calendar options, hoisted so a page re-render hands FullCalendar the same objects. */

@@ -67,6 +67,18 @@ function fakeRepository() {
       settled.push(now)
       return 0
     },
+    async findOverlap(slot, people, excludeId) {
+      const hits = [...rows.values()].filter(
+        (r) =>
+          r.id !== excludeId &&
+          r.date === slot.date &&
+          r.startTime < slot.endTime &&
+          r.endTime > slot.startTime &&
+          (r.status === 'PENDING' || r.status === 'COMPLETED'),
+      )
+      if (people.patientId && hits.some((r) => r.patientId === people.patientId)) return 'patient'
+      return hits.some((r) => r.doctorId === people.doctorId) ? 'doctor' : null
+    },
     async searchPatients() {
       return []
     },
@@ -275,7 +287,7 @@ describe('appointments service', () => {
     // Same patient again, or other fields, are still fine.
     await service.update(linked.id, { patientId: 'p1', doctorId: 'd1', notes: 'x' })
 
-    const free = await service.create({ ...base, ...slot })
+    const free = await service.create({ ...base, ...slot, startTime: '11:00', endTime: '11:30' })
     const moved = await service.update(free.id, { patientId: 'p2', doctorId: 'd2' })
     expect(moved).toMatchObject({ patientId: 'p2', doctorId: 'd2' })
   })
@@ -289,7 +301,7 @@ describe('appointments service', () => {
     // Other edits of a linked appointment are still fine.
     expect((await service.update(linked.id, { notes: 'x' })).status).toBe('COMPLETED')
 
-    const free = await service.create({ ...base, ...past })
+    const free = await service.create({ ...base, ...past, startTime: '11:00', endTime: '11:30' })
     expect((await service.update(free.id, { status: 'MISSED' })).status).toBe('MISSED')
   })
 
@@ -299,5 +311,46 @@ describe('appointments service', () => {
     fake.visits.set(linked.id, 2)
     await expectAppError(service.remove(linked.id), 409)
     expect(fake.rows.has(linked.id)).toBe(true)
+  })
+
+  it('refuses to double-book a patient or a doctor (409); touching edges are fine', async () => {
+    const slot = { date: '2026-12-23', startTime: '09:00', endTime: '09:30' }
+    const first = await service.create({ ...base, ...slot })
+
+    const samePatient = {
+      patientId: 'p1',
+      doctorId: 'd2',
+      ...slot,
+      startTime: '09:15',
+      endTime: '09:45',
+    }
+    await expect(service.create(samePatient)).rejects.toMatchObject({
+      status: 409,
+      code: 'APPOINTMENT_PATIENT_BUSY',
+    })
+    await expect(
+      service.create({ ...slot, patientId: 'p2', doctorId: 'd1' }),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'APPOINTMENT_DOCTOR_BUSY',
+    })
+    // Back to back is not an overlap.
+    await service.create({ ...base, ...slot, startTime: '09:30', endTime: '10:00' })
+
+    // A cancelled appointment frees its slot; reopening it into a taken slot is refused.
+    await service.update(first.id, { status: 'CANCELLED' })
+    const other = await service.create({ ...slot, patientId: 'p2', doctorId: 'd1' })
+    await expect(service.update(first.id, { status: 'PENDING' })).rejects.toMatchObject({
+      code: 'APPOINTMENT_DOCTOR_BUSY',
+    })
+    // Moving onto itself (same id) is never an overlap.
+    await service.update(other.id, { endTime: '09:20' })
+  })
+
+  it('a cancelled appointment may share a slot', async () => {
+    const slot = { date: '2026-12-23', startTime: '09:00', endTime: '09:30' }
+    await service.create({ ...base, ...slot })
+    const cancelled = await service.create({ ...base, ...slot, status: 'CANCELLED' })
+    expect(cancelled.status).toBe('CANCELLED')
   })
 })

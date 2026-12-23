@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   allowedStatuses,
+  hasStarted,
   isPastSlot,
   localClock,
   resolveStatus,
@@ -14,6 +15,7 @@ const NOW = new Date(2026, 11, 22, 10, 0)
 const slot = (date: string, startTime: string, endTime: string) => ({ date, startTime, endTime })
 const PAST = slot('2026-12-21', '09:00', '09:30')
 const FUTURE = slot('2026-12-23', '09:00', '09:30')
+const IN_PROGRESS = slot('2026-12-22', '09:45', '10:15')
 
 describe('appointment status rules', () => {
   it('reads the local clock', () => {
@@ -45,6 +47,37 @@ describe('appointment status rules', () => {
   it('offers only the statuses that fit the time', () => {
     expect(allowedStatuses(FUTURE, NOW)).toEqual(['PENDING', 'CANCELLED'])
     expect(allowedStatuses(PAST, NOW)).toEqual(['COMPLETED', 'MISSED', 'CANCELLED'])
+    // Under way: finished early or never came can be recorded at once.
+    expect(allowedStatuses(IN_PROGRESS, NOW)).toEqual([
+      'PENDING',
+      'COMPLETED',
+      'CANCELLED',
+      'MISSED',
+    ])
+  })
+
+  it('has started once the start time is reached', () => {
+    expect(hasStarted(IN_PROGRESS, NOW)).toBe(true)
+    expect(hasStarted(slot('2026-12-22', '10:00', '10:30'), NOW)).toBe(true)
+    expect(hasStarted(slot('2026-12-22', '10:01', '10:30'), NOW)).toBe(false)
+    expect(hasStarted(FUTURE, NOW)).toBe(false)
+    expect(hasStarted(PAST, NOW)).toBe(true)
+  })
+
+  it('a slot under way stays pending, keeping an outcome already recorded', () => {
+    expect(statusForSlot(IN_PROGRESS, null, NOW)).toBe('PENDING')
+    expect(statusForSlot(IN_PROGRESS, 'CANCELLED', NOW)).toBe('PENDING')
+    expect(statusForSlot(IN_PROGRESS, 'COMPLETED', NOW)).toBe('COMPLETED')
+    expect(statusForSlot(IN_PROGRESS, 'MISSED', NOW)).toBe('MISSED')
+    expect(
+      resolveStatus({
+        slot: IN_PROGRESS,
+        previous: 'PENDING',
+        requested: 'COMPLETED',
+        slotChanged: false,
+        now: NOW,
+      }),
+    ).toBe('COMPLETED')
   })
 
   it('an explicit status wins when it fits, else is rejected (null)', () => {

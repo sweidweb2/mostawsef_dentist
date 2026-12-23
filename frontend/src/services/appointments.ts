@@ -1,5 +1,6 @@
 import type { AppointmentStatus } from '@shared/appointment-status'
-import type { Appointment, BloodType, DoctorOption, PatientOption } from '@shared/appointments'
+import type { Appointment, DoctorOption, PatientOption } from '@shared/appointments'
+import type { PatientInput } from '@shared/patients'
 
 import { apiRequest } from './api'
 import { withId } from './url'
@@ -8,14 +9,7 @@ export type { AppointmentStatus } from '@shared/appointment-status'
 export type { Appointment, BloodType, DoctorOption, PatientOption } from '@shared/appointments'
 
 /** A patient filled in from the appointment form (created together with the appointment). */
-export type NewPatientInput = {
-  fullName: string
-  fileNumber: string
-  phone: string | null
-  motherName: string | null
-  dateOfBirth: string | null
-  bloodType: BloodType | null
-}
+export type NewPatientInput = PatientInput
 
 /** Give either an existing `patientId` or a `newPatient` — exactly one. */
 export type CreateAppointmentInput = {

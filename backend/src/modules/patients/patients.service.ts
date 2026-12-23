@@ -1,9 +1,15 @@
 import { toPage } from '../../../../shared/src/page.js'
-import { notFound } from '../../errors/app-error.js'
+import { conflict, notFound } from '../../errors/app-error.js'
+import { ActivityActions, type ActivityLogger } from '../activity-logs/index.js'
 import { APPOINTMENT_STATUSES } from '../appointments/appointments.status.js'
 import type { PatientsRepository, VisitStats } from './patients.repository.js'
-import type { ListPatientsQuery, ListPatientVisitsQuery } from './patients.schema.js'
 import type {
+  ListPatientsQuery,
+  ListPatientVisitsQuery,
+  UpdatePatientBody,
+} from './patients.schema.js'
+import type {
+  Patient,
   PatientDetails,
   PatientsPage,
   PatientVisitsPage,
@@ -14,6 +20,7 @@ export type PatientsService = {
   list: (query: ListPatientsQuery) => Promise<PatientsPage>
   getById: (id: string) => Promise<PatientDetails>
   listVisits: (id: string, query: ListPatientVisitsQuery) => Promise<PatientVisitsPage>
+  update: (id: string, input: UpdatePatientBody) => Promise<Patient>
 }
 
 const patientNotFound = () => notFound('Patient not found', 'PATIENT_NOT_FOUND')
@@ -32,10 +39,20 @@ export function buildVisitSummary(stats: VisitStats): PatientVisitSummary {
   }
 }
 
-/** Read-only: patients are created from the appointment form. */
-export function createPatientsService(repository: PatientsRepository): PatientsService {
+/** Patients are created from the appointment form; here they are read and corrected. */
+export function createPatientsService(
+  repository: PatientsRepository,
+  /** Activity engine (omitted in unit tests). Ids and field names only, never patient data. */
+  activity?: ActivityLogger,
+  /**
+   * Settles past pending appointments before visit stats are read (`completePast` of the
+   * appointments module), so "next visit" / "last visit" never lag behind the clock.
+   */
+  settle: () => Promise<unknown> = async () => 0,
+): PatientsService {
   return {
     async list(query) {
+      await settle()
       const { items, total } = await repository.findPage(query)
       return toPage(items, total, query)
     },
@@ -43,6 +60,7 @@ export function createPatientsService(repository: PatientsRepository): PatientsS
     // The existence check runs alongside the reads (one round-trip, not two): an unknown id just
     // gets empty stats / an empty page, which are dropped for the 404.
     async getById(id) {
+      await settle()
       const [patient, stats, balance] = await Promise.all([
         repository.findById(id),
         repository.visitStats(id),
@@ -53,12 +71,31 @@ export function createPatientsService(repository: PatientsRepository): PatientsS
     },
 
     async listVisits(id, query) {
+      await settle()
       const [patient, { items, total }] = await Promise.all([
         repository.findById(id),
         repository.findVisitsPage(id, query),
       ])
       if (!patient) throw patientNotFound()
       return toPage(items, total, query)
+    },
+
+    async update(id, input) {
+      const updated = await repository.update(id, input)
+      if (!updated) throw patientNotFound()
+      if (updated === 'file-number-taken') {
+        throw conflict(
+          'A patient with this file number already exists',
+          'PATIENT_FILE_NUMBER_TAKEN',
+        )
+      }
+      await activity?.record({
+        action: ActivityActions.PATIENT_UPDATE,
+        entity: 'patient',
+        entityId: id,
+        meta: { fields: Object.keys(input) },
+      })
+      return updated
     },
   }
 }

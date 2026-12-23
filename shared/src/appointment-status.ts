@@ -12,8 +12,13 @@ export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number]
 
 export type AppointmentSlot = { date: string; startTime: string; endTime: string }
 
-/** Statuses a user may pick for a slot: upcoming → pending/cancelled; past → completed/missed/cancelled. */
+/**
+ * Statuses a user may pick for a slot: upcoming → pending/cancelled; under way (started, not yet
+ * ended) → any, so a visit that finished early or a patient who never came can be recorded at
+ * once; past → completed/missed/cancelled.
+ */
 export const FUTURE_STATUSES: readonly AppointmentStatus[] = ['PENDING', 'CANCELLED']
+export const IN_PROGRESS_STATUSES: readonly AppointmentStatus[] = APPOINTMENT_STATUSES
 export const PAST_STATUSES: readonly AppointmentStatus[] = ['COMPLETED', 'MISSED', 'CANCELLED']
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -37,21 +42,33 @@ export function isPastSlot(slot: AppointmentSlot, now: Date): boolean {
   return slot.endTime <= clock.time
 }
 
+/** An appointment has started once its start time has been reached. */
+export function hasStarted(slot: AppointmentSlot, now: Date): boolean {
+  const clock = localClock(now)
+  if (slot.date !== clock.date) return slot.date < clock.date
+  return slot.startTime <= clock.time
+}
+
 export function allowedStatuses(slot: AppointmentSlot, now: Date): readonly AppointmentStatus[] {
-  return isPastSlot(slot, now) ? PAST_STATUSES : FUTURE_STATUSES
+  if (isPastSlot(slot, now)) return PAST_STATUSES
+  return hasStarted(slot, now) ? IN_PROGRESS_STATUSES : FUTURE_STATUSES
 }
 
 /**
  * Status after a create or a move/resize (no explicit choice):
- * - future → PENDING (a cancelled/missed visit moved forward is pending again)
- * - past   → stays MISSED / CANCELLED, otherwise COMPLETED
+ * - future   → PENDING (a cancelled/missed visit moved forward is pending again)
+ * - under way → stays COMPLETED / MISSED when it was already recorded, otherwise PENDING
+ * - past     → stays MISSED / CANCELLED, otherwise COMPLETED
  */
 export function statusForSlot(
   slot: AppointmentSlot,
   previous: AppointmentStatus | null,
   now: Date,
 ): AppointmentStatus {
-  if (!isPastSlot(slot, now)) return 'PENDING'
+  if (!isPastSlot(slot, now)) {
+    const recorded = previous === 'COMPLETED' || previous === 'MISSED'
+    return recorded && hasStarted(slot, now) ? previous : 'PENDING'
+  }
   return previous === 'MISSED' || previous === 'CANCELLED' ? previous : 'COMPLETED'
 }
 

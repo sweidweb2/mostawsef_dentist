@@ -184,4 +184,96 @@ describe.skipIf(!hasDb)('appointments API (integration)', () => {
     const doctors = await request(app).get('/api/v1/appointments/lookups/doctors')
     expect(doctors.body.data).toEqual([{ id: doctorId, name: 'Dr. Rami' }])
   })
+
+  it('refuses to double-book the patient or the doctor; cancelled ones free the slot', async () => {
+    const prisma = getPrisma()
+    const otherDoctor = (await prisma.doctor.create({ data: { name: 'Dr. Lina' } })).id
+    const otherPatient = (
+      await prisma.patient.create({ data: { fullName: 'Omar', fileNumber: 'F-9' } })
+    ).id
+    const first = await create({ date: tomorrow })
+    expect(first.status).toBe(201)
+
+    const patientBusy = await create({
+      date: tomorrow,
+      doctorId: otherDoctor,
+      startTime: '09:15',
+      endTime: '09:45',
+    })
+    expect(patientBusy.status).toBe(409)
+    expect(patientBusy.body.code).toBe('APPOINTMENT_PATIENT_BUSY')
+    const doctorBusy = await create({ date: tomorrow, patientId: otherPatient })
+    expect(doctorBusy.status).toBe(409)
+    expect(doctorBusy.body.code).toBe('APPOINTMENT_DOCTOR_BUSY')
+    // Back to back, or another day: fine.
+    expect((await create({ date: tomorrow, startTime: '09:30', endTime: '10:00' })).status).toBe(
+      201,
+    )
+    expect((await create({ date: dayKey(2) })).status).toBe(201)
+
+    // Cancelling frees the slot.
+    const cancel = await request(app)
+      .patch(`/api/v1/appointments/${first.body.id}`)
+      .send({ status: 'CANCELLED' })
+    expect(cancel.status).toBe(200)
+    expect((await create({ date: tomorrow, patientId: otherPatient })).status).toBe(201)
+  })
+
+  it('file numbers are unique whatever the letter case; birth dates are not in the future', async () => {
+    const newPatient = { fullName: 'Karim', fileNumber: 'f-1' }
+    const dup = await request(app)
+      .post('/api/v1/appointments')
+      .send({ doctorId, date: tomorrow, startTime: '12:00', endTime: '12:30', newPatient })
+    expect(dup.status).toBe(409)
+    expect(dup.body.code).toBe('PATIENT_FILE_NUMBER_TAKEN')
+
+    const future = await request(app)
+      .post('/api/v1/appointments')
+      .send({
+        doctorId,
+        date: tomorrow,
+        startTime: '12:00',
+        endTime: '12:30',
+        newPatient: { fullName: 'Baby', fileNumber: 'F-77', dateOfBirth: dayKey(3) },
+      })
+    expect(future.status).toBe(400)
+  })
+
+  it('corrects a patient from the details page', async () => {
+    const prisma = getPrisma()
+    await prisma.patient.create({ data: { fullName: 'Omar', fileNumber: 'F-9' } })
+    const url = `/api/v1/patients/${patientId}`
+
+    const fixed = await request(app)
+      .patch(url)
+      .send({ fullName: 'Maya K. Nassar', phone: '0999', dateOfBirth: '1991-02-03' })
+    expect(fixed.status).toBe(200)
+    expect(fixed.body).toMatchObject({
+      fullName: 'Maya K. Nassar',
+      phone: '0999',
+      dateOfBirth: '1991-02-03',
+      fileNumber: 'F-1',
+    })
+    // Blank clears an optional field; null clears the birth date.
+    const cleared = await request(app).patch(url).send({ phone: '', dateOfBirth: null })
+    expect(cleared.body).toMatchObject({ phone: null, dateOfBirth: null })
+
+    const taken = await request(app).patch(url).send({ fileNumber: 'f-9' })
+    expect(taken.status).toBe(409)
+    expect(taken.body.code).toBe('PATIENT_FILE_NUMBER_TAKEN')
+    // Its own number in another case is fine.
+    expect((await request(app).patch(url).send({ fileNumber: 'f-1' })).status).toBe(200)
+
+    expect((await request(app).patch(url).send({})).status).toBe(400)
+    expect(
+      (
+        await request(app)
+          .patch(url)
+          .send({ dateOfBirth: dayKey(3) })
+      ).status,
+    ).toBe(400)
+    expect(
+      (await request(app).patch('/api/v1/patients/missing').send({ fullName: 'x' })).status,
+    ).toBe(404)
+  })
 })

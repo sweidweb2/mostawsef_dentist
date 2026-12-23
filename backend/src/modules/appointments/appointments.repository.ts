@@ -9,6 +9,7 @@ import {
   toDbTime,
 } from '../../database/index.js'
 import type { Prisma } from '../../generated/prisma/client.js'
+import { fileNumberTaken } from '../patients/patients.repository.js'
 import type { NewPatientBody } from './appointments.schema.js'
 import type {
   Appointment,
@@ -16,6 +17,9 @@ import type {
   DoctorOption,
   PatientOption,
 } from './appointments.types.js'
+
+/** Statuses that keep their time slot busy (a cancelled or missed one frees it). */
+const SLOT_HOLDING_STATUSES = ['PENDING', 'COMPLETED'] as const
 
 const include = {
   patient: { select: { id: true, fullName: true, fileNumber: true } },
@@ -62,8 +66,8 @@ export type AppointmentsRepository = {
   findById: (id: string) => Promise<Appointment | null>
   create: (input: AppointmentWrite) => Promise<Appointment>
   /**
-   * Creates the patient, then the appointment for them — one statement, so both or neither.
-   * `'file-number-taken'` when another patient already has the file number.
+   * Creates the patient, then the appointment for them — one transaction, so both or neither.
+   * `'file-number-taken'` when another patient already has the file number (any letter case).
    */
   createWithNewPatient: (
     patient: NewPatientBody,
@@ -82,6 +86,16 @@ export type AppointmentsRepository = {
   delete: (id: string) => Promise<'deleted' | 'not-found' | 'has-visits'>
   /** PENDING visits whose end is at or before `now` (local wall clock) → COMPLETED. */
   completePastPending: (now: { date: string; time: string }) => Promise<number>
+  /**
+   * Who is already busy during the slot: `'patient'` when the patient has another appointment
+   * overlapping it, else `'doctor'` when the doctor has one, else null. Cancelled and missed
+   * appointments don't hold their slot. `excludeId` = the appointment being edited.
+   */
+  findOverlap: (
+    slot: { date: string; startTime: string; endTime: string },
+    people: { patientId?: string; doctorId: string },
+    excludeId?: string,
+  ) => Promise<'patient' | 'doctor' | null>
   /** Up to `limit` patients matching name / file number / phone (all when `search` is empty). */
   searchPatients: (search: string, limit: number) => Promise<PatientOption[]>
   listDoctors: () => Promise<DoctorOption[]>
@@ -116,20 +130,23 @@ export function createAppointmentsRepository(): AppointmentsRepository {
     },
     async createWithNewPatient(patient, input) {
       try {
-        const row = await prisma.appointment.create({
-          data: {
-            ...toSlotData(input),
-            doctor: { connect: { id: input.doctorId } },
-            patient: {
-              create: {
-                ...patient,
-                dateOfBirth: patient.dateOfBirth ? toDbDate(patient.dateOfBirth) : null,
+        return await prisma.$transaction(async (tx) => {
+          if (await fileNumberTaken(tx, patient.fileNumber)) return 'file-number-taken' as const
+          const row = await tx.appointment.create({
+            data: {
+              ...toSlotData(input),
+              doctor: { connect: { id: input.doctorId } },
+              patient: {
+                create: {
+                  ...patient,
+                  dateOfBirth: patient.dateOfBirth ? toDbDate(patient.dateOfBirth) : null,
+                },
               },
             },
-          },
-          include,
+            include,
+          })
+          return toAppointment(row)
         })
-        return toAppointment(row)
       } catch (error) {
         if (hasPrismaCode(error, PrismaErrorCodes.UNIQUE)) return 'file-number-taken'
         throw error
@@ -167,6 +184,27 @@ export function createAppointmentsRepository(): AppointmentsRepository {
         data: { status: 'COMPLETED' },
       })
       return count
+    },
+    async findOverlap(slot, people, excludeId) {
+      const rows = await prisma.appointment.findMany({
+        where: {
+          date: toDbDate(slot.date),
+          startTime: { lt: toDbTime(slot.endTime) },
+          endTime: { gt: toDbTime(slot.startTime) },
+          status: { in: [...SLOT_HOLDING_STATUSES] },
+          ...(excludeId ? { id: { not: excludeId } } : {}),
+          OR: [
+            { doctorId: people.doctorId },
+            ...(people.patientId ? [{ patientId: people.patientId }] : []),
+          ],
+        },
+        select: { patientId: true },
+        take: 20,
+      })
+      if (rows.length === 0) return null
+      return people.patientId && rows.some((row) => row.patientId === people.patientId)
+        ? 'patient'
+        : 'doctor'
     },
     async searchPatients(search, limit) {
       const contains = containsText(search)

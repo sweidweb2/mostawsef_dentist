@@ -34,7 +34,6 @@ import { type FieldErrors, parseForm } from '@/lib/form'
 import { queryKeys } from '@/lib/query'
 import type {
   AppointmentStatus,
-  BloodType,
   DoctorOption,
   NewPatientInput,
   PatientOption,
@@ -42,9 +41,15 @@ import type {
 import { listAppointmentWorks } from '@/services/visits'
 
 import { FormDialogFooter } from '../components/FormDialogFooter'
+import { PatientFields } from '../patients/PatientFields'
+import {
+  EMPTY_PATIENT_FIELDS,
+  isBirthDateValid,
+  type PatientFieldsState,
+  toPatientInput,
+} from '../patients/patientForm'
 import { AppointmentWorkPanel } from './AppointmentWorkPanel'
 import { AppointmentWorks } from './AppointmentWorks'
-import { BLOOD_TYPE_LABELS } from './bloodTypes'
 import { PatientPicker } from './PatientPicker'
 import { allowedStatuses, STATUS_META, statusForSlot } from './status'
 import type { CalendarAppointment } from './useAppointments'
@@ -59,23 +64,8 @@ export type AppointmentFormValues = {
   notes: string | null
 } & ({ patient: PatientOption; newPatient: null } | { patient: null; newPatient: NewPatientInput })
 
-type NewPatientState = {
-  fullName: string
-  fileNumber: string
-  phone: string
-  motherName: string
-  dateOfBirth: string
-  bloodType: BloodType | ''
-}
-
-const EMPTY_NEW_PATIENT: NewPatientState = {
-  fullName: '',
-  fileNumber: '',
-  phone: '',
-  motherName: '',
-  dateOfBirth: '',
-  bloodType: '',
-}
+type NewPatientState = PatientFieldsState
+const EMPTY_NEW_PATIENT = EMPTY_PATIENT_FIELDS
 
 export type AppointmentDialogState =
   | {
@@ -136,6 +126,10 @@ const formSchema = (t: Translate) =>
       message: t('appointments.errors.fileNumberRequired'),
       path: ['newFileNumber'],
     })
+    .refine((v) => v.patientMode === 'existing' || isBirthDateValid(v.newPatient.dateOfBirth), {
+      message: t('appointments.errors.birthDateFuture'),
+      path: ['newDateOfBirth'],
+    })
     .refine((v) => v.endTime > v.startTime, {
       message: t('appointments.errors.endAfterStart'),
       path: ['endTime'],
@@ -148,6 +142,7 @@ type FormField =
   | 'patient'
   | 'newFullName'
   | 'newFileNumber'
+  | 'newDateOfBirth'
   | 'doctorId'
   | 'status'
   | 'notes'
@@ -269,19 +264,7 @@ export function AppointmentDialog({
       notes: orNull(form.notes),
     }
     if (form.patientMode === 'new') {
-      const np = form.newPatient
-      onSubmit({
-        ...common,
-        patient: null,
-        newPatient: {
-          fullName: np.fullName.trim(),
-          fileNumber: np.fileNumber.trim(),
-          phone: orNull(np.phone),
-          motherName: orNull(np.motherName),
-          dateOfBirth: np.dateOfBirth || null,
-          bloodType: np.bloodType || null,
-        },
-      })
+      onSubmit({ ...common, patient: null, newPatient: toPatientInput(form.newPatient) })
     } else if (form.patient) {
       onSubmit({ ...common, patient: form.patient, newPatient: null })
     }
@@ -327,11 +310,19 @@ export function AppointmentDialog({
                   <div className="flex items-start gap-2">
                     <div className="min-w-0 flex-1">
                       {isNewPatient ? (
-                        <NewPatientFields
-                          value={form.newPatient}
-                          onChange={setNew}
-                          errors={errors}
-                        />
+                        <div className="grid grid-cols-2 gap-3 rounded-lg border border-dashed border-border p-3">
+                          <PatientFields
+                            idPrefix="new-patient"
+                            value={form.newPatient}
+                            onChange={setNew}
+                            errors={{
+                              fullName: errors.newFullName,
+                              fileNumber: errors.newFileNumber,
+                              dateOfBirth: errors.newDateOfBirth,
+                            }}
+                            autoFocus
+                          />
+                        </div>
                       ) : hasWorks && form.patient ? (
                         <Input
                           id="appointment-patient"
@@ -511,94 +502,5 @@ export function AppointmentDialog({
         </div>
       </DialogContent>
     </Dialog>
-  )
-}
-
-type NewPatientFieldsProps = {
-  value: NewPatientState
-  onChange: <K extends keyof NewPatientState>(key: K, value: NewPatientState[K]) => void
-  errors: FieldErrors<FormField>
-}
-
-/** Patient details typed in the appointment form; the API creates the patient, then the visit. */
-function NewPatientFields({ value, onChange, errors }: NewPatientFieldsProps) {
-  const { t } = useI18n()
-  // Isolated LTR, so "A+" never reads "+A" in Arabic.
-  const bloodItems = Object.fromEntries(
-    Object.entries(BLOOD_TYPE_LABELS).map(([key, label]) => [key, `\u2066${label}\u2069`]),
-  )
-  return (
-    <div className="grid grid-cols-2 gap-3 rounded-lg border border-dashed border-border p-3">
-      <Field className="col-span-2" data-invalid={Boolean(errors.newFullName) || undefined}>
-        <FieldLabel htmlFor="new-patient-name">{t('appointments.fullName')}</FieldLabel>
-        <Input
-          id="new-patient-name"
-          value={value.fullName}
-          onChange={(e) => onChange('fullName', e.target.value)}
-          aria-invalid={Boolean(errors.newFullName) || undefined}
-          autoFocus
-        />
-        <FieldError>{errors.newFullName}</FieldError>
-      </Field>
-      <Field data-invalid={Boolean(errors.newFileNumber) || undefined}>
-        <FieldLabel htmlFor="new-patient-file">{t('appointments.fileNumber')}</FieldLabel>
-        <Input
-          id="new-patient-file"
-          value={value.fileNumber}
-          onChange={(e) => onChange('fileNumber', e.target.value)}
-          aria-invalid={Boolean(errors.newFileNumber) || undefined}
-        />
-        <FieldError>{errors.newFileNumber}</FieldError>
-      </Field>
-      <Field>
-        <FieldLabel htmlFor="new-patient-phone">{t('appointments.phone')}</FieldLabel>
-        <Input
-          id="new-patient-phone"
-          type="tel"
-          dir="ltr"
-          className="rtl:text-right"
-          value={value.phone}
-          onChange={(e) => onChange('phone', e.target.value)}
-        />
-      </Field>
-      <Field className="col-span-2">
-        <FieldLabel htmlFor="new-patient-mother">{t('appointments.motherName')}</FieldLabel>
-        <Input
-          id="new-patient-mother"
-          value={value.motherName}
-          onChange={(e) => onChange('motherName', e.target.value)}
-        />
-      </Field>
-      <Field>
-        <FieldLabel htmlFor="new-patient-dob">{t('appointments.dateOfBirth')}</FieldLabel>
-        <Input
-          id="new-patient-dob"
-          type="date"
-          value={value.dateOfBirth}
-          onChange={(e) => onChange('dateOfBirth', e.target.value)}
-        />
-      </Field>
-      <Field>
-        <FieldLabel htmlFor="new-patient-blood">{t('appointments.bloodType')}</FieldLabel>
-        <Select
-          items={bloodItems}
-          value={value.bloodType || null}
-          onValueChange={(v) =>
-            onChange('bloodType', ((v as string | null) ?? '') as BloodType | '')
-          }
-        >
-          <SelectTrigger id="new-patient-blood" className="w-full">
-            <SelectValue placeholder={t('common.unknown')} />
-          </SelectTrigger>
-          <SelectContent>
-            {Object.entries(BLOOD_TYPE_LABELS).map(([key, label]) => (
-              <SelectItem key={key} value={key}>
-                <bdi dir="ltr">{label}</bdi>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
-    </div>
   )
 }

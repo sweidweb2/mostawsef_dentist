@@ -37,8 +37,9 @@ export const ActivityActions = {
   /** A work linked to / unlinked from an appointment. */
   VISIT_CREATE: 'visit.create',
   VISIT_DELETE: 'visit.delete',
-  /** A patient created from the appointment form (patients have no CRUD of their own yet). */
+  /** A patient created from the appointment form, or corrected from their details page. */
   PATIENT_CREATE: 'patient.create',
+  PATIENT_UPDATE: 'patient.update',
   ERROR_LOG_RESOLVE: 'error-log.resolve',
   ERROR_LOG_REOPEN: 'error-log.reopen',
   BACKUP_CREATE: 'backup.create',

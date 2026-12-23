@@ -6,10 +6,11 @@ import {
   listPatientsQuerySchema,
   listPatientVisitsQuerySchema,
   patientIdParamsSchema,
+  updatePatientBodySchema,
 } from './patients.schema.js'
 
 /**
- * Clinic patients (read-only) — no auth on purpose, like appointments: the clinic area of the
+ * Clinic patients (read + correct; created from the appointment form) — no auth on purpose, like appointments: the clinic area of the
  * desktop app is public (single machine; the installed API listens on 127.0.0.1 only).
  */
 export function createPatientsRoutes(controller: PatientsController): Router {
@@ -17,6 +18,11 @@ export function createPatientsRoutes(controller: PatientsController): Router {
 
   router.get('/', validate({ query: listPatientsQuerySchema }), controller.list)
   router.get('/:id', validate({ params: patientIdParamsSchema }), controller.getById)
+  router.patch(
+    '/:id',
+    validate({ params: patientIdParamsSchema, body: updatePatientBodySchema }),
+    controller.update,
+  )
   router.get(
     '/:id/appointments',
     validate({ params: patientIdParamsSchema, query: listPatientVisitsQuerySchema }),

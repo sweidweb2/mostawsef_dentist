@@ -6,8 +6,8 @@ import {
   idParamsSchema,
   idSchema,
   isoDateSchema as dateSchema,
-  optionalText,
 } from '../_shared/fields.schema.js'
+import { patientFieldsSchema } from '../patients/patients.schema.js'
 import { APPOINTMENT_STATUSES } from './appointments.status.js'
 
 const timeSchema = z
@@ -32,17 +32,7 @@ const endAfterStart = (v: { startTime?: string; endTime?: string }) =>
 export { BLOOD_TYPES }
 
 /** A patient filled in from the appointment form; created together with the appointment. */
-export const newPatientSchema = z.object({
-  fullName: z.string().trim().min(1, 'Full name is required').max(120),
-  fileNumber: z.string().trim().min(1, 'File number is required').max(40),
-  phone: optionalText(40),
-  motherName: optionalText(120),
-  dateOfBirth: dateSchema.nullish().transform((v) => v ?? null),
-  bloodType: z
-    .enum(BLOOD_TYPES)
-    .nullish()
-    .transform((v) => v ?? null),
-})
+export const newPatientSchema = patientFieldsSchema
 
 /** Either an existing `patientId` or a `newPatient` to create first — exactly one. */
 export const createAppointmentBodySchema = z

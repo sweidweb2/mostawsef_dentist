@@ -64,6 +64,31 @@ export function createAppointmentsService(
     return status
   }
 
+  /**
+   * No double booking: a patient can't be in two appointments at once, nor a doctor. Only a
+   * slot-holding appointment (pending / completed) is checked, against the other ones.
+   */
+  async function assertSlotFree(
+    write: { date: string; startTime: string; endTime: string; status: AppointmentStatus },
+    people: { patientId?: string; doctorId: string },
+    excludeId?: string,
+  ) {
+    if (!isVisitStatus(write.status)) return
+    const busy = await repository.findOverlap(write, people, excludeId)
+    if (busy === 'patient') {
+      throw conflict(
+        'This patient already has an appointment at this time',
+        'APPOINTMENT_PATIENT_BUSY',
+      )
+    }
+    if (busy === 'doctor') {
+      throw conflict(
+        'This doctor already has an appointment at this time',
+        'APPOINTMENT_DOCTOR_BUSY',
+      )
+    }
+  }
+
   function completePast() {
     return repository.completePastPending(localClock(clock()))
   }
@@ -89,6 +114,7 @@ export function createAppointmentsService(
         now: clock(),
       })
       const write = { ...slot, doctorId: input.doctorId, notes: input.notes ?? null, status }
+      await assertSlotFree(write, { patientId: input.patientId, doctorId: input.doctorId })
       // New patient from the form: created first, in the same write as the appointment.
       const created = input.newPatient
         ? await repository.createWithNewPatient(input.newPatient, write)
@@ -146,6 +172,10 @@ export function createAppointmentsService(
           slotChanged,
           now: clock(),
         }),
+      }
+      // Only what moved is checked, so an old overlap doesn't block editing the notes.
+      if (slotChanged || changesPeople || next.status !== current.status) {
+        await assertSlotFree(next, next, id)
       }
       // Linked works belong to the patient and the doctor, and say the visit took place: moving
       // the appointment to someone else, or closing it as cancelled / missed, would contradict

@@ -59,6 +59,8 @@ export function createDoctorsService(
   repository: DoctorsRepository,
   /** Activity engine (omitted in unit tests). */
   activity?: ActivityLogger,
+  /** Settles past pending appointments before counting them (`completePast` of appointments). */
+  settle: () => Promise<unknown> = async () => 0,
 ): DoctorsService {
   const audit = (action: (typeof ActivityActions)[keyof typeof ActivityActions], id: string) =>
     activity?.record({ action, entity: 'doctor', entityId: id })
@@ -96,6 +98,7 @@ export function createDoctorsService(
 
     async monthStats({ month }) {
       const { from, to, daysInMonth } = monthRange(month)
+      await settle()
       const rows = await repository.countAppointments(from, to)
       return { month, daysInMonth, data: buildMonthStats(rows, daysInMonth) }
     },

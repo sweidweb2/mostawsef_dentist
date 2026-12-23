@@ -17,7 +17,7 @@ import { LOG_SORT_OPTIONS, useLogList } from '@/hooks/useLogList'
 import { optionsOf } from '@/lib/options'
 import { queryKeys } from '@/lib/query'
 import {
-  type ErrorLog,
+  type ErrorLogListItem,
   type ErrorSeverity,
   type ErrorSource,
   type ErrorState,
@@ -65,7 +65,7 @@ export function ErrorLogsPage() {
   const result = errors.data
   const statsData = stats.data
 
-  const [selected, setSelected] = useState<ErrorLog | null>(null)
+  const [selected, setSelected] = useState<ErrorLogListItem | null>(null)
 
   return (
     <PageContainer>

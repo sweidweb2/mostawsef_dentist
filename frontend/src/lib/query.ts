@@ -7,18 +7,26 @@ import { QueryClient } from '@tanstack/react-query'
  * - No automatic retries: a failed load shows the screen's "Try again"; `ApiError`s are already
  *   reported by the API client.
  * - No refetch on window focus: one desktop window, data only changes through this app.
- * - Every mount of a screen refetches (staleTime 0), so a screen never shows stale data for long.
+ * - Every mount of a screen refetches (staleTime 0), so a screen never shows stale data for long —
+ *   except the small reference lists below, which only change through their own CRUD.
  */
 export function createQueryClient() {
-  return new QueryClient({
+  const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, refetchOnWindowFocus: false },
       mutations: { retry: false },
     },
   })
+  // Doctors and work categories feed pickers and filters on most screens. They change only
+  // through their own create / update / delete, which marks them stale (`useCrudList`), so they
+  // can stay fresh between screens instead of reloading on every mount.
+  for (const queryKey of REFERENCE_LISTS) {
+    client.setQueryDefaults(queryKey, { staleTime: REFERENCE_STALE_MS })
+  }
+  return client
 }
 
-export const queryClient = createQueryClient()
+const REFERENCE_STALE_MS = 5 * 60 * 1000
 
 /**
  * Cache keys, grouped by resource. Invalidate a resource with its first segment
@@ -57,6 +65,7 @@ export const queryKeys = {
   activityLogs: {
     list: (query: object) => ['activity-logs', 'list', query] as const,
     stats: () => ['activity-logs', 'stats'] as const,
+    detail: (id: string) => ['activity-logs', 'detail', id] as const,
   },
   errorLogs: {
     all: ['error-logs'] as const,
@@ -70,3 +79,12 @@ export const queryKeys = {
     stats: () => ['backups', 'stats'] as const,
   },
 } as const
+
+/** Not `doctors.stats`: those counts move with every appointment change. */
+const REFERENCE_LISTS = [
+  queryKeys.doctors.list(),
+  queryKeys.doctors.options(),
+  queryKeys.workCategories.list(),
+]
+
+export const queryClient = createQueryClient()

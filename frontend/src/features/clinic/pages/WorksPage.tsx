@@ -16,6 +16,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { useListSearchParams } from '@/hooks/useListSearchParams'
 import { type Translate, useI18n } from '@/i18n'
 import { queryKeys } from '@/lib/query'
+import type { PatientOption } from '@/services/appointments'
 import { getPatient } from '@/services/patients'
 import {
   listWorks,
@@ -74,12 +75,27 @@ export function WorksPage() {
   })
   const result = works.data
 
-  // Name of the patient the list is narrowed to (from a patient's page).
-  const patient = useQuery({
+  // The patient the list is narrowed to (from a patient's page). Its rows already name them, so
+  // the full patient record (visit stats, balance) is only loaded for an empty list — or reused
+  // when it is already cached from the patient's page.
+  const rowPatient = patientId
+    ? result?.data.find((work) => work.patientId === patientId)?.patient
+    : undefined
+  const patientRecord = useQuery({
     queryKey: queryKeys.patients.detail(patientId ?? ''),
     queryFn: ({ signal }) => getPatient(patientId ?? '', signal),
-    enabled: Boolean(patientId),
+    enabled: Boolean(patientId) && works.isSuccess && !works.isPlaceholderData && !rowPatient,
   })
+  const filterPatient: PatientOption | undefined = patientRecord.data
+    ? {
+        id: patientRecord.data.id,
+        fullName: patientRecord.data.fullName,
+        fileNumber: patientRecord.data.fileNumber,
+        phone: patientRecord.data.phone ?? null,
+      }
+    : rowPatient
+      ? { ...rowPatient, phone: null }
+      : undefined
 
   const doctorOptions = useDoctorOptions()
   const { categories } = useWorkCategories()
@@ -115,16 +131,7 @@ export function WorksPage() {
               <RefreshCw aria-hidden className={works.isFetching ? 'animate-spin' : undefined} />
               {t('common.refresh')}
             </Button>
-            <Button
-              onClick={() =>
-                setDialog({
-                  mode: 'create',
-                  patient: patient.data
-                    ? { ...patient.data, phone: patient.data.phone ?? null }
-                    : undefined,
-                })
-              }
-            >
+            <Button onClick={() => setDialog({ mode: 'create', patient: filterPatient })}>
               <Plus aria-hidden />
               {t('works.newWork')}
             </Button>
@@ -146,7 +153,7 @@ export function WorksPage() {
                 onClick={() => update({ patientId: undefined })}
                 aria-label={t('works.allPatients')}
               >
-                {t('works.patientFilter', { name: patient.data?.fullName ?? '…' })}
+                {t('works.patientFilter', { name: filterPatient?.fullName ?? '…' })}
                 <X aria-hidden />
               </Button>
             ) : (

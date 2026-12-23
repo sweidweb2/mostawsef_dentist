@@ -16,25 +16,34 @@ export type CreateActivityRow = {
   requestId: string | null
 }
 
-const activitySelect = {
+/** A list row: everything but the heavy `meta` and `userAgent` (the detail view loads those). */
+const activityListSelect = {
   id: true,
   action: true,
   entity: true,
   entityId: true,
   outcome: true,
-  meta: true,
   ip: true,
-  userAgent: true,
   requestId: true,
   createdAt: true,
   user: { select: { id: true, email: true, role: true } },
 } satisfies Prisma.ActivityLogSelect
 
+const activitySelect = {
+  ...activityListSelect,
+  meta: true,
+  userAgent: true,
+} satisfies Prisma.ActivityLogSelect
+
+export type ActivityLogListRecord = Prisma.ActivityLogGetPayload<{
+  select: typeof activityListSelect
+}>
+
 export type ActivityLogRecord = Prisma.ActivityLogGetPayload<{ select: typeof activitySelect }>
 
 export type ActivityLogsRepository = {
   create: (row: CreateActivityRow) => Promise<void>
-  findPage: (query: ListActivityQuery) => Promise<{ items: ActivityLogRecord[]; total: number }>
+  findPage: (query: ListActivityQuery) => Promise<{ items: ActivityLogListRecord[]; total: number }>
   findById: (id: string) => Promise<ActivityLogRecord | null>
   countStats: (since: Date) => Promise<{
     total: number
@@ -81,7 +90,7 @@ export function createActivityLogsRepository(): ActivityLogsRepository {
       const [items, total] = await Promise.all([
         prisma.activityLog.findMany({
           where,
-          select: activitySelect,
+          select: activityListSelect,
           orderBy: { createdAt: query.sort === 'oldest' ? 'asc' : 'desc' },
           ...pageArgs(query),
         }),

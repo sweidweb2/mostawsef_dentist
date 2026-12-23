@@ -17,7 +17,7 @@ import { LOG_SORT_OPTIONS, useLogList } from '@/hooks/useLogList'
 import { optionsOf } from '@/lib/options'
 import { queryKeys } from '@/lib/query'
 import {
-  type ActivityLog,
+  type ActivityLogListItem,
   type ActivityOutcome,
   getActivityStats,
   listActivityLogs,
@@ -65,7 +65,7 @@ export function ActivityLogsPage() {
     [statsData],
   )
 
-  const [selected, setSelected] = useState<ActivityLog | null>(null)
+  const [selected, setSelected] = useState<ActivityLogListItem | null>(null)
 
   return (
     <PageContainer>

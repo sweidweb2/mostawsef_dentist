@@ -3,6 +3,7 @@ import type { LogMeta } from '../../logging/index.js'
 
 export type {
   ActivityLog as ActivityLogDto,
+  ActivityLogListItem as ActivityLogListDto,
   ActivityOutcome,
   ActivityStats,
 } from '../../../../shared/src/logs.js'

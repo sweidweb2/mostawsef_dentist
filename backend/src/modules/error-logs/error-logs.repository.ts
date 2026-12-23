@@ -19,18 +19,17 @@ export type CreateErrorRow = {
   userId: string | null
 }
 
-const errorSelect = {
+/** A list row: everything but the heavy `stack` and `meta` (the detail view loads those). */
+const errorListSelect = {
   id: true,
   source: true,
   severity: true,
   name: true,
   code: true,
   message: true,
-  stack: true,
   path: true,
   method: true,
   status: true,
-  meta: true,
   requestId: true,
   userId: true,
   createdAt: true,
@@ -38,11 +37,18 @@ const errorSelect = {
   resolvedBy: { select: { id: true, email: true } },
 } satisfies Prisma.ErrorLogSelect
 
+const errorSelect = {
+  ...errorListSelect,
+  stack: true,
+  meta: true,
+} satisfies Prisma.ErrorLogSelect
+
+export type ErrorLogListRecord = Prisma.ErrorLogGetPayload<{ select: typeof errorListSelect }>
 export type ErrorLogRecord = Prisma.ErrorLogGetPayload<{ select: typeof errorSelect }>
 
 export type ErrorLogsRepository = {
   create: (row: CreateErrorRow) => Promise<void>
-  findPage: (query: ListErrorsQuery) => Promise<{ items: ErrorLogRecord[]; total: number }>
+  findPage: (query: ListErrorsQuery) => Promise<{ items: ErrorLogListRecord[]; total: number }>
   findById: (id: string) => Promise<ErrorLogRecord | null>
   /** `error_logs.userId` has no FK (rows outlive users) — looked up on the detail view only. */
   findUserRef: (userId: string) => Promise<{ id: string; email: string } | null>
@@ -91,7 +97,7 @@ export function createErrorLogsRepository(): ErrorLogsRepository {
       const [items, total] = await Promise.all([
         prisma.errorLog.findMany({
           where,
-          select: errorSelect,
+          select: errorListSelect,
           orderBy: { createdAt: query.sort === 'oldest' ? 'asc' : 'desc' },
           ...pageArgs(query),
         }),

@@ -40,20 +40,24 @@ export function createPatientsService(repository: PatientsRepository): PatientsS
       return toPage(items, total, query)
     },
 
+    // The existence check runs alongside the reads (one round-trip, not two): an unknown id just
+    // gets empty stats / an empty page, which are dropped for the 404.
     async getById(id) {
-      const patient = await repository.findById(id)
-      if (!patient) throw patientNotFound()
-      const [stats, balance] = await Promise.all([
+      const [patient, stats, balance] = await Promise.all([
+        repository.findById(id),
         repository.visitStats(id),
         repository.balance(id),
       ])
+      if (!patient) throw patientNotFound()
       return { ...patient, visits: buildVisitSummary(stats), balance }
     },
 
     async listVisits(id, query) {
-      const patient = await repository.findById(id)
+      const [patient, { items, total }] = await Promise.all([
+        repository.findById(id),
+        repository.findVisitsPage(id, query),
+      ])
       if (!patient) throw patientNotFound()
-      const { items, total } = await repository.findVisitsPage(id, query)
       return toPage(items, total, query)
     },
   }

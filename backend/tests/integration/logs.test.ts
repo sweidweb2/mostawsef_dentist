@@ -99,11 +99,19 @@ describe.skipIf(!hasDb)('logging engines (integration)', () => {
       expect(res.body.data[0]).toMatchObject({
         action: 'auth.login',
         outcome: 'FAILURE',
-        meta: { reason: 'wrong-password' },
-        userAgent: 'vitest-agent',
         user: { email: 'super-logs@example.com' },
       })
       expect(res.body.data[0].requestId).toEqual(expect.any(String))
+      // List rows stay light; the detail carries the context and the device.
+      expect(res.body.data[0]).not.toHaveProperty('meta')
+      expect(res.body.data[0]).not.toHaveProperty('userAgent')
+      const detail = await request(app)
+        .get(`/api/v1/activity-logs/${res.body.data[0].id}`)
+        .set('Authorization', `Bearer ${token}`)
+      expect(detail.body).toMatchObject({
+        meta: { reason: 'wrong-password' },
+        userAgent: 'vitest-agent',
+      })
     })
 
     it('paginates, searches, and serves stats + details', async () => {
@@ -156,9 +164,13 @@ describe.skipIf(!hasDb)('logging engines (integration)', () => {
         source: 'JOB',
         severity: 'ERROR',
         message: 'boom',
-        meta: { job: 'test' },
         resolvedAt: null,
       })
+      // List rows stay light; the detail carries the stack and the context.
+      expect(error).not.toHaveProperty('stack')
+      expect(error).not.toHaveProperty('meta')
+      const detail = await request(app).get(`/api/v1/error-logs/${error.id}`).set(auth)
+      expect(detail.body).toMatchObject({ meta: { job: 'test' }, stack: expect.any(String) })
 
       const resolved = await request(app)
         .patch(`/api/v1/error-logs/${error.id}`)

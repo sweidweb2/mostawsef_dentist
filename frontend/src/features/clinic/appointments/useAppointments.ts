@@ -36,6 +36,34 @@ const TEMP_PREFIX = 'tmp-'
 export const isTempId = (id: string) => id.startsWith(TEMP_PREFIX)
 
 /**
+ * The last server answer per visible range, kept across visits to the calendar: going back to a
+ * week (or to the page) shows it at once, then reloads it in the background unless it is only
+ * seconds old. Any change made from the calendar clears it, so a cached week never hides an edit.
+ */
+const rangeCache = new Map<string, { data: Appointment[]; at: number }>()
+/** Ranges kept (oldest dropped first) — a few weeks of back-and-forth. */
+const RANGE_CACHE_LIMIT = 12
+/** A cached range younger than this is shown without reloading. */
+export const RANGE_FRESH_MS = 30_000
+/** Bumped by every clear, so a load started before a change doesn't cache pre-change data. */
+let cacheEpoch = 0
+
+const cacheKey = (range: DateRange) => `${range.from}/${range.to}`
+
+function rememberRange(range: DateRange, data: Appointment[]) {
+  const key = cacheKey(range)
+  rangeCache.delete(key)
+  rangeCache.set(key, { data, at: Date.now() })
+  if (rangeCache.size > RANGE_CACHE_LIMIT) rangeCache.delete(rangeCache.keys().next().value!)
+}
+
+/** Drops every cached range (after a change; tests reset it between cases). */
+export function clearAppointmentsCache() {
+  rangeCache.clear()
+  cacheEpoch++
+}
+
+/**
  * Appointments of the visible range + optimistic create / update / delete.
  *
  * Every mutation changes the screen first (status included, via the same rule as the server),
@@ -85,30 +113,56 @@ export function useAppointments() {
   const replaceItem = (id: string, next: CalendarAppointment) =>
     commit((list) => list.map((a) => (a.id === id ? next : a)))
 
+  /** Puts a server answer for the range on screen, keeping local changes still in flight. */
+  const show = useCallback(
+    (data: Appointment[]) => {
+      for (const a of data) confirmed.current.set(a.id, a)
+      commit((current) => {
+        const local = new Map(current.map((a) => [a.id, a]))
+        const fetchedIds = new Set(data.map((a) => a.id))
+        const merged = data
+          .filter((a) => !deleting.current.has(a.id))
+          .map((a) => (inFlight.current.has(a.id) ? (local.get(a.id) ?? a) : a))
+        // Keep unconfirmed creates and in-flight edits that this range didn't return.
+        const pendingLocal = current.filter(
+          (a) => !fetchedIds.has(a.id) && (isTempId(a.id) || inFlight.current.has(a.id)),
+        )
+        return [...merged, ...pendingLocal]
+      })
+    },
+    [commit],
+  )
+
   const load = useCallback(
-    /** `silent`: background refresh — no loading state, and a failure keeps the current data. */
-    async (target: DateRange, { silent = false } = {}) => {
+    /**
+     * `silent`: background refresh — no loading state, and a failure keeps the current data.
+     * `force`: skip the range cache (timed refresh, "Try again").
+     */
+    async (target: DateRange, { silent = false, force = false } = {}) => {
       // A background refresh never supersedes a load already on its way.
       if (silent && loading.current) return
       const ticket = ++loadTicket.current
+
+      // A range seen before shows at once; a fresh one needs no request at all.
+      const cached = force ? undefined : rangeCache.get(cacheKey(target))
+      if (cached) {
+        show(cached.data)
+        setStatus('ready')
+        if (Date.now() - cached.at < RANGE_FRESH_MS) {
+          loading.current = false
+          return
+        }
+        silent = true
+      }
+
       loading.current = true
       if (!silent) setStatus('loading')
+      const epoch = cacheEpoch
       try {
         const data = await (takePrefetched(target) ?? listAppointments(target))
+        if (epoch === cacheEpoch) rememberRange(target, data)
         if (ticket !== loadTicket.current) return
-        for (const a of data) confirmed.current.set(a.id, a)
-        commit((current) => {
-          const local = new Map(current.map((a) => [a.id, a]))
-          const fetchedIds = new Set(data.map((a) => a.id))
-          const merged = data
-            .filter((a) => !deleting.current.has(a.id))
-            .map((a) => (inFlight.current.has(a.id) ? (local.get(a.id) ?? a) : a))
-          // Keep unconfirmed creates and in-flight edits that this range didn't return.
-          const pendingLocal = current.filter(
-            (a) => !fetchedIds.has(a.id) && (isTempId(a.id) || inFlight.current.has(a.id)),
-          )
-          return [...merged, ...pendingLocal]
-        })
+        show(data)
         setStatus('ready')
       } catch (error) {
         if (ticket !== loadTicket.current || silent) return
@@ -118,7 +172,7 @@ export function useAppointments() {
         if (ticket === loadTicket.current) loading.current = false
       }
     },
-    [commit, toastError],
+    [show, toastError],
   )
 
   useEffect(() => {
@@ -127,7 +181,10 @@ export function useAppointments() {
 
   useEffect(() => {
     if (!range) return
-    const timer = setInterval(() => void load(range, { silent: true }), APPOINTMENTS_REFRESH_MS)
+    const timer = setInterval(
+      () => void load(range, { silent: true, force: true }),
+      APPOINTMENTS_REFRESH_MS,
+    )
     return () => clearInterval(timer)
   }, [range, load])
 
@@ -137,7 +194,7 @@ export function useAppointments() {
   }, [])
 
   const reload = useCallback(() => {
-    if (range) void load(range)
+    if (range) void load(range, { force: true })
   }, [range, load])
 
   const create = useCallback(
@@ -166,6 +223,7 @@ export function useAppointments() {
         optimistic: true,
       }
       commit((list) => [...list, temp])
+      clearAppointmentsCache()
 
       try {
         const saved = await createAppointment(input)
@@ -205,6 +263,7 @@ export function useAppointments() {
         optimistic: true,
       }
       replaceItem(id, next)
+      clearAppointmentsCache()
 
       const op = begin(id)
       try {
@@ -231,6 +290,7 @@ export function useAppointments() {
       if (!prev || isTempId(id)) return
 
       commit((list) => list.filter((a) => a.id !== id))
+      clearAppointmentsCache()
       deleting.current.add(id)
       const op = begin(id)
       try {

@@ -3,6 +3,7 @@ import type { LogMeta } from '../../logging/index.js'
 
 export type {
   ErrorLog as ErrorLogDto,
+  ErrorLogListItem as ErrorLogListDto,
   ErrorSeverity,
   ErrorSource,
   ErrorStats,

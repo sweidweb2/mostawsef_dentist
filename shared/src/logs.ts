@@ -20,6 +20,9 @@ export type ActivityLog = {
   user: { id: string; email: string; role: string } | null
 }
 
+/** A row of the activity list: the detail endpoint adds the heavy `meta` and `userAgent`. */
+export type ActivityLogListItem = Omit<ActivityLog, 'meta' | 'userAgent'>
+
 export type ActivityStats = {
   total: number
   last24h: number
@@ -60,6 +63,9 @@ export type ErrorLog = {
   /** Only on the detail endpoint. */
   user?: UserRef | null
 }
+
+/** A row of the errors list: the detail endpoint adds the heavy `stack` and `meta`. */
+export type ErrorLogListItem = Omit<ErrorLog, 'stack' | 'meta' | 'user'>
 
 export type ErrorStats = {
   total: number

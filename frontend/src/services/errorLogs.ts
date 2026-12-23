@@ -1,5 +1,6 @@
 import type {
   ErrorLog,
+  ErrorLogListItem,
   ErrorSeverity,
   ErrorSource,
   ErrorState,
@@ -11,7 +12,14 @@ import type { Page } from '@shared/page'
 import { apiRequest } from './api'
 import { toQueryString, withId } from './url'
 
-export type { ErrorLog, ErrorSeverity, ErrorSource, ErrorState, ErrorStats } from '@shared/logs'
+export type {
+  ErrorLog,
+  ErrorLogListItem,
+  ErrorSeverity,
+  ErrorSource,
+  ErrorState,
+  ErrorStats,
+} from '@shared/logs'
 
 export type ErrorLogsQuery = {
   page: number
@@ -30,7 +38,7 @@ const BASE = '/error-logs'
 export function listErrorLogs(
   query: ErrorLogsQuery,
   signal?: AbortSignal,
-): Promise<Page<ErrorLog>> {
+): Promise<Page<ErrorLogListItem>> {
   return apiRequest(`${BASE}?${toQueryString(query)}`, { signal })
 }
 

@@ -13,15 +13,21 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { Skeleton } from '@/components/ui/skeleton'
 import { queryKeys } from '@/lib/query'
-import { type ErrorLog, getErrorLog, setErrorResolved } from '@/services/errorLogs'
+import {
+  type ErrorLog,
+  type ErrorLogListItem,
+  getErrorLog,
+  setErrorResolved,
+} from '@/services/errorLogs'
 import { toastApiError } from '@/services/toast'
 
 import { requestLine, SOURCE_LABELS } from '../errorLabels'
 import { SeverityBadge, StateBadge } from './ErrorBadges'
 
 type ErrorLogDetailsProps = {
-  log: ErrorLog | null
+  log: ErrorLogListItem | null
   onClose: () => void
   /** A record was resolved / reopened: refresh the list and stats. */
   onChanged: () => void
@@ -39,8 +45,8 @@ export function ErrorLogDetails({ log, onClose, onChanged }: ErrorLogDetailsProp
   )
 }
 
-function ErrorLogPanel({ row, onChanged }: { row: ErrorLog; onChanged: () => void }) {
-  // The list row shows at once; the detail request adds who hit the error.
+function ErrorLogPanel({ row, onChanged }: { row: ErrorLogListItem; onChanged: () => void }) {
+  // The list row shows at once; the detail request adds the stack, the context and who hit it.
   const detail = useQuery({
     queryKey: queryKeys.errorLogs.detail(row.id),
     queryFn: ({ signal }) => getErrorLog(row.id, signal),
@@ -48,7 +54,9 @@ function ErrorLogPanel({ row, onChanged }: { row: ErrorLog; onChanged: () => voi
   const [override, setOverride] = useState<ErrorLog | null>(null)
   const [isSaving, setIsSaving] = useState(false)
 
-  const log = override ?? detail.data ?? row
+  /** The full record, once the detail (or a resolve / reopen) has answered. */
+  const full = override ?? detail.data
+  const log = full ?? row
   const isResolved = log.resolvedAt !== null
   const reporter = detail.data ? (detail.data.user?.email ?? null) : undefined
 
@@ -56,7 +64,7 @@ function ErrorLogPanel({ row, onChanged }: { row: ErrorLog; onChanged: () => voi
     setIsSaving(true)
     try {
       const updated = await setErrorResolved(log.id, !isResolved)
-      setOverride({ ...updated, user: log.user })
+      setOverride({ ...updated, user: full?.user })
       toast.success(isResolved ? 'Error reopened' : 'Error marked as resolved')
       onChanged()
     } catch (error) {
@@ -99,16 +107,19 @@ function ErrorLogPanel({ row, onChanged }: { row: ErrorLog; onChanged: () => voi
             { label: 'Log ID', value: log.id, mono: true },
           ]}
         />
-        {log.stack ? (
+        {!full && detail.isPending ? (
+          <Skeleton className="h-40 w-full" aria-label="Loading details" />
+        ) : null}
+        {full?.stack ? (
           <section className="flex flex-col gap-2">
             <h3 className="text-sm font-medium">Stack trace</h3>
-            <CodeBlock label="Stack trace">{log.stack}</CodeBlock>
+            <CodeBlock label="Stack trace">{full.stack}</CodeBlock>
           </section>
         ) : null}
-        {log.meta ? (
+        {full?.meta ? (
           <section className="flex flex-col gap-2">
             <h3 className="text-sm font-medium">Context</h3>
-            <CodeBlock label="Context">{JSON.stringify(log.meta, null, 2)}</CodeBlock>
+            <CodeBlock label="Context">{JSON.stringify(full.meta, null, 2)}</CodeBlock>
           </section>
         ) : null}
       </div>

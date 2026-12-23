@@ -6,12 +6,14 @@ import { getRequestContext, pathOnly } from '../../middleware/request-context.js
 import { ActivityActions, type ActivityLogger } from '../activity-logs/index.js'
 import type {
   CreateErrorRow,
+  ErrorLogListRecord,
   ErrorLogRecord,
   ErrorLogsRepository,
 } from './error-logs.repository.js'
 import type { ClientErrorBody, ListErrorsQuery } from './error-logs.schema.js'
 import type {
   ErrorLogDto,
+  ErrorLogListDto,
   ErrorReporter,
   ErrorSeverity,
   ErrorSource,
@@ -24,7 +26,7 @@ const MAX_STACK_LENGTH = 4000
 
 export type ErrorLogsService = ErrorReporter & {
   reportClient: (body: ClientErrorBody) => Promise<void>
-  list: (query: ListErrorsQuery) => Promise<Paginated<ErrorLogDto>>
+  list: (query: ListErrorsQuery) => Promise<Paginated<ErrorLogListDto>>
   getById: (id: string) => Promise<ErrorLogDto>
   setResolved: (id: string, resolved: boolean, actorId: string) => Promise<ErrorLogDto>
   stats: () => Promise<ErrorStats>
@@ -42,7 +44,7 @@ function defaultSeverity(source: ErrorSource): ErrorSeverity {
   return source === 'PROCESS' ? 'CRITICAL' : 'ERROR'
 }
 
-function toDto(row: ErrorLogRecord): ErrorLogDto {
+function toListDto(row: ErrorLogListRecord): ErrorLogListDto {
   return {
     id: row.id,
     source: row.source,
@@ -50,17 +52,19 @@ function toDto(row: ErrorLogRecord): ErrorLogDto {
     name: row.name,
     code: row.code,
     message: row.message,
-    stack: row.stack,
     path: row.path,
     method: row.method,
     status: row.status,
-    meta: row.meta,
     requestId: row.requestId,
     userId: row.userId,
     createdAt: row.createdAt.toISOString(),
     resolvedAt: row.resolvedAt?.toISOString() ?? null,
     resolvedBy: row.resolvedBy,
   }
+}
+
+function toDto(row: ErrorLogRecord): ErrorLogDto {
+  return { ...toListDto(row), stack: row.stack, meta: row.meta }
 }
 
 const errorNotFound = () => notFound('Error log not found', 'ERROR_LOG_NOT_FOUND')
@@ -146,7 +150,7 @@ export function createErrorLogsService(
 
     async list(query) {
       const { items, total } = await repository.findPage(query)
-      return toPage(items.map(toDto), total, query)
+      return toPage(items.map(toListDto), total, query)
     },
 
     async getById(id) {

@@ -4,7 +4,7 @@ import { formatDateTime, TableBodyState } from '@/components/data-table'
 import { Button } from '@/components/ui/button'
 import { Table, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import type { ErrorLog } from '@/services/errorLogs'
+import type { ErrorLogListItem } from '@/services/errorLogs'
 
 import { requestLine, SOURCE_LABELS } from '../errorLabels'
 import { SeverityBadge, StateBadge } from './ErrorBadges'
@@ -13,9 +13,9 @@ const COLUMNS = 7
 const SKELETON_ROWS = 6
 
 type ErrorLogsTableProps = {
-  rows: ErrorLog[] | undefined
+  rows: ErrorLogListItem[] | undefined
   isLoading: boolean
-  onOpen: (log: ErrorLog) => void
+  onOpen: (log: ErrorLogListItem) => void
 }
 
 export function ErrorLogsTable({ rows, isLoading, onOpen }: ErrorLogsTableProps) {

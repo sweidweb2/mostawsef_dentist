@@ -2,11 +2,16 @@ import { toPage } from '../../../../shared/src/page.js'
 import { notFound } from '../../errors/app-error.js'
 import { getLogger, sanitizeMeta } from '../../logging/index.js'
 import { getRequestContext } from '../../middleware/request-context.js'
-import type { ActivityLogRecord, ActivityLogsRepository } from './activity-logs.repository.js'
+import type {
+  ActivityLogListRecord,
+  ActivityLogRecord,
+  ActivityLogsRepository,
+} from './activity-logs.repository.js'
 import type { ListActivityQuery } from './activity-logs.schema.js'
 import type {
   ActivityLogDto,
   ActivityLogger,
+  ActivityLogListDto,
   ActivityStats,
   Paginated,
 } from './activity-logs.types.js'
@@ -14,27 +19,29 @@ import type {
 const DAY_MS = 24 * 60 * 60 * 1000
 
 export type ActivityLogsService = ActivityLogger & {
-  list: (query: ListActivityQuery) => Promise<Paginated<ActivityLogDto>>
+  list: (query: ListActivityQuery) => Promise<Paginated<ActivityLogListDto>>
   getById: (id: string) => Promise<ActivityLogDto>
   stats: () => Promise<ActivityStats>
   /** Retention: rows older than `days` are deleted. Returns the number removed. */
   pruneOlderThan: (days: number) => Promise<number>
 }
 
-function toDto(row: ActivityLogRecord): ActivityLogDto {
+function toListDto(row: ActivityLogListRecord): ActivityLogListDto {
   return {
     id: row.id,
     action: row.action,
     entity: row.entity,
     entityId: row.entityId,
     outcome: row.outcome,
-    meta: row.meta,
     ip: row.ip,
-    userAgent: row.userAgent,
     requestId: row.requestId,
     createdAt: row.createdAt.toISOString(),
     user: row.user,
   }
+}
+
+function toDto(row: ActivityLogRecord): ActivityLogDto {
+  return { ...toListDto(row), meta: row.meta, userAgent: row.userAgent }
 }
 
 export function createActivityLogsService(
@@ -68,7 +75,7 @@ export function createActivityLogsService(
 
     async list(query) {
       const { items, total } = await repository.findPage(query)
-      return toPage(items.map(toDto), total, query)
+      return toPage(items.map(toListDto), total, query)
     },
 
     async getById(id) {

@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   APPOINTMENTS_REFRESH_MS,
+  clearAppointmentsCache,
+  RANGE_FRESH_MS,
   useAppointments,
 } from '@/features/clinic/appointments/useAppointments'
 import { ApiError } from '@/services/api'
@@ -73,6 +75,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.clearAllMocks()
+  clearAppointmentsCache()
 })
 
 describe('useAppointments — optimistic mutations', () => {
@@ -270,5 +273,49 @@ describe('useAppointments — background refresh', () => {
     hook.unmount()
     await tick(APPOINTMENTS_REFRESH_MS * 2)
     expect(api.listAppointments).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('useAppointments — range cache', () => {
+  it('a range seen seconds ago shows at once on the next visit, without a request', async () => {
+    const first = await renderLoaded([appt()])
+    first.unmount()
+    expect(api.listAppointments).toHaveBeenCalledTimes(1)
+
+    const again = renderHook(() => useAppointments())
+    act(() => again.result.current.showRange(RANGE))
+    expect(again.result.current.status).toBe('ready')
+    expect(find(again, 'a1')).toMatchObject({ id: 'a1' })
+    expect(api.listAppointments).toHaveBeenCalledTimes(1)
+  })
+
+  it('an older cached range shows at once, then reloads in the background', async () => {
+    const first = await renderLoaded([appt()])
+    first.unmount()
+    vi.setSystemTime(NOW.getTime() + RANGE_FRESH_MS + 1)
+    const server = deferred<Appointment[]>()
+    vi.mocked(api.listAppointments).mockReturnValue(server.promise)
+
+    const again = renderHook(() => useAppointments())
+    act(() => again.result.current.showRange(RANGE))
+    // Cached copy on screen, no loading state, while the reload runs.
+    expect(again.result.current.status).toBe('ready')
+    expect(find(again, 'a1')?.status).toBe('PENDING')
+    expect(api.listAppointments).toHaveBeenCalledTimes(2)
+
+    await act(async () => server.resolve([appt({ status: 'COMPLETED' })]))
+    expect(find(again, 'a1')?.status).toBe('COMPLETED')
+  })
+
+  it('a change from the calendar clears the cache, so the next visit reloads', async () => {
+    const first = await renderLoaded([appt()])
+    vi.mocked(api.updateAppointment).mockResolvedValue(appt({ notes: 'saved' }))
+    await act(async () => {
+      await first.result.current.update('a1', { notes: 'saved' })
+    })
+    first.unmount()
+
+    await renderLoaded([appt({ notes: 'saved' })])
+    expect(api.listAppointments).toHaveBeenCalledTimes(2)
   })
 })

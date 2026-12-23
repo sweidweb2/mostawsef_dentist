@@ -24,6 +24,7 @@ import { PageContainer, PageHeader } from '@/components/layout'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { useListSearchParams } from '@/hooks/useListSearchParams'
 import { type Translate, useI18n } from '@/i18n'
@@ -112,6 +113,7 @@ export function PatientDetailsPage() {
           isLoading={patient.isPending}
           error={patient.isFetching ? undefined : (patient.error ?? undefined)}
           onRetry={() => void patient.refetch()}
+          loadingFallback={<PatientInfoSkeleton label={t('common.loading')} />}
         >
           {details ? <PatientInfo patient={details} /> : null}
         </AsyncState>
@@ -123,6 +125,25 @@ export function PatientDetailsPage() {
         )}
       </div>
     </PageContainer>
+  )
+}
+
+/** Same blocks as `PatientInfo` (4 stat cards, then the info card), so the page doesn't jump. */
+function PatientInfoSkeleton({ label }: { label: string }) {
+  return (
+    <>
+      <div
+        role="status"
+        aria-busy="true"
+        aria-label={label}
+        className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+      >
+        {Array.from({ length: 4 }, (_, i) => (
+          <Skeleton key={i} className="h-28 w-full rounded-xl" />
+        ))}
+      </div>
+      <Skeleton className="h-80 w-full rounded-xl" />
+    </>
   )
 }
 

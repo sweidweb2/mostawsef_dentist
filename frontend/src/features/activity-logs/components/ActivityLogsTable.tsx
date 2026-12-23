@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Table, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import type { ActivityLog } from '@/services/activityLogs'
+import type { ActivityLogListItem } from '@/services/activityLogs'
 
 import { actorLabel, entityLabel } from '../activityLabels'
 import { OutcomeBadge } from './OutcomeBadge'
@@ -14,9 +14,9 @@ const COLUMNS = 7
 const SKELETON_ROWS = 6
 
 type ActivityLogsTableProps = {
-  rows: ActivityLog[] | undefined
+  rows: ActivityLogListItem[] | undefined
   isLoading: boolean
-  onOpen: (log: ActivityLog) => void
+  onOpen: (log: ActivityLogListItem) => void
 }
 
 export function ActivityLogsTable({ rows, isLoading, onOpen }: ActivityLogsTableProps) {

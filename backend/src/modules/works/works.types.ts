@@ -23,6 +23,7 @@ export {
   MAX_WORK_ITEMS,
   PAYMENT_TYPES,
   paymentChangeRefusal,
+  toCents,
   WORK_BALANCES,
   WORK_SORTS,
 } from '../../../../shared/src/works.js'

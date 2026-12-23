@@ -83,35 +83,33 @@ export function createWorksService(
   const audit = (action: ActivityAction, entity: string, id: string) =>
     activity?.record({ action, entity, entityId: id })
 
-  const assertRefsExist = async (input: Partial<CreateWorkBody>) => {
-    const [missing] = await repository.missingRefs({
+  /**
+   * Every reference exists, and a newly chosen doctor or category is active. On an edit
+   * (`workId`), what the work already has may stay even if it was deactivated since — the work
+   * is read only when something inactive was sent.
+   */
+  const assertRefs = async (input: Partial<CreateWorkBody>, workId?: string) => {
+    const refs = await repository.checkRefs({
       patientId: input.patientId,
       doctorId: input.doctorId,
       workCategoryIds: input.items?.map((item) => item.workCategoryId),
     })
+    const [missing] = refs.missing
     if (missing) {
       const [message, field] = REF_ERRORS[missing]
       throw validationError(message, { field })
     }
-  }
+    if (!refs.inactiveDoctor && refs.inactiveCategoryIds.length === 0) return
 
-  /**
-   * A newly chosen doctor or category must be active. On an edit, what the work already has may
-   * stay even if it was deactivated since (`current`).
-   */
-  const assertActive = async (
-    input: Partial<CreateWorkBody>,
-    current?: { doctorId: string; categoryIds: string[] },
-  ) => {
-    const doctorId = input.doctorId !== current?.doctorId ? input.doctorId : undefined
-    const workCategoryIds = input.items
-      ?.map((item) => item.workCategoryId)
-      .filter((id) => !current?.categoryIds.includes(id))
-    if (!doctorId && !workCategoryIds?.length) return
-    const [inactive] = await repository.inactiveRefs({ doctorId, workCategoryIds })
-    if (inactive === 'doctorId')
+    const current = workId ? await repository.findById(workId) : null
+    if (workId && !current) throw workNotFound()
+    if (refs.inactiveDoctor && input.doctorId !== current?.doctorId) {
       throw validationError('This doctor is inactive', { field: 'doctorId' })
-    if (inactive) throw validationError('This work category is inactive', { field: 'items' })
+    }
+    const kept = new Set(current?.items.map((item) => item.workCategoryId))
+    if (refs.inactiveCategoryIds.some((id) => !kept.has(id))) {
+      throw validationError('This work category is inactive', { field: 'items' })
+    }
   }
 
   const assertNotFuture = (paidAt: string | undefined) => {
@@ -147,23 +145,14 @@ export function createWorksService(
     },
 
     async create(input) {
-      await assertRefsExist(input)
-      await assertActive(input)
+      await assertRefs(input)
       const created = await repository.create(input)
       await audit(ActivityActions.WORK_CREATE, 'work', created.id)
       return created
     },
 
     async update(id, input) {
-      await assertRefsExist(input)
-      if (input.doctorId !== undefined || input.items !== undefined) {
-        const current = await repository.findById(id)
-        if (!current) throw workNotFound()
-        await assertActive(input, {
-          doctorId: current.doctorId,
-          categoryIds: current.items.map((item) => item.workCategoryId),
-        })
-      }
+      await assertRefs(input, id)
       const updated = await repository.update(id, input)
       if (updated === 'not-found') throw workNotFound()
       if (updated === 'has-visits') throw hasVisits()

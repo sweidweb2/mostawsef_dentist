@@ -10,13 +10,14 @@ export function createWorksModule() {
 }
 
 /**
- * Public surface for modules that write works inside their own transaction (visits): the same
+ * Public surface for modules that write or read works themselves (visits, accounting): the same
  * row lock, totals refresh and DTO mapping the works module uses.
  */
 export {
   createWorkTx,
   lockWork,
   type PaymentWriteResult,
+  toPayment,
   toWork,
   type Tx,
   workInclude,

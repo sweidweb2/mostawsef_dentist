@@ -62,8 +62,7 @@ function fakeRepository(overrides: Partial<WorksRepository> = {}): WorksReposito
   return {
     findPage: async () => ({ items: [], total: 0 }),
     findById: async (id) => (id === 'w1' ? work : null),
-    missingRefs: async () => [],
-    inactiveRefs: async () => [],
+    checkRefs: async () => ({ missing: [], inactiveDoctor: false, inactiveCategoryIds: [] }),
     create: async () => work,
     update: async (id) => (id === 'w1' ? work : 'not-found'),
     delete: async () => 'deleted',
@@ -244,7 +243,13 @@ describe('works service', () => {
 
   it('refuses unknown patient / doctor / category with 400', async () => {
     const service = createWorksService(
-      fakeRepository({ missingRefs: async () => ['doctorId'] }),
+      fakeRepository({
+        checkRefs: async () => ({
+          missing: ['doctorId'],
+          inactiveDoctor: false,
+          inactiveCategoryIds: [],
+        }),
+      }),
       undefined,
       NOW,
     )
@@ -260,26 +265,40 @@ describe('works service', () => {
   })
 
   it('refuses a newly chosen inactive doctor or category; what the work has may stay', async () => {
-    const inactiveRefs = vi.fn(async (refs: { workCategoryIds?: string[] }) =>
-      refs.workCategoryIds?.includes('c9') ? (['workCategoryIds'] as const) : [],
-    )
+    // Deactivated: doctor d1 and categories c1 (both on work w1) and c9.
+    const inactive = new Set(['c1', 'c9'])
+    const findById = vi.fn(async (id: string) => (id === 'w1' ? work : null))
     const service = createWorksService(
-      fakeRepository({ inactiveRefs: async (refs) => [...(await inactiveRefs(refs))] }),
+      fakeRepository({
+        findById,
+        checkRefs: async (refs) => ({
+          missing: [],
+          inactiveDoctor: refs.doctorId === 'd1',
+          inactiveCategoryIds: (refs.workCategoryIds ?? []).filter((id) => inactive.has(id)),
+        }),
+      }),
       undefined,
       NOW,
     )
     const item = (workCategoryId: string) => ({ workCategoryId, price: 1, quantity: 1 })
     expect(
-      await failureOf(service.create({ patientId: 'p1', doctorId: 'd1', items: [item('c9')] })),
+      await failureOf(service.create({ patientId: 'p1', doctorId: 'd2', items: [item('c9')] })),
+    ).toEqual([400, 'VALIDATION_ERROR'])
+    expect(
+      await failureOf(service.create({ patientId: 'p1', doctorId: 'd1', items: [item('c2')] })),
     ).toEqual([400, 'VALIDATION_ERROR'])
     expect(await failureOf(service.update('w1', { items: [item('c1'), item('c9')] }))).toEqual([
       400,
       'VALIDATION_ERROR',
     ])
-    // The work's own category (c1) and doctor (d1) are not checked again.
-    inactiveRefs.mockClear()
-    await service.update('w1', { doctorId: 'd1', items: [item('c1')] })
-    expect(inactiveRefs).not.toHaveBeenCalled()
+    // The work's own doctor (d1) and category (c1) may stay.
+    expect(await failureOf(service.update('w1', { doctorId: 'd1', items: [item('c1')] }))).toBe(
+      null,
+    )
+    // Nothing inactive sent: the work isn't read before the update.
+    findById.mockClear()
+    await service.update('w1', { doctorId: 'd2', items: [item('c2')] })
+    expect(findById).not.toHaveBeenCalled()
   })
 
   it('404s a missing work', async () => {

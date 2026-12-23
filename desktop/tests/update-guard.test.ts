@@ -41,6 +41,15 @@ describe('last-run version', () => {
     fs.writeFileSync(file, '{not json')
     expect(readLastRunVersion(file)).toBeNull()
   })
+
+  it('reads a value that is not a version as null (it must not block the start)', () => {
+    const file = path.join(root, 'last-run.json')
+    for (const bad of ['', 'abc', '../../x', '1.2']) {
+      fs.writeFileSync(file, JSON.stringify({ lastRunVersion: bad }))
+      expect(readLastRunVersion(file)).toBeNull()
+      expect(() => assertNotDowngrade(readLastRunVersion(file), '0.1.0')).not.toThrow()
+    }
+  })
 })
 
 describe('assertNotDowngrade', () => {

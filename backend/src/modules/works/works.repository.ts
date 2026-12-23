@@ -9,6 +9,7 @@ import {
   type PaymentRefusal,
   type PaymentType,
   type PaymentUpdate,
+  toCents,
   type Work,
   type WorkBalance,
   type WorkInput,
@@ -55,7 +56,7 @@ export const toWork = (row: WorkRow): Work => {
   }
 }
 
-const toPayment = (row: PaymentRow): Payment => ({
+export const toPayment = (row: PaymentRow): Payment => ({
   id: row.id,
   workId: row.workId,
   type: row.type,
@@ -69,7 +70,7 @@ const toPayment = (row: PaymentRow): Payment => ({
 /** Money as an exact 2-decimal string for a `Decimal(12, 2)` column. */
 const money = (cents: number) => (cents / 100).toFixed(2)
 const cents = (value: Money | number) =>
-  Math.round((typeof value === 'number' ? value : value.toNumber()) * 100)
+  toCents(typeof value === 'number' ? value : value.toNumber())
 
 const BALANCE_WHERE: Record<WorkBalance, Prisma.WorkWhereInput> = {
   due: { remaining: { gt: 0 } },
@@ -126,6 +127,13 @@ export type WorkRefs = {
   doctorId: string
   /** Every category of the items. */
   workCategoryIds: string[]
+}
+
+/** What `checkRefs` found: references that don't exist, and the given ones that are inactive. */
+export type RefsCheck = {
+  missing: (keyof WorkRefs)[]
+  inactiveDoctor: boolean
+  inactiveCategoryIds: string[]
 }
 
 /** Total of the items in whole cents. */
@@ -234,12 +242,8 @@ export async function writePaymentTx(
 export type WorksRepository = {
   findPage: (query: ListWorksQuery) => Promise<{ items: Work[]; total: number }>
   findById: (id: string) => Promise<Work | null>
-  /** Which of the given references don't exist. */
-  missingRefs: (refs: Partial<WorkRefs>) => Promise<(keyof WorkRefs)[]>
-  /** Which of the given doctor / categories are inactive (can't be chosen anew). */
-  inactiveRefs: (
-    refs: Partial<Pick<WorkRefs, 'doctorId' | 'workCategoryIds'>>,
-  ) => Promise<('doctorId' | 'workCategoryIds')[]>
+  /** Which of the given references don't exist, and which are inactive — in one round. */
+  checkRefs: (refs: Partial<WorkRefs>) => Promise<RefsCheck>
   create: (input: WorkInput) => Promise<Work>
   /**
    * `items` replaces the list and recomputes `total`, keeping `remaining = total - paid` (may go
@@ -290,37 +294,29 @@ export function createWorksRepository(): WorksRepository {
       return row ? toWork(row) : null
     },
 
-    async missingRefs(refs) {
-      const has = async (count: Promise<number> | null) => (count ? (await count) > 0 : true)
+    async checkRefs(refs) {
       const categoryIds = [...new Set(refs.workCategoryIds ?? [])]
-      const [patient, doctor, categories] = await Promise.all([
-        has(refs.patientId ? prisma.patient.count({ where: { id: refs.patientId } }) : null),
-        has(refs.doctorId ? prisma.doctor.count({ where: { id: refs.doctorId } }) : null),
+      const [patientCount, doctor, categories] = await Promise.all([
+        refs.patientId ? prisma.patient.count({ where: { id: refs.patientId } }) : 1,
+        refs.doctorId
+          ? prisma.doctor.findUnique({ where: { id: refs.doctorId }, select: { isActive: true } })
+          : null,
         categoryIds.length > 0
-          ? prisma.workCategory.count({ where: { id: { in: categoryIds } } })
-          : Promise.resolve(0),
+          ? prisma.workCategory.findMany({
+              where: { id: { in: categoryIds } },
+              select: { id: true, isActive: true },
+            })
+          : [],
       ])
       const missing: (keyof WorkRefs)[] = []
-      if (!patient) missing.push('patientId')
-      if (!doctor) missing.push('doctorId')
-      if (categories < categoryIds.length) missing.push('workCategoryIds')
-      return missing
-    },
-
-    async inactiveRefs(refs) {
-      const categoryIds = [...new Set(refs.workCategoryIds ?? [])]
-      const [doctor, categories] = await Promise.all([
-        refs.doctorId
-          ? prisma.doctor.count({ where: { id: refs.doctorId, isActive: false } })
-          : Promise.resolve(0),
-        categoryIds.length > 0
-          ? prisma.workCategory.count({ where: { id: { in: categoryIds }, isActive: false } })
-          : Promise.resolve(0),
-      ])
-      const inactive: ('doctorId' | 'workCategoryIds')[] = []
-      if (doctor > 0) inactive.push('doctorId')
-      if (categories > 0) inactive.push('workCategoryIds')
-      return inactive
+      if (patientCount === 0) missing.push('patientId')
+      if (refs.doctorId && !doctor) missing.push('doctorId')
+      if (categories.length < categoryIds.length) missing.push('workCategoryIds')
+      return {
+        missing,
+        inactiveDoctor: doctor?.isActive === false,
+        inactiveCategoryIds: categories.filter((c) => !c.isActive).map((c) => c.id),
+      }
     },
 
     async create(input) {

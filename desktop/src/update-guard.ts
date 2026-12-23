@@ -11,7 +11,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { compareVersions } from './version.js'
+import { compareVersions, parseVersion } from './version.js'
 
 /** How many safety copies to keep. */
 export const SNAPSHOTS_TO_KEEP = 3
@@ -20,10 +20,15 @@ const PARTIAL_SUFFIX = '.partial'
 
 type RunState = { lastRunVersion: string }
 
+/**
+ * The version in `last-run.json`; null when missing, unreadable or not a version (a damaged file
+ * must neither stop the app in the downgrade check nor end up in a safety-copy folder name).
+ */
 export function readLastRunVersion(stateFile: string): string | null {
   try {
     const state = JSON.parse(fs.readFileSync(stateFile, 'utf8')) as Partial<RunState>
-    return typeof state.lastRunVersion === 'string' ? state.lastRunVersion : null
+    const version = state.lastRunVersion
+    return typeof version === 'string' && parseVersion(version) ? version.trim() : null
   } catch {
     return null
   }

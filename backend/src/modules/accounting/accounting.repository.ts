@@ -1,8 +1,8 @@
 import type { DoctorOption } from '../../../../shared/src/appointments.js'
-import type { PaymentType } from '../../../../shared/src/works.js'
+import { type PaymentType, toCents } from '../../../../shared/src/works.js'
 import { fromDbDate, pageArgs, prisma, toDbDate } from '../../database/index.js'
 import type { Prisma } from '../../generated/prisma/client.js'
-import { toWork, workInclude } from '../works/index.js'
+import { toPayment, toWork, workInclude } from '../works/index.js'
 import type { AccountingWorkRow } from './accounting.types.js'
 
 /** Sum of one payment type on one day, in whole cents. */
@@ -28,7 +28,7 @@ export type AccountingRepository = {
   findDoctors: (from: string, to: string) => Promise<DoctorOption[]>
 }
 
-const cents = (value: { toNumber: () => number }) => Math.round(value.toNumber() * 100)
+const cents = (value: { toNumber: () => number }) => toCents(value.toNumber())
 
 const inRange = (from: string, to: string) => ({ gte: toDbDate(from), lt: toDbDate(to) })
 
@@ -80,16 +80,7 @@ export function createAccountingRepository(): AccountingRepository {
       })
       return rows.map((row) => ({
         work: toWork(row),
-        payments: row.payments.map((p) => ({
-          id: p.id,
-          workId: p.workId,
-          type: p.type,
-          amount: p.amount.toNumber(),
-          paidAt: fromDbDate(p.paidAt),
-          notes: p.notes,
-          createdAt: p.createdAt.toISOString(),
-          updatedAt: p.updatedAt.toISOString(),
-        })),
+        payments: row.payments.map(toPayment),
       }))
     },
   }

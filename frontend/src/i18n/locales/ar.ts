@@ -233,6 +233,7 @@ export const ar: Messages = {
     visits: 'الزيارات',
     lastVisit: 'آخر زيارة',
     noMatch: 'لا يوجد مرضى مطابقون لهذه الفلاتر.',
+    schedule: 'موعد جديد لـ {name}',
     patient: 'المريض',
     allPatients: 'كل المرضى',
     notFound: 'المريض غير موجود',

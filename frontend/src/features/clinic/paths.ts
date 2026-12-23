@@ -1,3 +1,5 @@
+import type { PatientOption } from '@/services/appointments'
+
 /** Base path of the public clinic area (no sign-in — see `ClinicLayout`). */
 export const CLINIC_HOME = '/clinic'
 
@@ -13,3 +15,12 @@ export const CLINIC_PATHS = {
 
 /** Details page of one patient. */
 export const patientPath = (id: string) => `${CLINIC_PATHS.patients}/${encodeURIComponent(id)}`
+
+/** Router state that opens the calendar's new-appointment dialog with this patient chosen. */
+export type ScheduleForState = { scheduleFor: PatientOption }
+
+/** The patient to schedule from the calendar's router state, if any. */
+export function scheduleForOf(state: unknown): PatientOption | null {
+  if (!state || typeof state !== 'object' || !('scheduleFor' in state)) return null
+  return (state as ScheduleForState).scheduleFor ?? null
+}

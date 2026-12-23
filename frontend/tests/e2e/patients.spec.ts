@@ -336,6 +336,51 @@ test.describe('clinic: patients', () => {
     await expect(page.getByRole('searchbox', { name: 'Full name' })).toHaveValue('patient 01')
   })
 
+  test('the calendar icon of a row opens a new appointment for that patient', async ({ page }) => {
+    await mockPatientsApi(page)
+    const created: Array<Record<string, unknown>> = []
+    await page.route(/\/api\/v1\/appointments(\/.*)?(\?.*)?$/, async (route: Route) => {
+      if (route.request().method() === 'POST') {
+        const body = route.request().postDataJSON() as Record<string, unknown>
+        created.push(body)
+        return route.fulfill({
+          status: 201,
+          json: {
+            ...body,
+            id: 'a-new',
+            notes: null,
+            patient: { id: 'p1', fullName: 'Patient 01', fileNumber: 'F-001' },
+            doctor: { id: 'd1', name: 'Dr. Sami' },
+            createdAt: NOW.toISOString(),
+            updatedAt: NOW.toISOString(),
+          },
+        })
+      }
+      const lookups = route.request().url().includes('/lookups/doctors')
+      return route.fulfill({ json: { data: lookups ? [{ id: 'd1', name: 'Dr. Sami' }] : [] } })
+    })
+    await page.goto('/clinic/patients?fullName=patient+01')
+    await page.getByRole('button', { name: 'New appointment for Patient 01' }).click()
+
+    await expect(page).toHaveURL(/\/clinic\/appointments$/)
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('heading', { name: 'New appointment' })).toBeVisible()
+    await expect(dialog).toContainText('Patient 01')
+    await expect(dialog).toContainText('#F-001')
+    await expect(dialog.getByRole('button', { name: 'Change patient' })).toBeVisible()
+
+    await dialog.locator('#appointment-doctor').click()
+    await page.getByRole('option', { name: 'Dr. Sami' }).click()
+    await dialog.getByRole('button', { name: 'Create' }).click()
+    await expect(dialog).toBeHidden()
+    await expect.poll(() => created.at(-1)?.patientId).toBe('p1')
+
+    // The request is used once: a reload shows the calendar without the dialog.
+    await page.reload()
+    await expect(page.getByTestId('appointments-calendar')).toBeVisible()
+    await expect(page.getByRole('dialog')).toBeHidden()
+  })
+
   test('rows are yellow when the patient owes money and blue when a refund is due', async ({
     page,
   }) => {

@@ -21,7 +21,7 @@ import { queryKeys } from '@/lib/query'
 import { listPatients, type PatientListItem, type PatientSort } from '@/services/patients'
 
 import { toDateKey } from '../appointments/status'
-import { patientPath } from '../paths'
+import { CLINIC_PATHS, patientPath, type ScheduleForState } from '../paths'
 import { PatientsTable } from '../patients/PatientsTable'
 import { dateSortOptions } from '../sortOptions'
 
@@ -70,6 +70,10 @@ export function PatientsPage() {
   // The details page links back to this exact list (page + filters).
   const backState = { from: `${location.pathname}${location.search}` }
   const open = (patient: PatientListItem) => navigate(patientPath(patient.id), { state: backState })
+  const schedule = ({ id, fullName, fileNumber, phone }: PatientListItem) =>
+    navigate(CLINIC_PATHS.appointments, {
+      state: { scheduleFor: { id, fullName, fileNumber, phone } } satisfies ScheduleForState,
+    })
 
   return (
     <PageContainer>
@@ -160,6 +164,7 @@ export function PatientsPage() {
               isLoading={patients.isFetching}
               hrefFor={(patient) => patientPath(patient.id)}
               onOpen={open}
+              onSchedule={schedule}
             />
             {result ? (
               <DataTablePagination

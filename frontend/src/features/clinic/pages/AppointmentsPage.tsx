@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
+import { useLocation, useNavigate } from 'react-router-dom'
 
 import {
   AppCalendar,
@@ -23,6 +24,7 @@ import {
   isTempId,
   useAppointments,
 } from '../appointments/useAppointments'
+import { scheduleForOf } from '../paths'
 
 /** The dialog (form, patient picker, works panel) loads on first open, not with the calendar. */
 const loadDialog = () => import('../appointments/AppointmentDialog')
@@ -89,7 +91,19 @@ export function AppointmentsPage() {
     queryKey: queryKeys.doctors.options(),
     queryFn: ({ signal }) => listDoctorOptions(signal),
   })
-  const [dialog, setDialog] = useState<AppointmentDialogState>(null)
+  const location = useLocation()
+  const navigate = useNavigate()
+  // Arriving from a patient's "New appointment" button: open the dialog with that patient chosen.
+  const [dialog, setDialog] = useState<AppointmentDialogState>(() => {
+    const patient = scheduleForOf(location.state)
+    return patient ? { mode: 'create', ...nextHalfHourSlot(), patient } : null
+  })
+  // Consume the request so a reload or back/forward doesn't open the dialog again.
+  useEffect(() => {
+    if (scheduleForOf(location.state)) {
+      void navigate(`${location.pathname}${location.search}`, { replace: true, state: null })
+    }
+  }, [location, navigate])
 
   const events = useMemo(() => items.map(toEvent), [items])
   const buttons = useMemo(

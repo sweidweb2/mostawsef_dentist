@@ -78,7 +78,14 @@ const EMPTY_NEW_PATIENT: NewPatientState = {
 }
 
 export type AppointmentDialogState =
-  | { mode: 'create'; date: string; startTime: string; endTime: string }
+  | {
+      mode: 'create'
+      date: string
+      startTime: string
+      endTime: string
+      /** Chosen in advance (scheduling from a patient's row); still changeable. */
+      patient?: PatientOption
+    }
   | { mode: 'edit'; appointment: CalendarAppointment }
   | null
 
@@ -166,7 +173,7 @@ function initialState(state: NonNullable<AppointmentDialogState>, now: Date): Fo
   return {
     ...slot,
     patientMode: 'existing',
-    patient: null,
+    patient: state.patient ?? null,
     newPatient: EMPTY_NEW_PATIENT,
     doctorId: '',
     status: statusForSlot(slot, null, now),

@@ -1,9 +1,10 @@
 import { cn } from 'cn'
-import { ChevronRight, Users } from 'lucide-react'
+import { CalendarPlus, ChevronRight, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
 import { TableBodyState } from '@/components/data-table'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Table, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useI18n } from '@/i18n'
 import type { PatientListItem } from '@/services/patients'
@@ -13,7 +14,7 @@ import { BALANCE_TONE, patientBalanceOf } from '../works/balance'
 import { PatientBalanceBadges } from '../works/PatientBalanceBadges'
 import { ageFrom, formatDateKey } from './format'
 
-const COLUMNS = 8
+const COLUMNS = 9
 const SKELETON_ROWS = 8
 
 type PatientsTableProps = {
@@ -23,9 +24,17 @@ type PatientsTableProps = {
   hrefFor: (patient: PatientListItem) => string
   /** Opens the details page (row click). The name cell is also a real link for keyboards. */
   onOpen: (patient: PatientListItem) => void
+  /** Opens the appointments calendar with a new appointment for this patient. */
+  onSchedule: (patient: PatientListItem) => void
 }
 
-export function PatientsTable({ rows, isLoading, hrefFor, onOpen }: PatientsTableProps) {
+export function PatientsTable({
+  rows,
+  isLoading,
+  hrefFor,
+  onOpen,
+  onSchedule,
+}: PatientsTableProps) {
   const { t, intl, formatNumber } = useI18n()
   const now = new Date()
 
@@ -40,6 +49,9 @@ export function PatientsTable({ rows, isLoading, hrefFor, onOpen }: PatientsTabl
           <TableHead>{t('patients.blood')}</TableHead>
           <TableHead className="text-end">{t('patients.visits')}</TableHead>
           <TableHead>{t('patients.lastVisit')}</TableHead>
+          <TableHead className="w-8">
+            <span className="sr-only">{t('appointments.newAppointment')}</span>
+          </TableHead>
           <TableHead className="w-8">
             <span className="sr-only">{t('common.open')}</span>
           </TableHead>
@@ -99,6 +111,21 @@ export function PatientsTable({ rows, isLoading, hrefFor, onOpen }: PatientsTabl
                 </TableCell>
                 <TableCell className="text-muted-foreground">
                   {formatDateKey(patient.lastVisit, intl)}
+                </TableCell>
+                <TableCell>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t('patients.schedule', { name: patient.fullName })}
+                    title={t('patients.schedule', { name: patient.fullName })}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      onSchedule(patient)
+                    }}
+                  >
+                    <CalendarPlus aria-hidden />
+                  </Button>
                 </TableCell>
                 <TableCell>
                   <ChevronRight

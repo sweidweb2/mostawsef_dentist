@@ -236,6 +236,7 @@ export const en = {
     visits: 'Visits',
     lastVisit: 'Last visit',
     noMatch: 'No patients match these filters.',
+    schedule: 'New appointment for {name}',
     patient: 'Patient',
     allPatients: 'All patients',
     notFound: 'Patient not found',

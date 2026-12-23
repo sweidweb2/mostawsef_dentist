@@ -26,6 +26,9 @@ export function createDoctorsController(service: DoctorsService) {
       await service.remove(req.params.id)
       res.status(204).end()
     },
+    async upcoming(req: Req<{ params: IdParams }>, res: Response) {
+      res.status(200).json(await service.upcoming(req.params.id))
+    },
     async monthStats(req: Req<{ query: DoctorStatsQuery }>, res: Response) {
       res.status(200).json(await service.monthStats(req.query))
     },

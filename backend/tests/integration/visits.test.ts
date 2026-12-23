@@ -277,6 +277,52 @@ describe.skipIf(!hasDb)('appointment visits API (integration)', () => {
     expect(await getPrisma().work.count({ where: { id: workId } })).toBe(1)
   })
 
+  it('deactivating a doctor warns about upcoming appointments, then deletes them with their links', async () => {
+    const tomorrow = dayKey(1)
+    const upcoming = await request(app).post('/api/v1/appointments').send({
+      patientId,
+      doctorId,
+      date: tomorrow,
+      startTime: '10:00',
+      endTime: '10:30',
+    })
+    expect(upcoming.status).toBe(201)
+    const workId = await newWork()
+    expect((await request(app).post(visits(upcoming.body.id)).send({ workId })).status).toBe(201)
+
+    const count = await request(app).get(`/api/v1/doctors/${doctorId}/upcoming`)
+    expect(count.body).toEqual({ count: 1 })
+
+    const refused = await request(app)
+      .patch(`/api/v1/doctors/${doctorId}`)
+      .send({ isActive: false })
+    expect(refused.status).toBe(409)
+    expect(refused.body.code).toBe('DOCTOR_HAS_UPCOMING')
+
+    const done = await request(app)
+      .patch(`/api/v1/doctors/${doctorId}`)
+      .send({ isActive: false, deleteUpcoming: true })
+    expect(done.status).toBe(200)
+    expect(done.body.isActive).toBe(false)
+    const prisma = getPrisma()
+    // The upcoming one and its link are gone; the past appointment, the work and its link stay.
+    expect(await prisma.appointment.count({ where: { id: upcoming.body.id } })).toBe(0)
+    expect(await prisma.appointment.count({ where: { id: appointmentId } })).toBe(1)
+    expect(await prisma.work.count({ where: { id: workId } })).toBe(1)
+    expect(await prisma.visit.count({ where: { workId } })).toBe(0)
+
+    // A doctor without upcoming appointments is simply deactivated.
+    const other = await request(app)
+      .patch(`/api/v1/doctors/${otherDoctorId}`)
+      .send({ isActive: false })
+    expect(other.status).toBe(200)
+    // `deleteUpcoming` alone is not an update.
+    expect(
+      (await request(app).patch(`/api/v1/doctors/${doctorId}`).send({ deleteUpcoming: true }))
+        .status,
+    ).toBe(400)
+  })
+
   it('a work with payments stays with its patient and doctor', async () => {
     const workId = await newWork()
     const paid = await request(app)

@@ -29,11 +29,25 @@ export function createDoctor(input: DoctorInput): Promise<Doctor> {
   return apiRequest<Doctor>(BASE, { method: 'POST', body: JSON.stringify(input) })
 }
 
-export function updateDoctor(id: string, input: Partial<DoctorInput>): Promise<Doctor> {
+/**
+ * `deleteUpcoming` (with `isActive: false`): also delete the doctor's appointments that haven't
+ * started. Without it the server refuses to deactivate a doctor who has some (409
+ * DOCTOR_HAS_UPCOMING).
+ */
+export function updateDoctor(
+  id: string,
+  input: Partial<DoctorInput> & { deleteUpcoming?: boolean },
+): Promise<Doctor> {
   return apiRequest<Doctor>(withId(BASE, id), {
     method: 'PATCH',
     body: JSON.stringify(input),
   })
+}
+
+/** How many of the doctor's appointments haven't started yet (deactivating deletes them). */
+export async function getDoctorUpcoming(id: string): Promise<number> {
+  const { count } = await apiRequest<{ count: number }>(`${withId(BASE, id)}/upcoming`)
+  return count
 }
 
 export function deleteDoctor(id: string): Promise<void> {

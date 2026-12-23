@@ -87,13 +87,19 @@ const doctor = (id: string, name: string, phone: string | null = null): Doctor =
   updatedAt: '2026-12-22T10:00:00.000Z',
 })
 
-async function mockDoctorsApi(page: Page, initial: Doctor[]) {
+/** `upcoming`: appointments not started yet, per doctor id (deactivating must confirm them). */
+async function mockDoctorsApi(page: Page, initial: Doctor[], upcoming: Record<string, number> = {}) {
   const rows = new Map(initial.map((d) => [d.id, d]))
+  const patches: Array<{ id: string; body: Record<string, unknown> }> = []
   let seq = 0
 
-  await page.route(/\/api\/v1\/doctors(\/[^/?]+)?(\?.*)?$/, async (route) => {
+  await page.route(/\/api\/v1\/doctors(\/[^/?]+)?(\/upcoming)?(\?.*)?$/, async (route) => {
     const req = route.request()
-    const id = new URL(req.url()).pathname.split('/doctors/')[1]
+    const [id, sub] = (new URL(req.url()).pathname.split('/doctors/')[1] ?? '').split('/')
+
+    if (req.method() === 'GET' && id && sub === 'upcoming') {
+      return route.fulfill({ json: { count: upcoming[id] ?? 0 } })
+    }
 
     if (req.method() === 'GET') {
       const data = [...rows.values()].sort((a, b) => a.name.localeCompare(b.name))
@@ -106,7 +112,18 @@ async function mockDoctorsApi(page: Page, initial: Doctor[]) {
       return route.fulfill({ status: 201, json: created })
     }
     if (req.method() === 'PATCH' && id) {
-      const updated = { ...rows.get(id)!, ...(req.postDataJSON() as Partial<Doctor>) }
+      const { deleteUpcoming, ...body } = req.postDataJSON() as Partial<Doctor> & {
+        deleteUpcoming?: boolean
+      }
+      patches.push({ id, body: { ...body, deleteUpcoming } })
+      if (body.isActive === false && (upcoming[id] ?? 0) > 0 && !deleteUpcoming) {
+        return route.fulfill({
+          status: 409,
+          json: { code: 'DOCTOR_HAS_UPCOMING', message: 'This doctor has upcoming appointments.' },
+        })
+      }
+      if (deleteUpcoming) upcoming[id] = 0
+      const updated = { ...rows.get(id)!, ...body }
       rows.set(id, updated)
       return route.fulfill({ json: updated })
     }
@@ -126,15 +143,20 @@ async function mockDoctorsApi(page: Page, initial: Doctor[]) {
     return route.fallback()
   })
 
-  return { rows }
+  return { rows, patches }
 }
 
-async function openSettings(page: Page, initial: WorkCategory[] = SEED, doctors: Doctor[] = []) {
+async function openSettings(
+  page: Page,
+  initial: WorkCategory[] = SEED,
+  doctors: Doctor[] = [],
+  upcoming: Record<string, number> = {},
+) {
   const api = await mockWorkCategoriesApi(page, initial)
-  const doctorsApi = await mockDoctorsApi(page, doctors)
+  const doctorsApi = await mockDoctorsApi(page, doctors, upcoming)
   await page.goto('/clinic/settings')
   await expect(page.getByRole('heading', { name: 'Price list' })).toBeVisible()
-  return { ...api, doctors: doctorsApi.rows }
+  return { ...api, doctors: doctorsApi.rows, doctorPatches: doctorsApi.patches }
 }
 
 // The list is split across side-by-side tables inside one group.
@@ -356,6 +378,29 @@ test.describe('clinic: settings active switch', () => {
     await category.click()
     await expect(category).not.toBeChecked()
     expect(api.rows.get('w1')).toMatchObject({ isActive: false, price: 25 })
+  })
+})
+
+test.describe('clinic: settings deactivating a doctor with upcoming appointments', () => {
+  test('warns with the count; cancel keeps them, confirm deletes them', async ({ page }) => {
+    const api = await openSettings(page, SEED, [doctor('d1', 'Dr. Rami')], { d1: 3 })
+    const rami = page.getByRole('switch', { name: 'Dr. Rami is active' })
+
+    await rami.click()
+    const warning = page.getByRole('alertdialog', { name: 'Deactivate Dr. Rami?' })
+    await expect(warning).toContainText('3 upcoming appointments')
+    await warning.getByRole('button', { name: 'Cancel' }).click()
+    await expect(warning).toBeHidden()
+    await expect(rami).toBeChecked()
+    expect(api.doctorPatches).toEqual([])
+
+    await rami.click()
+    await warning.getByRole('button', { name: 'Deactivate and delete them' }).click()
+    await expect(warning).toBeHidden()
+    await expect(rami).not.toBeChecked()
+    expect(api.doctorPatches).toEqual([
+      { id: 'd1', body: { isActive: false, deleteUpcoming: true } },
+    ])
   })
 })
 

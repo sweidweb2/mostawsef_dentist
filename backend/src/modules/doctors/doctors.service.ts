@@ -1,7 +1,7 @@
 import { toPage } from '../../../../shared/src/page.js'
 import { conflict, notFound } from '../../errors/app-error.js'
 import { ActivityActions, type ActivityLogger } from '../activity-logs/index.js'
-import { emptyStatusCounts } from '../appointments/appointments.status.js'
+import { emptyStatusCounts, localClock } from '../appointments/appointments.status.js'
 import type { DoctorsRepository } from './doctors.repository.js'
 import type {
   CreateDoctorBody,
@@ -22,6 +22,8 @@ export type DoctorsService = {
   create: (input: CreateDoctorBody) => Promise<Doctor>
   update: (id: string, input: UpdateDoctorBody) => Promise<Doctor>
   remove: (id: string) => Promise<void>
+  /** How many appointments of the doctor haven't started yet (deactivating deletes them). */
+  upcoming: (id: string) => Promise<{ count: number }>
   monthStats: (query: DoctorStatsQuery) => Promise<DoctorsMonthStats>
 }
 
@@ -61,6 +63,8 @@ export function createDoctorsService(
   activity?: ActivityLogger,
   /** Settles past pending appointments before counting them (`completePast` of appointments). */
   settle: () => Promise<unknown> = async () => 0,
+  /** Injectable clock (tests): "upcoming" = not started at this local time. */
+  clock: () => Date = () => new Date(),
 ): DoctorsService {
   const audit = (action: (typeof ActivityActions)[keyof typeof ActivityActions], id: string) =>
     activity?.record({ action, entity: 'doctor', entityId: id })
@@ -81,7 +85,47 @@ export function createDoctorsService(
       return doctor
     },
 
-    async update(id, input) {
+    async upcoming(id) {
+      const count = await repository.countUpcoming(id, localClock(clock()))
+      if (count === null) throw doctorNotFound()
+      return { count }
+    },
+
+    async update(id, { deleteUpcoming, ...input }) {
+      if (input.isActive === false) {
+        const result = await repository.deactivate(
+          id,
+          input,
+          localClock(clock()),
+          deleteUpcoming === true,
+        )
+        if (!result) throw doctorNotFound()
+        if (result === 'has-upcoming') {
+          throw conflict(
+            'This doctor has upcoming appointments. Deactivating them deletes those appointments.',
+            'DOCTOR_HAS_UPCOMING',
+          )
+        }
+        for (const appointment of result.deleted) {
+          await activity?.record({
+            action: ActivityActions.APPOINTMENT_DELETE,
+            entity: 'appointment',
+            entityId: appointment.id,
+            meta: {
+              reason: 'doctor-deactivated',
+              doctorId: id,
+              unlinkedWorkIds: appointment.workIds,
+            },
+          })
+        }
+        await activity?.record({
+          action: ActivityActions.DOCTOR_UPDATE,
+          entity: 'doctor',
+          entityId: id,
+          meta: { isActive: false, deletedAppointments: result.deleted.length },
+        })
+        return result.doctor
+      }
       const updated = await repository.update(id, input)
       if (!updated) throw doctorNotFound()
       await audit(ActivityActions.DOCTOR_UPDATE, id)

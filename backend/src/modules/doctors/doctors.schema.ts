@@ -31,8 +31,13 @@ export const updateDoctorBodySchema = z
     name: nameSchema.optional(),
     phone: phoneSchema.optional(),
     isActive: z.boolean().optional(),
+    /**
+     * With `isActive: false`: also delete the doctor's appointments that haven't started (and
+     * their links to works). Without it, deactivating a doctor who has some is refused.
+     */
+    deleteUpcoming: z.boolean().optional(),
   })
-  .refine(...atLeastOneField)
+  .refine(({ deleteUpcoming: _, ...fields }) => atLeastOneField[0](fields), atLeastOneField[1])
 
 export type ListDoctorsQuery = z.infer<typeof listDoctorsQuerySchema>
 export type DoctorStatsQuery = z.infer<typeof doctorStatsQuerySchema>

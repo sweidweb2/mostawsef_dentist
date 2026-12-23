@@ -20,6 +20,8 @@ function fakeRepository(overrides: Partial<DoctorsRepository> = {}): DoctorsRepo
       updatedAt: 'x',
     }),
     update: async () => null,
+    countUpcoming: async () => null,
+    deactivate: async () => null,
     delete: async () => 'deleted',
     countAppointments: async () => [],
     ...overrides,
@@ -95,6 +97,57 @@ describe('doctors service', () => {
 
     const missing = createDoctorsService(fakeRepository({ delete: async () => 'not-found' }))
     expect(await statusOf(missing.remove('d1'))).toEqual([404, 'DOCTOR_NOT_FOUND'])
+  })
+
+  it('deactivating a doctor with upcoming appointments needs deleteUpcoming', async () => {
+    const doctor = {
+      id: 'd1',
+      name: 'Dr',
+      phone: null,
+      isActive: false,
+      createdAt: 'x',
+      updatedAt: 'x',
+    }
+    const calls: Array<{ now: { date: string; time: string }; deleteUpcoming: boolean }> = []
+    const repo = fakeRepository({
+      countUpcoming: async () => 2,
+      deactivate: async (_id, _input, now, deleteUpcoming) => {
+        calls.push({ now, deleteUpcoming })
+        if (!deleteUpcoming) return 'has-upcoming'
+        return {
+          doctor,
+          deleted: [
+            { id: 'a1', workIds: ['w1'] },
+            { id: 'a2', workIds: [] },
+          ],
+        }
+      },
+    })
+    const recorded: Array<{ action: string; entityId?: string; meta?: unknown }> = []
+    const activity = {
+      record: async (entry: (typeof recorded)[number]) => void recorded.push(entry),
+    }
+    const clock = () => new Date(2026, 11, 23, 14, 5)
+    const service = createDoctorsService(repo, activity as never, undefined, clock)
+
+    await expect(service.upcoming('d1')).resolves.toEqual({ count: 2 })
+    expect(await statusOf(service.update('d1', { isActive: false }))).toEqual([
+      409,
+      'DOCTOR_HAS_UPCOMING',
+    ])
+    await expect(service.update('d1', { isActive: false, deleteUpcoming: true })).resolves.toEqual(
+      doctor,
+    )
+    expect(calls).toEqual([
+      { now: { date: '2026-12-23', time: '14:05' }, deleteUpcoming: false },
+      { now: { date: '2026-12-23', time: '14:05' }, deleteUpcoming: true },
+    ])
+    // Each deleted appointment is in the activity log, with the works it was unlinked from.
+    expect(recorded.filter((r) => r.action === 'appointment.delete')).toHaveLength(2)
+    expect(recorded[0]).toMatchObject({ entityId: 'a1', meta: { unlinkedWorkIds: ['w1'] } })
+
+    const missing = createDoctorsService(fakeRepository())
+    expect(await statusOf(missing.upcoming('x'))).toEqual([404, 'DOCTOR_NOT_FOUND'])
   })
 
   it('queries stats for the requested month only', async () => {

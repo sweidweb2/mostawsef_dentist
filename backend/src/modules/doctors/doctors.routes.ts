@@ -25,6 +25,7 @@ export function createDoctorsRoutes(controller: DoctorsController): Router {
     validate({ params: doctorIdParamsSchema, body: updateDoctorBodySchema }),
     controller.update,
   )
+  router.get('/:id/upcoming', validate({ params: doctorIdParamsSchema }), controller.upcoming)
   router.delete('/:id', validate({ params: doctorIdParamsSchema }), controller.remove)
 
   return router

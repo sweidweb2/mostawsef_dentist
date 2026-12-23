@@ -1,11 +1,23 @@
 import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Plus, Stethoscope } from 'lucide-react'
 
 import { AsyncState } from '@/components/feedback'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { CardContent } from '@/components/ui/card'
 import { type Translate, useI18n } from '@/i18n'
-import type { Doctor } from '@/services/doctors'
+import { queryKeys } from '@/lib/query'
+import { type Doctor, getDoctorUpcoming, updateDoctor } from '@/services/doctors'
 
 import { DoctorDialog, type DoctorDialogState } from '../doctors/DoctorDialog'
 import { useDoctors } from '../doctors/useDoctors'
@@ -24,9 +36,44 @@ const doctorColumns = (t: Translate): SplitTableColumn<Doctor>[] => [
 
 /** Settings · Doctors — add, edit and delete the clinic's doctors. */
 export function DoctorsSection() {
-  const { t } = useI18n()
+  const { t, toastError } = useI18n()
+  const queryClient = useQueryClient()
   const { doctors, isLoading, error, reload, create, update, remove } = useDoctors()
   const [dialog, setDialog] = useState<DoctorDialogState>(null)
+  /** A doctor being deactivated who still has upcoming appointments: confirm deleting them. */
+  const [deactivating, setDeactivating] = useState<{ doctor: Doctor; count: number } | null>(
+    null,
+  )
+  const [isDeactivating, setIsDeactivating] = useState(false)
+
+  async function toggle(doctor: Doctor, isActive: boolean) {
+    if (!isActive) {
+      const count = await getDoctorUpcoming(doctor.id)
+      if (count > 0) {
+        setDeactivating({ doctor, count })
+        return
+      }
+    }
+    await update(doctor.id, { name: doctor.name, phone: doctor.phone, isActive })
+  }
+
+  async function confirmDeactivate(doctor: Doctor) {
+    setIsDeactivating(true)
+    try {
+      await updateDoctor(doctor.id, { isActive: false, deleteUpcoming: true })
+      setDeactivating(null)
+      // Appointments were deleted: patients' next visits, links and stats change too.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.doctors.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.patients.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.visits.all }),
+      ])
+    } catch (failure) {
+      toastError(failure, 'settings.table.toggleFailed')
+    } finally {
+      setIsDeactivating(false)
+    }
+  }
 
   return (
     <>
@@ -61,8 +108,7 @@ export function DoctorsSection() {
                 onEdit={(doctor) => setDialog({ mode: 'edit', doctor })}
                 active={{
                   isActive: (d) => d.isActive,
-                  onToggle: (d, isActive) =>
-                    update(d.id, { name: d.name, phone: d.phone, isActive }),
+                  onToggle: toggle,
                 }}
               />
             )}
@@ -78,6 +124,35 @@ export function DoctorsSection() {
         }
         onDelete={remove}
       />
+
+      <AlertDialog
+        open={deactivating !== null}
+        onOpenChange={(open) => !open && !isDeactivating && setDeactivating(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t('settings.doctors.deactivateTitle', { name: deactivating?.doctor.name ?? '' })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('settings.doctors.deactivateWarning', {
+                name: deactivating?.doctor.name ?? '',
+                count: deactivating?.count ?? 0,
+              })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isDeactivating}>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={isDeactivating || !deactivating}
+              onClick={() => deactivating && void confirmDeactivate(deactivating.doctor)}
+            >
+              {t('settings.doctors.deactivateConfirm')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   )
 }

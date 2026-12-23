@@ -88,6 +88,10 @@ export const ar: Messages = {
     doctors: {
       title: 'الأطباء',
       description: 'أطباء العيادة كما يظهرون في المواعيد والأعمال.',
+      deactivateTitle: 'إيقاف {name}؟',
+      deactivateWarning:
+        'لدى {name} مواعيد قادمة عددها {count}. الإيقاف يحذفها ويزيل الأعمال المرتبطة بها من تلك المواعيد (تبقى الأعمال ودفعاتها).',
+      deactivateConfirm: 'إيقاف وحذفها',
     },
   },
   workCategory: {

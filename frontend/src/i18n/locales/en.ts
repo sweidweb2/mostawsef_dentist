@@ -90,6 +90,10 @@ export const en = {
     doctors: {
       title: 'Doctors',
       description: "The clinic's doctors, as offered in appointments and works.",
+      deactivateTitle: 'Deactivate {name}?',
+      deactivateWarning:
+        '{name} has {count} upcoming appointments. Deactivating deletes them, and removes the works linked to them from those appointments (the works and their payments stay).',
+      deactivateConfirm: 'Deactivate and delete them',
     },
   },
   workCategory: {

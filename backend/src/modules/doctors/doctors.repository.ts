@@ -5,6 +5,7 @@ import {
   prisma,
   PrismaErrorCodes,
   toDbDate,
+  toDbTime,
 } from '../../database/index.js'
 import type { Prisma } from '../../generated/prisma/client.js'
 import type { AppointmentCountRow, Doctor, DoctorWrite } from './doctors.types.js'
@@ -29,11 +30,38 @@ const toDoctor = (row: Row): Doctor => ({
   updatedAt: row.updatedAt.toISOString(),
 })
 
+/** The local wall clock (`YYYY-MM-DD`, `HH:mm`): "upcoming" = not started yet. */
+type Clock = { date: string; time: string }
+
+/** An appointment deleted with the doctor's deactivation, and the works it was linked to. */
+export type DeletedAppointment = { id: string; workIds: string[] }
+
+const upcomingWhere = (doctorId: string, now: Clock): Prisma.AppointmentWhereInput => ({
+  doctorId,
+  OR: [
+    { date: { gt: toDbDate(now.date) } },
+    { date: toDbDate(now.date), startTime: { gt: toDbTime(now.time) } },
+  ],
+})
+
 export type DoctorsRepository = {
   findPage: (page: number, limit: number) => Promise<{ items: Doctor[]; total: number }>
   create: (input: DoctorWrite) => Promise<Doctor>
   /** null when the row no longer exists. */
   update: (id: string, input: Partial<DoctorWrite>) => Promise<Doctor | null>
+  /** The doctor's appointments that haven't started yet (any status); null = no such doctor. */
+  countUpcoming: (id: string, now: Clock) => Promise<number | null>
+  /**
+   * Writes `input` with `isActive: false`. Refused (`'has-upcoming'`) while the doctor has
+   * appointments that haven't started, unless `deleteUpcoming`: then those appointments and their
+   * links to works are deleted in the same transaction (the works and payments stay).
+   */
+  deactivate: (
+    id: string,
+    input: Partial<DoctorWrite>,
+    now: Clock,
+    deleteUpcoming: boolean,
+  ) => Promise<{ doctor: Doctor; deleted: DeletedAppointment[] } | null | 'has-upcoming'>
   /** `'not-found'` when missing, `'in-use'` when appointments or works still reference it. */
   delete: (id: string) => Promise<'deleted' | 'not-found' | 'in-use'>
   /** Appointment counts per doctor / day / status for `from <= date < to`. */
@@ -63,6 +91,40 @@ export function createDoctorsRepository(): DoctorsRepository {
         if (hasPrismaCode(error, PrismaErrorCodes.NOT_FOUND)) return null
         throw error
       }
+    },
+    async countUpcoming(id, now) {
+      const [doctor, count] = await Promise.all([
+        prisma.doctor.count({ where: { id } }),
+        prisma.appointment.count({ where: upcomingWhere(id, now) }),
+      ])
+      return doctor > 0 ? count : null
+    },
+    async deactivate(id, input, now, deleteUpcoming) {
+      return prisma.$transaction(async (tx) => {
+        // Locks the doctor, so a booking can't slip in while it is being deactivated.
+        const locked = await tx.$queryRaw<{ id: string }[]>`
+          SELECT "id" FROM "doctors" WHERE "id" = ${id} FOR UPDATE`
+        if (locked.length === 0) return null
+        const upcoming = await tx.appointment.findMany({
+          where: upcomingWhere(id, now),
+          select: { id: true, visits: { select: { workId: true } } },
+        })
+        if (upcoming.length > 0 && !deleteUpcoming) return 'has-upcoming' as const
+        const ids = upcoming.map((a) => a.id)
+        if (ids.length > 0) {
+          await tx.visit.deleteMany({ where: { appointmentId: { in: ids } } })
+          await tx.appointment.deleteMany({ where: { id: { in: ids } } })
+        }
+        const doctor = await tx.doctor.update({
+          where: { id },
+          data: { ...input, isActive: false },
+          select,
+        })
+        return {
+          doctor: toDoctor(doctor),
+          deleted: upcoming.map((a) => ({ id: a.id, workIds: a.visits.map((v) => v.workId) })),
+        }
+      })
     },
     async delete(id) {
       const [appointments, works] = await Promise.all([

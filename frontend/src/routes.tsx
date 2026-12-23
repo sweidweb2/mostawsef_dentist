@@ -86,6 +86,13 @@ export const routes: RouteObject[] = [
           { index: true, loader: () => redirect(CLINIC_PATHS.appointments) },
           {
             path: 'appointments',
+            // Start the first week's request now, alongside the calendar's code (not after mount).
+            loader: () => {
+              void import('@/features/clinic/appointments/prefetch').then((m) =>
+                m.prefetchCurrentWeek(),
+              )
+              return null
+            },
             lazy: async () => {
               const { AppointmentsPage } = await import('@/features/clinic/pages/AppointmentsPage')
               return { Component: AppointmentsPage }

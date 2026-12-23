@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ListChecks, Plus } from 'lucide-react'
 
-import { SearchInput } from '@/components/data-table'
+import { SearchInput } from '@/components/data-table/search-input'
 import { AsyncState } from '@/components/feedback'
 import { Button } from '@/components/ui/button'
 import { CardContent } from '@/components/ui/card'

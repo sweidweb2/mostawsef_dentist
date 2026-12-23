@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useMemo, useState } from 'react'
+import { type FormEvent, memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
 import { Search, UserPlus } from 'lucide-react'
@@ -182,6 +182,10 @@ type AppointmentDialogProps = {
   onDelete: (id: string) => void
 }
 
+/** Typing in the form re-renders the dialog; the works list and add-work panel skip it. */
+const MemoAppointmentWorks = memo(AppointmentWorks)
+const MemoAppointmentWorkPanel = memo(AppointmentWorkPanel)
+
 /** Create / edit / delete an appointment. Submitting closes at once — the save is optimistic. */
 export function AppointmentDialog({
   state,
@@ -208,7 +212,10 @@ export function AppointmentDialog({
     queryFn: ({ signal }) => listAppointmentWorks(saved!.id, signal),
     enabled: saved !== null,
   })
-  const linkedWorks = visits.data?.works ?? []
+  const linkedWorks = useMemo(() => visits.data?.works ?? [], [visits.data])
+  const linkedIds = useMemo(() => linkedWorks.map((w) => w.id), [linkedWorks])
+  const openWorkPanel = useCallback(() => setIsAddingWork(true), [])
+  const closeWorkPanel = useCallback(() => setIsAddingWork(false), [])
   // Linked works belong to this patient and doctor: changing either waits until they're removed.
   const hasWorks = linkedWorks.length > 0
 
@@ -469,12 +476,12 @@ export function AppointmentDialog({
                 </Field>
 
                 {saved ? (
-                  <AppointmentWorks
+                  <MemoAppointmentWorks
                     appointment={saved}
                     works={linkedWorks}
                     isLoading={visits.isPending}
                     isAdding={isAddingWork}
-                    onAdd={() => setIsAddingWork(true)}
+                    onAdd={openWorkPanel}
                   />
                 ) : null}
               </FieldGroup>
@@ -488,10 +495,10 @@ export function AppointmentDialog({
           </div>
 
           {saved && isAddingWork ? (
-            <AppointmentWorkPanel
+            <MemoAppointmentWorkPanel
               appointment={saved}
-              linkedIds={linkedWorks.map((w) => w.id)}
-              onClose={() => setIsAddingWork(false)}
+              linkedIds={linkedIds}
+              onClose={closeWorkPanel}
             />
           ) : null}
         </div>

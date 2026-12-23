@@ -1,12 +1,16 @@
 import * as React from 'react'
 import { cn } from 'cn'
 import { format } from 'date-fns'
+import { ar as dateFnsAr, enUS as dateFnsEn, type Locale as DateFnsLocale } from 'date-fns/locale'
 import { CalendarIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { LOCALES, useI18n } from '@/i18n'
+import { type Locale, useI18n } from '@/i18n'
+
+/** date-fns locale per app language. Kept here, not in `i18n/`, so date-fns only loads with a date picker. */
+const DATE_FNS_LOCALES: Record<Locale, DateFnsLocale> = { en: dateFnsEn, ar: dateFnsAr }
 
 type DatePickerProps = {
   value?: Date
@@ -27,7 +31,7 @@ function DatePicker({
 }: DatePickerProps) {
   const [open, setOpen] = React.useState(false)
   const { t, locale } = useI18n()
-  const dateLocale = LOCALES[locale].dateFns
+  const dateLocale = DATE_FNS_LOCALES[locale]
 
   return (
     <Popover open={open} onOpenChange={setOpen}>

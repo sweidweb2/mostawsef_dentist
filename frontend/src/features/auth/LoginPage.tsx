@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useEffect, useState } from 'react'
 import { Loader2, Stethoscope } from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -15,7 +15,10 @@ import { toastApiError } from '@/services/toast'
 import { useAuthStore } from '@/stores/authStore'
 
 import { safeNextPath } from './guards'
-import { loginSchema, type LoginValues } from './login.schema'
+import type { LoginValues } from './login.schema'
+
+/** Zod stays out of the entry chunk: the schema loads after first paint (and on submit). */
+const loadLoginSchema = () => import('./login.schema').then((m) => m.loginSchema)
 
 export function LoginPage() {
   useDocumentTitle('Sign in')
@@ -29,9 +32,13 @@ export function LoginPage() {
   const [fieldErrors, setFieldErrors] = useState<FieldErrors<keyof LoginValues>>({})
   const [isSubmitting, setIsSubmitting] = useState(false)
 
+  useEffect(() => {
+    void loadLoginSchema()
+  }, [])
+
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
-    const parsed = parseForm(loginSchema, values)
+    const parsed = parseForm(await loadLoginSchema(), values)
     if (!parsed.success) {
       setFieldErrors(parsed.fieldErrors)
       return

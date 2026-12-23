@@ -26,13 +26,16 @@ const WORKS_PER_PAGE = 12
 const patientWorkPath = (patientId: string, workId: string) =>
   `${CLINIC_PATHS.works}?${new URLSearchParams({ patientId, work: workId }).toString()}`
 
-/** A patient's works as cards, coloured by balance; a card opens the work's details. */
-export function PatientWorks({ patient }: { patient: Patient }) {
+/**
+ * A patient's works as cards, coloured by balance; a card opens the work's details. Loads from
+ * `patientId` alone, so it fetches alongside the patient; "New work" waits for the patient.
+ */
+export function PatientWorks({ patientId, patient }: { patientId: string; patient?: Patient }) {
   const { t, intl } = useI18n()
   const [page, setPage] = useState(1)
   const [dialog, setDialog] = useState<WorkDialogState>(null)
 
-  const params = { page, limit: WORKS_PER_PAGE, patientId: patient.id }
+  const params = { page, limit: WORKS_PER_PAGE, patientId }
   const works = useQuery({
     queryKey: queryKeys.works.list(params),
     queryFn: ({ signal }) => listWorks(params, signal),
@@ -49,7 +52,8 @@ export function PatientWorks({ patient }: { patient: Patient }) {
         </CardTitle>
         <Button
           variant="outline"
-          onClick={() => setDialog({ mode: 'create', patient: { ...patient } })}
+          disabled={!patient}
+          onClick={() => patient && setDialog({ mode: 'create', patient: { ...patient } })}
         >
           <Plus aria-hidden />
           {t('works.newWork')}
@@ -85,7 +89,7 @@ export function PatientWorks({ patient }: { patient: Patient }) {
                 return (
                   <li key={work.id}>
                     <Link
-                      to={patientWorkPath(patient.id, work.id)}
+                      to={patientWorkPath(patientId, work.id)}
                       aria-label={`${work.workCategory.name}, ${t('works.openWork', { date })}`}
                       data-balance={work.balance}
                       className={cn(

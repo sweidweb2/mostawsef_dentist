@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 
@@ -13,10 +13,9 @@ import { useI18n } from '@/i18n'
 import { queryKeys } from '@/lib/query'
 import { listDoctorOptions } from '@/services/appointments'
 
-import {
-  AppointmentDialog,
-  type AppointmentDialogState,
-  type AppointmentFormValues,
+import type {
+  AppointmentDialogState,
+  AppointmentFormValues,
 } from '../appointments/AppointmentDialog'
 import { STATUS_META, toDateKey, toTimeKey } from '../appointments/status'
 import {
@@ -24,6 +23,10 @@ import {
   isTempId,
   useAppointments,
 } from '../appointments/useAppointments'
+
+/** The dialog (form, patient picker, works panel) loads on first open, not with the calendar. */
+const loadDialog = () => import('../appointments/AppointmentDialog')
+const AppointmentDialog = lazy(() => loadDialog().then((m) => ({ default: m.AppointmentDialog })))
 
 /** Minimal shape of FullCalendar's event in drop / resize callbacks. */
 type MovedEvent = { id: string; start: Date | null; end: Date | null }
@@ -59,6 +62,18 @@ function nextHalfHourSlot() {
     : { date: toDateKey(start), startTime: '09:00', endTime: '09:30' }
 }
 
+/** Static calendar options, hoisted so a page re-render hands FullCalendar the same objects. */
+const HEADER_TOOLBAR = {
+  start: 'prev,next today',
+  center: 'title add',
+  end: 'dayGridMonth,timeGridWeek,timeGridDay,listWeek',
+}
+type Span = { start: Date; end: Date; allDay: boolean }
+// Appointments live within one day.
+const eventAllow = (span: Span) => sameDay(span.start, new Date(span.end.getTime() - 1))
+const selectAllow = (span: Span) =>
+  span.allDay || sameDay(span.start, new Date(span.end.getTime() - 1))
+
 const pickPatient = (p: { id: string; fullName: string; fileNumber: string }) => ({
   id: p.id,
   fullName: p.fullName,
@@ -77,6 +92,22 @@ export function AppointmentsPage() {
   const [dialog, setDialog] = useState<AppointmentDialogState>(null)
 
   const events = useMemo(() => items.map(toEvent), [items])
+  const buttons = useMemo(
+    () => ({
+      add: {
+        hint: t('appointments.newAppointment'),
+        display: 'icon' as const,
+        iconContent: () => <Plus className="size-5" aria-hidden />,
+        click: () => setDialog({ mode: 'create', ...nextHalfHourSlot() }),
+      },
+    }),
+    [t],
+  )
+
+  // Warm the dialog's code once the calendar is up, so the first click opens it at once.
+  useEffect(() => {
+    void loadDialog()
+  }, [])
 
   const onMove = useCallback(
     (event: MovedEvent) => {
@@ -135,8 +166,6 @@ export function AppointmentsPage() {
     setDialog(null)
   }
 
-  const openCreate = () => setDialog({ mode: 'create', ...nextHalfHourSlot() })
-
   return (
     // Edge to edge: pinned to the top, left and right of the window and to the top of the clinic's
     // fixed bottom bar (h-16 + the safe-area inset), with no padding.
@@ -150,19 +179,8 @@ export function AppointmentsPage() {
         <AppCalendar
           height="100%"
           initialView="timeGridWeek"
-          headerToolbar={{
-            start: 'prev,next today',
-            center: 'title add',
-            end: 'dayGridMonth,timeGridWeek,timeGridDay,listWeek',
-          }}
-          buttons={{
-            add: {
-              hint: t('appointments.newAppointment'),
-              display: 'icon',
-              iconContent: () => <Plus className="size-5" aria-hidden />,
-              click: openCreate,
-            },
-          }}
+          headerToolbar={HEADER_TOOLBAR}
+          buttons={buttons}
           events={events}
           editable
           selectable
@@ -174,11 +192,8 @@ export function AppointmentsPage() {
           scrollTime="08:00:00"
           snapDuration="00:15:00"
           dayMaxEvents
-          // Appointments live within one day.
-          eventAllow={(span) => sameDay(span.start, new Date(span.end.getTime() - 1))}
-          selectAllow={(span) =>
-            span.allDay || sameDay(span.start, new Date(span.end.getTime() - 1))
-          }
+          eventAllow={eventAllow}
+          selectAllow={selectAllow}
           datesSet={(info) => showRange({ from: toDateKey(info.start), to: toDateKey(info.end) })}
           select={onSelect}
           eventClick={onEventClick}
@@ -187,16 +202,20 @@ export function AppointmentsPage() {
         />
       </div>
 
-      <AppointmentDialog
-        state={dialog}
-        doctors={doctors.data ?? []}
-        onClose={() => setDialog(null)}
-        onSubmit={onSubmit}
-        onDelete={(id) => {
-          void remove(id)
-          setDialog(null)
-        }}
-      />
+      {dialog ? (
+        <Suspense fallback={null}>
+          <AppointmentDialog
+            state={dialog}
+            doctors={doctors.data ?? []}
+            onClose={() => setDialog(null)}
+            onSubmit={onSubmit}
+            onDelete={(id) => {
+              void remove(id)
+              setDialog(null)
+            }}
+          />
+        </Suspense>
+      ) : null}
     </div>
   )
 }

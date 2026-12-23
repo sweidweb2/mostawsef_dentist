@@ -106,19 +106,22 @@ export function PatientDetailsPage() {
         actions={backLink}
       />
 
-      <AsyncState
-        isLoading={patient.isPending}
-        error={patient.isFetching ? undefined : (patient.error ?? undefined)}
-        onRetry={() => void patient.refetch()}
-      >
-        {details ? (
-          <div className="flex flex-col gap-6">
-            <PatientInfo patient={details} />
-            <PatientWorks patient={details} />
-            <PatientVisits patientId={details.id} />
-          </div>
-        ) : null}
-      </AsyncState>
+      {/* Works and visits only need the id from the URL: they load alongside the patient. */}
+      <div className="flex flex-col gap-6">
+        <AsyncState
+          isLoading={patient.isPending}
+          error={patient.isFetching ? undefined : (patient.error ?? undefined)}
+          onRetry={() => void patient.refetch()}
+        >
+          {details ? <PatientInfo patient={details} /> : null}
+        </AsyncState>
+        {patient.isError ? null : (
+          <>
+            <PatientWorks patientId={patientId} patient={details} />
+            <PatientVisits patientId={patientId} />
+          </>
+        )}
+      </div>
     </PageContainer>
   )
 }

@@ -12,6 +12,7 @@ import {
   type UpdateAppointmentInput,
 } from '@/services/appointments'
 
+import { takePrefetched } from './prefetch'
 import { mergeSlot, resolveStatus } from './status'
 
 /** An appointment on screen; `optimistic` while the server hasn't confirmed the latest change. */
@@ -93,7 +94,7 @@ export function useAppointments() {
       loading.current = true
       if (!silent) setStatus('loading')
       try {
-        const data = await listAppointments(target)
+        const data = await (takePrefetched(target) ?? listAppointments(target))
         if (ticket !== loadTicket.current) return
         for (const a of data) confirmed.current.set(a.id, a)
         commit((current) => {

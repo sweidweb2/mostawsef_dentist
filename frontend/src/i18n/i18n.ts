@@ -1,6 +1,4 @@
 /** Pure i18n core: locales, message lookup, Intl formatting. No React here. */
-import { ar as dateFnsAr, enUS as dateFnsEn, type Locale as DateFnsLocale } from 'date-fns/locale'
-
 import { ar } from './locales/ar'
 import { en, type Messages } from './locales/en'
 
@@ -13,13 +11,12 @@ type LocaleConfig = {
   intl: string
   /** FullCalendar locale code (its Arabic locale also switches the calendar to RTL). */
   calendar: string
-  dateFns: DateFnsLocale
   messages: Messages
 }
 
 export const LOCALES: Record<Locale, LocaleConfig> = {
-  en: { dir: 'ltr', intl: 'en-US', calendar: 'en', dateFns: dateFnsEn, messages: en },
-  ar: { dir: 'rtl', intl: 'ar-u-nu-latn', calendar: 'ar', dateFns: dateFnsAr, messages: ar },
+  en: { dir: 'ltr', intl: 'en-US', calendar: 'en', messages: en },
+  ar: { dir: 'rtl', intl: 'ar-u-nu-latn', calendar: 'ar', messages: ar },
 }
 
 export const DEFAULT_LOCALE: Locale = 'en'

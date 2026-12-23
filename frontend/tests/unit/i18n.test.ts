@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatDay, formatMonth } from '@/features/clinic/doctors/month'
+import { formatMonth, formatMonthDay } from '@/features/clinic/doctors/month'
 import { createI18n, LOCALES, type MessageKey, translate } from '@/i18n'
 import { ar } from '@/i18n/locales/ar'
 import { en } from '@/i18n/locales/en'
@@ -69,6 +69,6 @@ describe('month labels', () => {
   it('stay English by default and follow the given language', () => {
     expect(formatMonth('2026-01')).toBe('January 2026')
     expect(formatMonth('2026-01', LOCALES.ar.intl)).toContain('يناير')
-    expect(formatDay('2026-01', 5, LOCALES.ar.intl)).toContain('5')
+    expect(formatMonthDay('2026-01', 5, LOCALES.ar.intl)).toContain('5')
   })
 })

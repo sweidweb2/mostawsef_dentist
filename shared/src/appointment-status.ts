@@ -7,6 +7,8 @@
  * machine's local time (the API runs on the clinic's own PC).
  */
 
+import { localClock } from './dates.js'
+
 export const APPOINTMENT_STATUSES = ['PENDING', 'COMPLETED', 'CANCELLED', 'MISSED'] as const
 export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number]
 
@@ -21,19 +23,8 @@ export const FUTURE_STATUSES: readonly AppointmentStatus[] = ['PENDING', 'CANCEL
 export const IN_PROGRESS_STATUSES: readonly AppointmentStatus[] = APPOINTMENT_STATUSES
 export const PAST_STATUSES: readonly AppointmentStatus[] = ['COMPLETED', 'MISSED', 'CANCELLED']
 
-const pad = (n: number) => String(n).padStart(2, '0')
-
-/** Local `YYYY-MM-DD`. */
-export const toDateKey = (d: Date) =>
-  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-
-/** Local `HH:MM`. */
-export const toTimeKey = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`
-
-/** The local wall clock as `{ date: 'YYYY-MM-DD', time: 'HH:MM' }`. */
-export function localClock(now: Date): { date: string; time: string } {
-  return { date: toDateKey(now), time: toTimeKey(now) }
-}
+/** The wall-clock helpers the status rules use (defined in `dates.ts`; re-exported for callers). */
+export { localClock, toDateKey, toTimeKey } from './dates.js'
 
 /** An appointment is past once its end time has been reached. */
 export function isPastSlot(slot: AppointmentSlot, now: Date): boolean {

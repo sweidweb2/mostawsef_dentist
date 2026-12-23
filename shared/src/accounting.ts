@@ -1,4 +1,5 @@
 import type { DoctorOption } from './appointments.js'
+import { dayKey } from './dates.js'
 import type { Page } from './page.js'
 import type { Payment, Work } from './works.js'
 
@@ -52,8 +53,6 @@ export type AccountingPeriod = {
   doctors: DoctorOption[]
 }
 
-const pad = (n: number) => String(n).padStart(2, '0')
-
 /**
  * The `[from, to)` day range of a period: `YYYY-MM-DD` is that day, `YYYY-MM` that month.
  * null when the key is neither (or not a real date).
@@ -70,7 +69,6 @@ export function periodRange(key: string): { from: string; to: string } | null {
   const end = new Date(start)
   if (day) end.setUTCDate(end.getUTCDate() + 1)
   else end.setUTCMonth(end.getUTCMonth() + 1)
-  const iso = (d: Date) =>
-    `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`
+  const iso = (d: Date) => dayKey(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate())
   return { from: iso(start), to: iso(end) }
 }

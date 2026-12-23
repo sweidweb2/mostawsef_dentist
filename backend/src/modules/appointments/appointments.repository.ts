@@ -9,7 +9,7 @@ import {
   toDbTime,
 } from '../../database/index.js'
 import type { Prisma } from '../../generated/prisma/client.js'
-import { fileNumberTaken } from '../patients/patients.repository.js'
+import { fileNumberTaken, newPatientData } from '../patients/index.js'
 import type { NewPatientBody } from './appointments.schema.js'
 import type {
   Appointment,
@@ -189,12 +189,7 @@ export function createAppointmentsRepository(): AppointmentsRepository {
             data: {
               ...toSlotData(input),
               doctor: { connect: { id: input.doctorId } },
-              patient: {
-                create: {
-                  ...patient,
-                  dateOfBirth: patient.dateOfBirth ? toDbDate(patient.dateOfBirth) : null,
-                },
-              },
+              patient: { create: newPatientData(patient) },
             },
             include,
           })

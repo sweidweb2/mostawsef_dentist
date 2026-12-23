@@ -1,6 +1,8 @@
+import type { Role } from '../../../../shared/src/auth.js'
+
 export type UserStatus = 'ACTIVE' | 'INACTIVE'
 
-export type UserRole = 'SUPER' | 'USER'
+export type UserRole = Role
 
 export type UserProfile = {
   firstName: string | null

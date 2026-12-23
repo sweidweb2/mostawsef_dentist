@@ -6,7 +6,7 @@ import type { AppointmentStatus } from '@/services/appointments'
 
 import type { StatusCounts } from '../appointments/status'
 import { STATUS_META, STATUS_ORDER } from '../appointments/status'
-import { countTicks, dayTicks, formatDay } from './month'
+import { countTicks, dayTicks, formatMonthDay } from './month'
 
 /**
  * Status colors are shared with the calendar (color follows the status everywhere), but
@@ -240,7 +240,7 @@ export function DoctorStatsChart({ month, counts, label, className }: DoctorStat
             className="pointer-events-none absolute top-0 z-10 min-w-36 rounded-md border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md"
             style={flipTooltip ? { right: width - tooltipLeft + 12 } : { left: tooltipLeft + 12 }}
           >
-            <p className="mb-1.5 font-medium">{formatDay(month, activeDay, intl)}</p>
+            <p className="mb-1.5 font-medium">{formatMonthDay(month, activeDay, intl)}</p>
             <ul className="flex flex-col gap-1">
               {STATUS_ORDER.map((s) => (
                 <li key={s} className="flex items-center gap-2">

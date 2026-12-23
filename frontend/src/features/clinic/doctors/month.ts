@@ -1,32 +1,15 @@
-/** Pure month + chart-scale helpers for the doctors page (no I/O). */
-const pad = (n: number) => String(n).padStart(2, '0')
-
-/** `YYYY-MM` → `[year, month]` (month 1–12). */
-const parseMonth = (month: string) => month.split('-').map(Number) as [number, number]
-
-/** Local `YYYY-MM` of a date. */
-export const toMonthKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`
-
-/** `YYYY-MM` moved by `delta` months. */
-export function shiftMonth(month: string, delta: number): string {
-  const [year, mon] = parseMonth(month)
-  return toMonthKey(new Date(year, mon - 1 + delta, 1))
-}
-
-export function daysInMonth(month: string): number {
-  const [year, mon] = parseMonth(month)
-  return new Date(year, mon, 0).getDate()
-}
+/** Month labels + chart-scale helpers for the doctors page (wall-clock keys from `@shared/dates`). */
+import { parseMonthKey } from '@shared/dates'
 
 /** `2026-01` → `January 2026` (`intl`: the BCP 47 tag of the screen's language). */
 export function formatMonth(month: string, intl = 'en-US'): string {
-  const [year, mon] = parseMonth(month)
+  const [year, mon] = parseMonthKey(month)
   return new Date(year, mon - 1, 1).toLocaleDateString(intl, { month: 'long', year: 'numeric' })
 }
 
 /** `2026-01`, day 5 → `Mon, Jan 5`. */
-export function formatDay(month: string, day: number, intl = 'en-US'): string {
-  const [year, mon] = parseMonth(month)
+export function formatMonthDay(month: string, day: number, intl = 'en-US'): string {
+  const [year, mon] = parseMonthKey(month)
   return new Date(year, mon - 1, day).toLocaleDateString(intl, {
     weekday: 'short',
     month: 'short',

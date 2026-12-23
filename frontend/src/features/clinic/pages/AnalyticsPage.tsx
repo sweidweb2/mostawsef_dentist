@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { daysInMonth, shiftMonth, toMonthKey } from '@shared/dates'
 import { useQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
 import { ChevronLeft, ChevronRight, Stethoscope } from 'lucide-react'
@@ -15,7 +16,7 @@ import { getDoctorsMonthStats } from '@/services/doctors'
 
 import { emptyStatusCounts } from '../appointments/status'
 import { DoctorStatsChart } from '../doctors/DoctorStatsChart'
-import { daysInMonth, formatMonth, shiftMonth, toMonthKey } from '../doctors/month'
+import { formatMonth } from '../doctors/month'
 import { useDoctors } from '../doctors/useDoctors'
 
 /** Clinic · Analytics (public) — each doctor's appointments per day, for one month at a time. */

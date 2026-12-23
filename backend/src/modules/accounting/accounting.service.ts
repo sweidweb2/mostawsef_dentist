@@ -1,5 +1,3 @@
-import { toPage } from '../../../../shared/src/page.js'
-import { toCents } from '../../../../shared/src/works.js'
 import { validationError } from '../../errors/app-error.js'
 import type { AccountingRepository, DaySum } from './accounting.repository.js'
 import type { PeriodQuery, SummaryQuery } from './accounting.schema.js'
@@ -8,7 +6,10 @@ import {
   type AccountingPeriod,
   type AccountingSummary,
   type AccountingTotals,
+  fromCents,
   periodRange,
+  toCents,
+  toPage,
 } from './accounting.types.js'
 
 export type AccountingService = {
@@ -32,9 +33,9 @@ function add(tally: Tally, type: DaySum['type'], amountCents: number, count = 1)
 }
 
 const toTotals = (t: Tally): AccountingTotals => ({
-  received: t.received / 100,
-  refunded: t.refunded / 100,
-  net: (t.received - t.refunded) / 100,
+  received: fromCents(t.received),
+  refunded: fromCents(t.refunded),
+  net: fromCents(t.received - t.refunded),
   count: t.count,
 })
 

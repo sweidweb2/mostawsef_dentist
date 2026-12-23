@@ -7,7 +7,7 @@ import {
   idSchema,
   isoDateSchema as dateSchema,
 } from '../_shared/fields.schema.js'
-import { patientFieldsSchema } from '../patients/patients.schema.js'
+import { patientFieldsSchema } from '../patients/index.js'
 import { APPOINTMENT_STATUSES } from './appointments.status.js'
 
 const timeSchema = z

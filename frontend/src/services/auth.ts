@@ -1,25 +1,13 @@
+import type { AuthUser, LoginResponse, Role } from '@shared/auth'
+
 import { apiRequest, AUTH_COOKIE_REQUEST, type AuthTokens, refreshTokens } from './api'
 
-export type AuthRole = 'SUPER' | 'USER'
-
-export type AuthUser = {
-  id: string
-  email: string
-  role: AuthRole
-  profile: {
-    firstName: string | null
-    lastName: string | null
-    displayName: string | null
-  } | null
-}
-
+export type { AuthUser }
+export type AuthRole = Role
 export type { AuthTokens }
 
 /** Login / register answer; the API also sets the httpOnly refresh cookie. */
-export type AuthResponse = {
-  user: AuthUser
-  tokens: AuthTokens
-}
+export type AuthResponse = LoginResponse
 
 export function login(email: string, password: string) {
   return apiRequest<AuthResponse>('/auth/login', {

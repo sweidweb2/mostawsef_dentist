@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from 'react'
+import { dateOfKey } from '@shared/dates'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
 import {
@@ -25,7 +26,7 @@ import { queryKeys } from '@/lib/query'
 import { type AccountingWorkRow, getAccountingPeriod, periodRange } from '@/services/accounting'
 import type { DoctorOption } from '@/services/appointments'
 
-import { dateOf, isDayKey } from '../accounting/calendar'
+import { isDayKey } from '../accounting/calendar'
 import { useDoctors } from '../doctors/useDoctors'
 import { CLINIC_PATHS, patientPath } from '../paths'
 import { formatDateKey } from '../patients/format'
@@ -41,7 +42,7 @@ export function AccountingPeriodPage() {
   const isValid = periodRange(period) !== null
   const isDay = isDayKey(period)
   const title = isValid
-    ? dateOf(period).toLocaleDateString(
+    ? dateOfKey(period).toLocaleDateString(
         intl,
         isDay
           ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }

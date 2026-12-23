@@ -9,14 +9,20 @@ import {
   toDbDate,
 } from '../../database/index.js'
 import type { Prisma } from '../../generated/prisma/client.js'
-import type { AppointmentStatus } from '../appointments/appointments.status.js'
 import type {
   ListPatientsQuery,
   ListPatientVisitsQuery,
+  PatientFields,
   PatientSort,
   UpdatePatientBody,
 } from './patients.schema.js'
-import type { Patient, PatientBalance, PatientListItem, PatientVisit } from './patients.types.js'
+import type {
+  AppointmentStatus,
+  Patient,
+  PatientBalance,
+  PatientListItem,
+  PatientVisit,
+} from './patients.types.js'
 
 const select = {
   id: true,
@@ -131,6 +137,17 @@ export async function fileNumberTaken(
   })
   return count > 0
 }
+
+/**
+ * A new patient's row, for a module that creates one inside its own transaction (appointments
+ * creates the patient together with their first appointment).
+ */
+export const newPatientData = (
+  patient: PatientFields,
+): Prisma.PatientCreateWithoutAppointmentsInput => ({
+  ...patient,
+  dateOfBirth: patient.dateOfBirth ? toDbDate(patient.dateOfBirth) : null,
+})
 
 export type PatientsRepository = {
   findPage: (query: ListPatientsQuery) => Promise<{ items: PatientListItem[]; total: number }>

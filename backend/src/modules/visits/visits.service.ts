@@ -1,5 +1,3 @@
-import { toDateKey } from '../../../../shared/src/appointment-status.js'
-import { paymentChangeRefusal } from '../../../../shared/src/works.js'
 import { conflict, notFound, validationError } from '../../errors/app-error.js'
 import { ActivityActions, type ActivityLogger } from '../activity-logs/index.js'
 import { PAYMENT_REFUSALS } from '../works/index.js'
@@ -8,6 +6,8 @@ import type { CreateVisitBody } from './visits.schema.js'
 import {
   type AppointmentWorks,
   MAX_VISITS_PER_APPOINTMENT,
+  paymentChangeRefusal,
+  toDateKey,
   type VisitRefusal,
   visitRefusal,
   type VisitResult,

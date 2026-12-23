@@ -1,9 +1,12 @@
-import type { DoctorOption } from '../../../../shared/src/appointments.js'
-import { type PaymentType, toCents } from '../../../../shared/src/works.js'
 import { fromDbDate, pageArgs, prisma, toDbDate } from '../../database/index.js'
 import type { Prisma } from '../../generated/prisma/client.js'
 import { toPayment, toWork, workInclude } from '../works/index.js'
-import type { AccountingWorkRow } from './accounting.types.js'
+import {
+  type AccountingWorkRow,
+  type DoctorOption,
+  type PaymentType,
+  toCents,
+} from './accounting.types.js'
 
 /** Sum of one payment type on one day, in whole cents. */
 export type DaySum = { day: string; type: PaymentType; cents: number; count: number }

@@ -1,3 +1,4 @@
+import { dateOfKey, monthKey, parseMonthKey, toDateKey, toMonthKey } from '@shared/dates'
 import { useQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
@@ -17,16 +18,7 @@ import {
   getAccountingSummary,
 } from '@/services/accounting'
 
-import {
-  dateOf,
-  daysOfMonth,
-  monthKey,
-  monthsOfYear,
-  parseMonthKey,
-  thisMonthKey,
-  todayKey,
-  validMonthKey,
-} from '../accounting/calendar'
+import { daysOfMonth, monthsOfYear, validMonthKey } from '../accounting/calendar'
 import { accountingPeriodPath } from '../paths'
 import { formatPrice } from '../settings/price'
 
@@ -62,7 +54,7 @@ export function AccountingPage() {
   const month =
     requestedMonth && parseMonthKey(requestedMonth)[0] <= now.getFullYear()
       ? requestedMonth
-      : thisMonthKey(now)
+      : toMonthKey(now)
   // The carousel's arrows stay locked for now: the year is the one of the month shown.
   const year = parseMonthKey(month)[0]
 
@@ -80,7 +72,7 @@ export function AccountingPage() {
     })
 
   const monthNumber = parseMonthKey(month)[1]
-  const monthLabel = dateOf(month).toLocaleDateString(intl, { month: 'long', year: 'numeric' })
+  const monthLabel = dateOfKey(month).toLocaleDateString(intl, { month: 'long', year: 'numeric' })
 
   return (
     <PageContainer>
@@ -156,10 +148,10 @@ export function AccountingPage() {
                   key={key}
                   periodKey={key}
                   bucket={buckets.get(key)}
-                  isFuture={key > todayKey(now)}
-                  isCurrent={key === todayKey(now)}
-                  title={dateOf(key).toLocaleDateString(intl, { weekday: 'long' })}
-                  big={dateOf(key).toLocaleDateString(intl, { day: 'numeric' })}
+                  isFuture={key > toDateKey(now)}
+                  isCurrent={key === toDateKey(now)}
+                  title={dateOfKey(key).toLocaleDateString(intl, { weekday: 'long' })}
+                  big={dateOfKey(key).toLocaleDateString(intl, { day: 'numeric' })}
                 />
               ))}
             </ul>
@@ -172,10 +164,10 @@ export function AccountingPage() {
                   key={key}
                   periodKey={key}
                   bucket={buckets.get(key)}
-                  isFuture={key > thisMonthKey(now)}
-                  isCurrent={key === thisMonthKey(now)}
-                  title={dateOf(key).toLocaleDateString(intl, { year: 'numeric' })}
-                  big={dateOf(key).toLocaleDateString(intl, { month: 'long' })}
+                  isFuture={key > toMonthKey(now)}
+                  isCurrent={key === toMonthKey(now)}
+                  title={dateOfKey(key).toLocaleDateString(intl, { year: 'numeric' })}
+                  big={dateOfKey(key).toLocaleDateString(intl, { month: 'long' })}
                 />
               ))}
             </ul>

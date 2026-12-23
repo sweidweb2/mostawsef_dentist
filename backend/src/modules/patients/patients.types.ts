@@ -1,3 +1,8 @@
+export {
+  APPOINTMENT_STATUSES,
+  type AppointmentStatus,
+  toDateKey,
+} from '../../../../shared/src/appointment-status.js'
 export type {
   Patient,
   PatientBalance,

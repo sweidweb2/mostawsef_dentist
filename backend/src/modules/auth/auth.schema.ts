@@ -1,8 +1,10 @@
 import { z } from 'zod'
 
-export const roleSchema = z.enum(['SUPER', 'USER'])
+import { type Role, ROLES } from '../../../../shared/src/auth.js'
 
-export type RoleName = z.infer<typeof roleSchema>
+export const roleSchema = z.enum(ROLES)
+
+export type RoleName = Role
 
 export const registerBodySchema = z.object({
   email: z

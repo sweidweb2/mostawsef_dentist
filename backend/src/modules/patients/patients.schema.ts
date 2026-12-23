@@ -1,6 +1,5 @@
 import { z } from 'zod'
 
-import { toDateKey } from '../../../../shared/src/appointment-status.js'
 import { BLOOD_TYPES } from '../../../../shared/src/appointments.js'
 import { PATIENT_SORTS, type PatientSort } from '../../../../shared/src/patients.js'
 import {
@@ -12,7 +11,7 @@ import {
   optionalText,
 } from '../_shared/fields.schema.js'
 import { paginationQuerySchema } from '../_shared/pagination.schema.js'
-import { APPOINTMENT_STATUSES } from '../appointments/appointments.status.js'
+import { APPOINTMENT_STATUSES, toDateKey } from './patients.types.js'
 
 export const patientIdParamsSchema = idParamsSchema
 

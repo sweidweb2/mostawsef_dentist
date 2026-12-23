@@ -1,5 +1,7 @@
-import type { AppointmentStatus } from '../appointments/appointments.status.js'
+import type { AppointmentStatus } from '../../../../shared/src/appointment-status.js'
 
+export { emptyStatusCounts, localClock } from '../../../../shared/src/appointment-status.js'
+export { daysInMonth, shiftMonth } from '../../../../shared/src/dates.js'
 export type {
   Doctor,
   DoctorMonthStats,

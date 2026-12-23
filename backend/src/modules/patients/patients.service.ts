@@ -1,19 +1,19 @@
 import { toPage } from '../../../../shared/src/page.js'
 import { conflict, notFound } from '../../errors/app-error.js'
 import { ActivityActions, type ActivityLogger } from '../activity-logs/index.js'
-import { APPOINTMENT_STATUSES } from '../appointments/appointments.status.js'
 import type { PatientsRepository, VisitStats } from './patients.repository.js'
 import type {
   ListPatientsQuery,
   ListPatientVisitsQuery,
   UpdatePatientBody,
 } from './patients.schema.js'
-import type {
-  Patient,
-  PatientDetails,
-  PatientsPage,
-  PatientVisitsPage,
-  PatientVisitSummary,
+import {
+  APPOINTMENT_STATUSES,
+  type Patient,
+  type PatientDetails,
+  type PatientsPage,
+  type PatientVisitsPage,
+  type PatientVisitSummary,
 } from './patients.types.js'
 
 export type PatientsService = {

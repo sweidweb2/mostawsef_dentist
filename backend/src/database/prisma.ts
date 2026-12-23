@@ -1,5 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg'
 
+import { loadConfig } from '../config/index.js'
 import { PrismaClient } from '../generated/prisma/client.js'
 
 /**
@@ -11,7 +12,7 @@ const globalForPrisma = globalThis as typeof globalThis & {
 }
 
 function createPrismaClient(): PrismaClient {
-  const connectionString = process.env.DATABASE_URL
+  const connectionString = loadConfig().databaseUrl
   if (!connectionString) {
     throw new Error('DATABASE_URL is required to use Prisma Client')
   }

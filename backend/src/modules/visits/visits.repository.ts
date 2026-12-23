@@ -1,10 +1,3 @@
-import type { AppointmentStatus } from '../../../../shared/src/appointment-status.js'
-import type {
-  PaymentChange,
-  PaymentRefusal,
-  Work,
-  WorkItemInput,
-} from '../../../../shared/src/works.js'
 import { hasPrismaCode, prisma, PrismaErrorCodes } from '../../database/index.js'
 import {
   createWorkTx,
@@ -14,7 +7,15 @@ import {
   workInclude,
   writePaymentTx,
 } from '../works/index.js'
-import type { VisitPaymentInput, VisitRefusal } from './visits.types.js'
+import type {
+  AppointmentStatus,
+  PaymentChange,
+  PaymentRefusal,
+  VisitPaymentInput,
+  VisitRefusal,
+  Work,
+  WorkItemInput,
+} from './visits.types.js'
 
 /** What one save does: link an existing work or create one, plus an optional payment. */
 export type VisitPlan =

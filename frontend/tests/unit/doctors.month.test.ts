@@ -1,13 +1,7 @@
+import { daysInMonth, shiftMonth, toMonthKey } from '@shared/dates'
 import { describe, expect, it } from 'vitest'
 
-import {
-  countTicks,
-  daysInMonth,
-  dayTicks,
-  formatMonth,
-  shiftMonth,
-  toMonthKey,
-} from '../../src/features/clinic/doctors/month'
+import { countTicks, dayTicks, formatMonth } from '../../src/features/clinic/doctors/month'
 
 describe('doctors month helpers', () => {
   it('builds a local YYYY-MM key', () => {
@@ -17,6 +11,8 @@ describe('doctors month helpers', () => {
   it('shifts across year boundaries', () => {
     expect(shiftMonth('2026-12', 1)).toBe('2027-01')
     expect(shiftMonth('2026-01', -1)).toBe('2025-12')
+    expect(shiftMonth('2026-03', -15)).toBe('2024-12')
+    expect(shiftMonth('2026-03', 0)).toBe('2026-03')
   })
 
   it('knows month lengths, leap years included', () => {

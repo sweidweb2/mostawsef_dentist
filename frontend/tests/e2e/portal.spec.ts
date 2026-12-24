@@ -40,14 +40,14 @@ test.describe('portal: sidebar, sign-out & top loader', () => {
     await expect(sidebar).toHaveAttribute('data-state', 'expanded')
   })
 
-  test('the avatar menu has Sign out only', async ({ page }) => {
+  test('the avatar menu has Change password and Sign out', async ({ page }) => {
     await mockAuthApi(page)
     await page.goto('/login')
     await signIn(page)
 
     await page.getByRole('button', { name: 'Account menu' }).click()
 
-    await expect(page.getByRole('menuitem')).toHaveText(['Sign out'])
+    await expect(page.getByRole('menuitem')).toHaveText(['Change password', 'Sign out'])
   })
 
   test('signing out keeps a spinner up until the server answers', async ({ page }) => {

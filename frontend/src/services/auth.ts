@@ -1,4 +1,4 @@
-import type { AuthUser, LoginResponse, Role } from '@shared/auth'
+import type { AuthUser, LoginResponse, RecoveryResponse, Role, SetupStatus } from '@shared/auth'
 
 import { apiRequest, AUTH_COOKIE_REQUEST, type AuthTokens, refreshTokens } from './api'
 
@@ -29,6 +29,44 @@ export function register(input: {
     body: JSON.stringify(input),
     credentials: 'include',
     skipAuthRefresh: true,
+  })
+}
+
+/** Whether the owner still has to choose the admin password (first launch). */
+export function getSetupStatus() {
+  return apiRequest<SetupStatus>('/auth/setup', { skipAuthRefresh: true })
+}
+
+/** First launch: creates the admin account with the chosen password; signs in. */
+export function setupOwner(password: string) {
+  return apiRequest<RecoveryResponse>('/auth/setup', {
+    method: 'POST',
+    body: JSON.stringify({ password }),
+    credentials: 'include',
+    skipAuthRefresh: true,
+  })
+}
+
+/** Forgotten password: the recovery code sets a new one; answers with a new recovery code. */
+export function recoverPassword(input: {
+  email: string
+  recoveryCode: string
+  newPassword: string
+}) {
+  return apiRequest<RecoveryResponse>('/auth/recover', {
+    method: 'POST',
+    body: JSON.stringify(input),
+    credentials: 'include',
+    skipAuthRefresh: true,
+  })
+}
+
+/** Signed in: replace the password. Other sessions end; this one gets new tokens. */
+export function changePassword(input: { currentPassword: string; newPassword: string }) {
+  return apiRequest<AuthResponse>('/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify(input),
+    credentials: 'include',
   })
 }
 

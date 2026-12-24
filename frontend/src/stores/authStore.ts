@@ -24,6 +24,15 @@ type AuthState = {
     firstName?: string
     lastName?: string
   }) => Promise<void>
+  /** First launch: creates the admin account; resolves with the one-time recovery code. */
+  setupOwner: (password: string) => Promise<string>
+  /** Forgotten password; resolves with the new recovery code. */
+  recoverPassword: (input: {
+    email: string
+    recoveryCode: string
+    newPassword: string
+  }) => Promise<string>
+  changePassword: (input: { currentPassword: string; newPassword: string }) => Promise<void>
   logout: () => Promise<void>
 }
 
@@ -51,6 +60,20 @@ export const useAuthStore = create<AuthState>()(
       async register(input) {
         const result = await authApi.register(input)
         set({ user: result.user, tokens: result.tokens })
+      },
+      async setupOwner(password) {
+        const result = await authApi.setupOwner(password)
+        set({ user: result.user, tokens: result.tokens })
+        return result.recoveryCode
+      },
+      async recoverPassword(input) {
+        const result = await authApi.recoverPassword(input)
+        set({ user: result.user, tokens: result.tokens })
+        return result.recoveryCode
+      },
+      async changePassword(input) {
+        const result = await authApi.changePassword(input)
+        set({ tokens: result.tokens })
       },
       async logout() {
         try {

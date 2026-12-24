@@ -22,11 +22,26 @@ const TOKENS = { accessToken: 'e2e-access' }
 type MockAuthOptions = {
   /** Hold the logout response until `releaseLogout()` is called. */
   holdLogout?: boolean
+  /** First launch: no admin account yet (`GET /auth/setup` says so). */
+  needsSetup?: boolean
 }
+
+/** The fixed admin email (`OWNER_EMAIL`) and the codes the fake API hands out / accepts. */
+export const SETUP_EMAIL = 'asweid657@gmail.com'
+export const RECOVERY_CODE = 'K7QM-3XRT-9PWA-HC4N'
+export const NEW_RECOVERY_CODE = 'B8ZN-4YSU-2QXB-JD5P'
 
 export async function mockAuthApi(page: Page, options: MockAuthOptions = {}) {
   /** `logout` / `refresh`: the CSRF header each call carried. */
-  const calls = { login: 0, logout: [] as string[], refresh: [] as string[] }
+  const calls = {
+    login: 0,
+    logout: [] as string[],
+    refresh: [] as string[],
+    setup: [] as Array<{ password: string }>,
+    recover: [] as Array<{ email: string; recoveryCode: string; newPassword: string }>,
+    changePassword: [] as Array<{ currentPassword: string; newPassword: string }>,
+  }
+  let needsSetup = options.needsSetup ?? false
   let releaseLogout: () => void = () => {}
   const logoutReleased = new Promise<void>((resolve) => (releaseLogout = resolve))
 
@@ -52,6 +67,51 @@ export async function mockAuthApi(page: Page, options: MockAuthOptions = {}) {
   await page.route('**/api/v1/auth/refresh', async (route: Route) => {
     calls.refresh.push((await route.request().headerValue('x-requested-with')) ?? '')
     await route.fulfill({ json: { accessToken: 'e2e-access-renewed' } })
+  })
+
+  await page.route('**/api/v1/auth/setup', async (route: Route) => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({ json: { needsSetup, email: SETUP_EMAIL } })
+      return
+    }
+    calls.setup.push(route.request().postDataJSON() as { password: string })
+    needsSetup = false
+    await route.fulfill({
+      status: 201,
+      json: {
+        user: { ...OWNER.user, email: SETUP_EMAIL },
+        tokens: TOKENS,
+        recoveryCode: RECOVERY_CODE,
+      },
+    })
+  })
+
+  await page.route('**/api/v1/auth/recover', async (route: Route) => {
+    const body = route.request().postDataJSON() as (typeof calls.recover)[number]
+    calls.recover.push(body)
+    if (body.recoveryCode.toUpperCase().replace(/[\s-]/g, '') !== RECOVERY_CODE.replace(/-/g, '')) {
+      await route.fulfill({
+        status: 401,
+        json: { code: 'INVALID_RECOVERY_CODE', message: 'Invalid email or recovery code' },
+      })
+      return
+    }
+    await route.fulfill({
+      json: { user: OWNER.user, tokens: TOKENS, recoveryCode: NEW_RECOVERY_CODE },
+    })
+  })
+
+  await page.route('**/api/v1/auth/change-password', async (route: Route) => {
+    const body = route.request().postDataJSON() as (typeof calls.changePassword)[number]
+    calls.changePassword.push(body)
+    if (body.currentPassword !== OWNER.password) {
+      await route.fulfill({
+        status: 403,
+        json: { code: 'WRONG_PASSWORD', message: 'The current password is not correct' },
+      })
+      return
+    }
+    await route.fulfill({ json: { user: OWNER.user, tokens: TOKENS } })
   })
 
   return { calls, releaseLogout }

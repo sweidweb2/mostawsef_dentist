@@ -1,6 +1,13 @@
 import { expect, test } from '@playwright/test'
 
-import { mockAuthApi, signIn } from './helpers/mockApi'
+import {
+  mockAuthApi,
+  NEW_RECOVERY_CODE,
+  OWNER,
+  RECOVERY_CODE,
+  SETUP_EMAIL,
+  signIn,
+} from './helpers/mockApi'
 
 /** Sign-in page + route guards. */
 test.describe('auth: sign-in & guards', () => {
@@ -10,6 +17,10 @@ test.describe('auth: sign-in & guards', () => {
       if (msg.type() === 'error') errors.push(msg.text())
     })
     page.on('pageerror', (err) => errors.push(err.message))
+    // Sign-in asks whether the admin account still has to be set up.
+    await page.route('**/api/v1/auth/setup', (route) =>
+      route.fulfill({ json: { needsSetup: false, email: 'admin@clinic.test' } }),
+    )
 
     await page.goto('/')
 
@@ -130,5 +141,104 @@ test.describe('auth: sign-in & guards', () => {
   test('unknown routes show the 404 page', async ({ page }) => {
     await page.goto('/does-not-exist')
     await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible()
+  })
+})
+
+/** First launch (admin password), forgotten password (recovery code), change password. */
+test.describe('auth: admin password', () => {
+  test('first launch: sign-in leads to setup, which shows a one-time recovery code', async ({
+    page,
+  }) => {
+    const api = await mockAuthApi(page, { needsSetup: true })
+    await page.goto('/login')
+
+    await expect(page).toHaveURL(/\/setup$/)
+    await expect(page.getByRole('heading', { name: 'Set admin password' })).toBeVisible()
+    await expect(page.getByLabel('Email')).toHaveValue(SETUP_EMAIL)
+
+    await page.getByLabel('Password', { exact: true }).fill('chosen-pass')
+    await page.getByLabel('Confirm password', { exact: true }).fill('other-pass')
+    await page.getByRole('button', { name: 'Create admin account' }).click()
+    await expect(page.getByText('The passwords do not match')).toBeVisible()
+    expect(api.calls.setup).toHaveLength(0)
+
+    await page.getByLabel('Confirm password', { exact: true }).fill('chosen-pass')
+    await page.getByRole('button', { name: 'Create admin account' }).click()
+
+    await expect(page.getByRole('heading', { name: 'Admin account ready' })).toBeVisible()
+    await expect(page.getByTestId('recovery-code')).toHaveText(RECOVERY_CODE)
+    expect(api.calls.setup).toEqual([{ password: 'chosen-pass' }])
+
+    const proceed = page.getByRole('button', { name: 'Continue' })
+    await expect(proceed).toBeDisabled()
+    await page.getByRole('checkbox', { name: 'I wrote the recovery code down' }).click()
+    await proceed.click()
+
+    await expect(page).toHaveURL(/\/dashboard$/)
+  })
+
+  test('once the admin account exists, setup sends to sign-in', async ({ page }) => {
+    await mockAuthApi(page)
+    await page.goto('/setup')
+
+    await expect(page).toHaveURL(/\/login$/)
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  })
+
+  test('forgot password: the recovery code sets a new password and gives a new code', async ({
+    page,
+  }) => {
+    const api = await mockAuthApi(page)
+    await page.goto('/login')
+    await page.getByRole('link', { name: 'Forgot password?' }).click()
+
+    await expect(page.getByRole('heading', { name: 'Reset password' })).toBeVisible()
+    await expect(page.getByLabel('Email')).toHaveValue(SETUP_EMAIL)
+
+    await page.getByLabel('Recovery code').fill('WRON-GCOD-EWRO-NGGG')
+    await page.getByLabel('New password', { exact: true }).fill('brand-new-pass')
+    await page.getByLabel('Confirm new password').fill('brand-new-pass')
+    await page.getByRole('button', { name: 'Set new password' }).click()
+    await expect(page.getByText('Invalid email or recovery code')).toBeVisible()
+
+    await page.getByLabel('Recovery code').fill(RECOVERY_CODE.toLowerCase())
+    await page.getByRole('button', { name: 'Set new password' }).click()
+
+    await expect(page.getByRole('heading', { name: 'Password changed' })).toBeVisible()
+    await expect(page.getByTestId('recovery-code')).toHaveText(NEW_RECOVERY_CODE)
+    expect(api.calls.recover.at(-1)).toMatchObject({
+      email: SETUP_EMAIL,
+      newPassword: 'brand-new-pass',
+    })
+    await page.getByRole('checkbox', { name: 'I wrote the recovery code down' }).click()
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await expect(page).toHaveURL(/\/dashboard$/)
+  })
+
+  test('change password from the account menu', async ({ page }) => {
+    const api = await mockAuthApi(page)
+    await page.goto('/login')
+    await signIn(page)
+    await expect(page).toHaveURL(/\/dashboard$/)
+
+    await page.getByRole('button', { name: 'Account menu' }).click()
+    await page.getByRole('menuitem', { name: 'Change password' }).click()
+    await expect(page.getByRole('heading', { name: 'Change password' })).toBeVisible()
+
+    await page.getByLabel('Current password').fill('not-it')
+    await page.getByLabel('New password', { exact: true }).fill('brand-new-pass')
+    await page.getByLabel('Confirm new password').fill('brand-new-pass')
+    await page.getByRole('button', { name: 'Change password' }).click()
+    await expect(page.getByText('The current password is not correct')).toBeVisible()
+
+    await page.getByLabel('Current password').fill(OWNER.password)
+    await page.getByRole('button', { name: 'Change password' }).click()
+
+    await expect(page.getByText('Password changed')).toBeVisible()
+    await expect(page.getByLabel('Current password')).toHaveValue('')
+    expect(api.calls.changePassword.at(-1)).toEqual({
+      currentPassword: OWNER.password,
+      newPassword: 'brand-new-pass',
+    })
   })
 })

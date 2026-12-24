@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { normalizeRecoveryCode } from '../../src/modules/auth/auth.recovery.js'
 import type {
   AuthRepository,
   AuthUserRecord,
@@ -65,6 +66,8 @@ describe('auth.service', () => {
       findById: vi.fn(),
       createUserWithProfile: vi.fn(),
       createFirstUser: vi.fn(),
+      countUsers: vi.fn(async () => 0),
+      updateCredentials: vi.fn(async () => true),
       saveRefreshToken: vi.fn(),
       findRefreshToken: vi.fn(),
       revokeRefreshToken: vi.fn(async () => true),
@@ -244,6 +247,151 @@ describe('auth.service', () => {
       const service = createAuthService(repository, openConfig)
       await expect(service.logout('bad')).resolves.toBeUndefined()
       expect(repository.revokeRefreshToken).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('first-run setup', () => {
+    it('reports setup needed only while no user exists, with the owner email', async () => {
+      const service = createAuthService(repository, closedConfig)
+
+      await expect(service.getSetupStatus()).resolves.toEqual({
+        needsSetup: true,
+        email: 'asweid657@gmail.com',
+      })
+      vi.mocked(repository.countUsers).mockResolvedValue(1)
+      await expect(service.getSetupStatus()).resolves.toMatchObject({ needsSetup: false })
+    })
+
+    it('creates the SUPER owner with the fixed email and returns a one-time recovery code', async () => {
+      vi.mocked(repository.createFirstUser).mockImplementation(async (input) =>
+        makeUser({ email: input.email, role: input.role, passwordHash: input.passwordHash }),
+      )
+      const service = createAuthService(repository, closedConfig)
+
+      const result = await service.setupOwner({ password: 'chosen-pass' })
+
+      expect(result.user).toMatchObject({ email: 'asweid657@gmail.com', role: 'SUPER' })
+      expect(result.tokens.accessToken).toBe('access-token')
+      expect(result.recoveryCode).toMatch(/^[A-Z2-9]{4}(-[A-Z2-9]{4}){3}$/)
+      const input = vi.mocked(repository.createFirstUser).mock.calls[0]![0]
+      expect(input).toMatchObject({
+        email: 'asweid657@gmail.com',
+        role: 'SUPER',
+        passwordHash: 'hash:chosen-pass',
+        // Only the hash of the code is stored, never the code itself.
+        recoveryCodeHash: `hash:${normalizeRecoveryCode(result.recoveryCode)}`,
+      })
+    })
+
+    it('refuses once the owner exists', async () => {
+      vi.mocked(repository.createFirstUser).mockResolvedValue(null)
+      const service = createAuthService(repository, closedConfig)
+
+      await expect(service.setupOwner({ password: 'chosen-pass' })).rejects.toMatchObject({
+        status: 409,
+        code: 'SETUP_ALREADY_DONE',
+      })
+      expect(repository.saveRefreshToken).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('change password', () => {
+    it('with the right current password: saves the new one and ends the other sessions', async () => {
+      vi.mocked(repository.findById).mockResolvedValue(makeUser())
+      const service = createAuthService(repository, closedConfig)
+
+      const result = await service.changePassword('user-1', {
+        currentPassword: 'secret123',
+        newPassword: 'new-secret',
+      })
+
+      expect(repository.updateCredentials).toHaveBeenCalledWith('user-1', {
+        passwordHash: 'hash:new-secret',
+      })
+      expect(repository.revokeAllRefreshTokens).toHaveBeenCalledWith('user-1')
+      expect(result.tokens.accessToken).toBe('access-token')
+    })
+
+    it('with a wrong current password: 403 WRONG_PASSWORD and nothing changes', async () => {
+      vi.mocked(repository.findById).mockResolvedValue(makeUser())
+      const service = createAuthService(repository, closedConfig)
+
+      await expect(
+        service.changePassword('user-1', { currentPassword: 'nope', newPassword: 'new-secret' }),
+      ).rejects.toMatchObject({ status: 403, code: 'WRONG_PASSWORD' })
+      expect(repository.updateCredentials).not.toHaveBeenCalled()
+      expect(repository.revokeAllRefreshTokens).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('password recovery', () => {
+    const withCode = () => makeUser({ recoveryCodeHash: 'hash:ABCD2345EFGH6789' })
+
+    it('a valid code (any case, spaces or dashes) sets the new password and replaces the code', async () => {
+      vi.mocked(repository.findByEmail).mockResolvedValue(withCode())
+      const service = createAuthService(repository, closedConfig)
+
+      const result = await service.recoverPassword({
+        email: 'user@example.com',
+        recoveryCode: 'abcd-2345 efgh-6789',
+        newPassword: 'brand-new-pass',
+      })
+
+      expect(repository.updateCredentials).toHaveBeenCalledWith(
+        'user-1',
+        {
+          passwordHash: 'hash:brand-new-pass',
+          recoveryCodeHash: `hash:${normalizeRecoveryCode(result.recoveryCode)}`,
+        },
+        'hash:ABCD2345EFGH6789',
+      )
+      expect(result.recoveryCode).not.toBe('ABCD-2345-EFGH-6789')
+      expect(repository.revokeAllRefreshTokens).toHaveBeenCalledWith('user-1')
+      expect(result.tokens.accessToken).toBe('access-token')
+    })
+
+    it('a wrong code: 401 INVALID_RECOVERY_CODE and nothing changes', async () => {
+      vi.mocked(repository.findByEmail).mockResolvedValue(withCode())
+      const service = createAuthService(repository, closedConfig)
+
+      await expect(
+        service.recoverPassword({
+          email: 'user@example.com',
+          recoveryCode: 'WRON-GCOD-EWRO-NGGG',
+          newPassword: 'brand-new-pass',
+        }),
+      ).rejects.toMatchObject({ status: 401, code: 'INVALID_RECOVERY_CODE' })
+      expect(repository.updateCredentials).not.toHaveBeenCalled()
+    })
+
+    it('an unknown email answers like a wrong code (still spends a hash check)', async () => {
+      vi.mocked(repository.findByEmail).mockResolvedValue(null)
+      const service = createAuthService(repository, closedConfig)
+
+      await expect(
+        service.recoverPassword({
+          email: 'ghost@example.com',
+          recoveryCode: 'ABCD-2345-EFGH-6789',
+          newPassword: 'brand-new-pass',
+        }),
+      ).rejects.toMatchObject({ status: 401, code: 'INVALID_RECOVERY_CODE' })
+      expect(verifyAgainstDummyHash).toHaveBeenCalled()
+    })
+
+    it('a code already used by a concurrent recovery is refused', async () => {
+      vi.mocked(repository.findByEmail).mockResolvedValue(withCode())
+      vi.mocked(repository.updateCredentials).mockResolvedValue(false)
+      const service = createAuthService(repository, closedConfig)
+
+      await expect(
+        service.recoverPassword({
+          email: 'user@example.com',
+          recoveryCode: 'ABCD-2345-EFGH-6789',
+          newPassword: 'brand-new-pass',
+        }),
+      ).rejects.toMatchObject({ status: 401 })
+      expect(repository.revokeAllRefreshTokens).not.toHaveBeenCalled()
+      expect(repository.saveRefreshToken).not.toHaveBeenCalled()
     })
   })
 })

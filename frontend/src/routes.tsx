@@ -37,6 +37,23 @@ export const routes: RouteObject[] = [
     children: [
       { path: '/login', loader: guestOnlyLoader, element: <LoginPage /> },
       {
+        // First launch: the owner chooses the admin password (then the page sends to sign-in).
+        path: '/setup',
+        loader: guestOnlyLoader,
+        lazy: async () => {
+          const { SetupPage } = await import('@/features/auth/SetupPage')
+          return { Component: SetupPage }
+        },
+      },
+      {
+        path: '/recover',
+        loader: guestOnlyLoader,
+        lazy: async () => {
+          const { RecoverPage } = await import('@/features/auth/RecoverPage')
+          return { Component: RecoverPage }
+        },
+      },
+      {
         path: '/',
         loader: requireAuthLoader,
         lazy: async () => {
@@ -50,6 +67,13 @@ export const routes: RouteObject[] = [
             lazy: async () => {
               const { DashboardPage } = await import('@/features/dashboard/DashboardPage')
               return { Component: DashboardPage }
+            },
+          },
+          {
+            path: 'account/password',
+            lazy: async () => {
+              const { ChangePasswordPage } = await import('@/features/auth/ChangePasswordPage')
+              return { Component: ChangePasswordPage }
             },
           },
           {

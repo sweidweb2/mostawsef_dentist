@@ -6,6 +6,8 @@ export type AuthUserRecord = {
   id: string
   email: string
   passwordHash: string
+  /** Hash of the one-time password-recovery code; null when none was issued. */
+  recoveryCodeHash?: string | null
   role: Role
   status: UserStatus
   profile: {
@@ -18,6 +20,7 @@ export type AuthUserRecord = {
 export type CreateAuthUserInput = {
   email: string
   passwordHash: string
+  recoveryCodeHash?: string
   role: Role
   firstName?: string
   lastName?: string
@@ -36,6 +39,16 @@ export type AuthRepository = {
   createUserWithProfile: (input: CreateAuthUserInput) => Promise<AuthUserRecord>
   /** Creates the user only while the users table is empty (first-run setup); null otherwise. */
   createFirstUser: (input: CreateAuthUserInput) => Promise<AuthUserRecord | null>
+  countUsers: () => Promise<number>
+  /**
+   * Replaces the password (and the recovery code, when given). With expectedRecoveryCodeHash
+   * it only applies while that code is still the current one (a code works once); false otherwise.
+   */
+  updateCredentials: (
+    userId: string,
+    data: { passwordHash: string; recoveryCodeHash?: string },
+    expectedRecoveryCodeHash?: string,
+  ) => Promise<boolean>
   saveRefreshToken: (input: { id: string; userId: string; expiresAt: Date }) => Promise<void>
   findRefreshToken: (id: string) => Promise<RefreshTokenRecord | null>
   /** Marks one token revoked; false when it was already revoked (lost a rotation race). */
@@ -55,6 +68,7 @@ function userCreateData(input: CreateAuthUserInput) {
   return {
     email: input.email,
     passwordHash: input.passwordHash,
+    recoveryCodeHash: input.recoveryCodeHash ?? null,
     role: input.role,
     profile: {
       create: {
@@ -105,6 +119,21 @@ export function createAuthRepository(): AuthRepository {
           return null
         throw error
       }
+    },
+
+    async countUsers() {
+      return prisma.user.count()
+    },
+
+    async updateCredentials(userId, data, expectedRecoveryCodeHash) {
+      const result = await prisma.user.updateMany({
+        where: {
+          id: userId,
+          ...(expectedRecoveryCodeHash ? { recoveryCodeHash: expectedRecoveryCodeHash } : {}),
+        },
+        data,
+      })
+      return result.count === 1
     },
 
     async saveRefreshToken(input) {

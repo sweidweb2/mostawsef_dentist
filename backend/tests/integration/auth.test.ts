@@ -246,4 +246,68 @@ describe.skipIf(!hasDb)('auth API (integration)', () => {
       expect(results.filter((res) => res.status === 403)).toHaveLength(2)
     })
   })
+
+  it('first-run setup, change password and recovery with the one-time code', async () => {
+    const app = createApp({ config })
+    const owner = 'asweid657@gmail.com'
+
+    expect((await request(app).get('/api/v1/auth/setup')).body).toEqual({
+      needsSetup: true,
+      email: owner,
+    })
+
+    const setup = await request(app).post('/api/v1/auth/setup').send({ password: 'first-pass' })
+    expect(setup.status).toBe(201)
+    expect(setup.body.user).toMatchObject({ email: owner, role: 'SUPER' })
+    const firstCode = setup.body.recoveryCode as string
+    expect(firstCode).toMatch(/^[A-Z2-9]{4}(-[A-Z2-9]{4}){3}$/)
+    refreshCookieOf(setup)
+
+    // Setup works once.
+    expect((await request(app).get('/api/v1/auth/setup')).body.needsSetup).toBe(false)
+    const again = await request(app).post('/api/v1/auth/setup').send({ password: 'other-pass' })
+    expect(again.status).toBe(409)
+
+    // Change password: needs a session and the right current password.
+    const bearer = `Bearer ${setup.body.tokens.accessToken as string}`
+    expect(
+      (
+        await request(app)
+          .post('/api/v1/auth/change-password')
+          .send({ currentPassword: 'first-pass', newPassword: 'second-pass' })
+      ).status,
+    ).toBe(401)
+    const wrong = await request(app)
+      .post('/api/v1/auth/change-password')
+      .set('Authorization', bearer)
+      .send({ currentPassword: 'nope', newPassword: 'second-pass' })
+    expect(wrong.status).toBe(403)
+    const changed = await request(app)
+      .post('/api/v1/auth/change-password')
+      .set('Authorization', bearer)
+      .send({ currentPassword: 'first-pass', newPassword: 'second-pass' })
+    expect(changed.status).toBe(200)
+    // The session from before the change can no longer be renewed.
+    expect((await authCall(app, 'refresh', refreshCookieOf(setup))).status).toBe(401)
+
+    // Recovery: the code (typed loosely) sets a new password once.
+    const recover = await request(app)
+      .post('/api/v1/auth/recover')
+      .send({
+        email: owner,
+        recoveryCode: firstCode.toLowerCase().replaceAll('-', ' '),
+        newPassword: 'third-pass',
+      })
+    expect(recover.status).toBe(200)
+    expect(recover.body.recoveryCode).not.toBe(firstCode)
+    const reuse = await request(app)
+      .post('/api/v1/auth/recover')
+      .send({ email: owner, recoveryCode: firstCode, newPassword: 'fourth-pass' })
+    expect(reuse.status).toBe(401)
+
+    const login = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: owner, password: 'third-pass' })
+    expect(login.status).toBe(200)
+  })
 })

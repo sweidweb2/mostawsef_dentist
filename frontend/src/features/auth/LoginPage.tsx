@@ -11,6 +11,7 @@ import { CLINIC_HOME } from '@/features/clinic/paths'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { APP_NAME } from '@/lib/appConfig'
 import { type FieldErrors, parseForm } from '@/lib/form'
+import { getSetupStatus } from '@/services/auth'
 import { toastApiError } from '@/services/toast'
 import { useAuthStore } from '@/stores/authStore'
 
@@ -35,6 +36,22 @@ export function LoginPage() {
   useEffect(() => {
     void loadLoginSchema()
   }, [])
+
+  // First launch: no admin account yet → its owner chooses the password first.
+  useEffect(() => {
+    let isCurrent = true
+    getSetupStatus()
+      .then((status) => {
+        if (isCurrent && status.needsSetup) navigate('/setup', { replace: true })
+      })
+      .catch((error: unknown) => {
+        // Server unreachable: stay on sign-in, whose own submit reports the problem.
+        console.warn('setup status check failed', error)
+      })
+    return () => {
+      isCurrent = false
+    }
+  }, [navigate])
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -89,6 +106,9 @@ export function LoginPage() {
               onChange={(e) => setValues((prev) => ({ ...prev, password: e.target.value }))}
             />
             <FieldError>{fieldErrors.password}</FieldError>
+            <Link to="/recover" className="w-fit text-xs text-muted-foreground hover:underline">
+              Forgot password?
+            </Link>
           </Field>
         </FieldGroup>
 

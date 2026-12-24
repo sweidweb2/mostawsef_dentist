@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { LogOut } from 'lucide-react'
+import { KeyRound, LogOut } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 
 import { InlineSpinner } from '@/components/feedback/async-state'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -22,6 +23,7 @@ import { userInitials } from '../userInitials'
 export function UserMenu() {
   const user = useAuthStore((s) => s.user)
   const logout = useAuthStore((s) => s.logout)
+  const navigate = useNavigate()
   const [isSigningOut, setIsSigningOut] = useState(false)
 
   async function onSignOut() {
@@ -49,6 +51,10 @@ export function UserMenu() {
           </Avatar>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-40">
+          <DropdownMenuItem onClick={() => navigate('/account/password')}>
+            <KeyRound />
+            Change password
+          </DropdownMenuItem>
           <DropdownMenuItem disabled={isSigningOut} onClick={() => void onSignOut()}>
             <LogOut />
             Sign out

@@ -1,10 +1,18 @@
+import { OWNER_EMAIL } from '../../../../shared/src/auth.js'
 import type { AppConfig } from '../../config/index.js'
 import { conflict, forbidden, unauthorized } from '../../errors/app-error.js'
 import { ErrorCodes } from '../../errors/error-codes.js'
 import { getLogger } from '../../logging/index.js'
 import { ActivityActions, type ActivityLogger } from '../activity-logs/index.js'
+import { generateRecoveryCode, normalizeRecoveryCode } from './auth.recovery.js'
 import type { AuthRepository, AuthUserRecord } from './auth.repository.js'
-import type { LoginBody, RegisterBody } from './auth.schema.js'
+import type {
+  ChangePasswordBody,
+  LoginBody,
+  RecoverBody,
+  RegisterBody,
+  SetupBody,
+} from './auth.schema.js'
 import type { RoleName } from './auth.schema.js'
 import {
   hashPassword,
@@ -14,11 +22,25 @@ import {
   verifyPassword,
   verifyRefreshToken,
 } from './auth.tokens.js'
-import type { AuthTokens, AuthUserDto, LoginResult } from './auth.types.js'
+import type {
+  AuthTokens,
+  AuthUserDto,
+  LoginResult,
+  RecoveryResult,
+  SetupStatus,
+} from './auth.types.js'
 
 export type AuthService = {
   register: (input: RegisterBody) => Promise<LoginResult>
   login: (input: LoginBody) => Promise<LoginResult>
+  /** Whether the owner account still has to be created (no user exists yet). */
+  getSetupStatus: () => Promise<SetupStatus>
+  /** First run: creates the owner (SUPER, `OWNER_EMAIL`) with the password they chose. */
+  setupOwner: (input: SetupBody) => Promise<RecoveryResult>
+  /** Signed-in user changes their password; every other session of theirs ends. */
+  changePassword: (userId: string, input: ChangePasswordBody) => Promise<LoginResult>
+  /** Forgotten password: the one-time recovery code sets a new password and issues a new code. */
+  recoverPassword: (input: RecoverBody) => Promise<RecoveryResult>
   /** Rotates the refresh token (from the cookie). */
   refreshTokens: (refreshToken: string | null) => Promise<AuthTokens>
   /** Revokes the refresh token (from the cookie), if any. */
@@ -43,6 +65,14 @@ function toUserDto(user: AuthUserRecord): AuthUserDto {
 }
 
 const invalidRefresh = () => unauthorized('Invalid or expired refresh token')
+const invalidRecovery = () =>
+  unauthorized('Invalid email or recovery code', ErrorCodes.INVALID_RECOVERY_CODE)
+
+/** A new recovery code and the hash that is stored for it. */
+async function newRecoveryCode(): Promise<{ code: string; hash: string }> {
+  const code = generateRecoveryCode()
+  return { code, hash: await hashPassword(normalizeRecoveryCode(code)) }
+}
 
 export function createAuthService(
   repository: AuthRepository,
@@ -137,6 +167,94 @@ export function createAuthService(
 
       await recordActivity(user.id, ActivityActions.AUTH_LOGIN)
       return { user: toUserDto(user), tokens: await issueTokens(user) }
+    },
+
+    async getSetupStatus() {
+      return { needsSetup: (await repository.countUsers()) === 0, email: OWNER_EMAIL }
+    },
+
+    async setupOwner(input) {
+      const [passwordHash, recovery] = await Promise.all([
+        hashPassword(input.password),
+        newRecoveryCode(),
+      ])
+      const owner = await repository.createFirstUser({
+        email: OWNER_EMAIL,
+        passwordHash,
+        recoveryCodeHash: recovery.hash,
+        role: 'SUPER',
+      })
+      if (!owner) {
+        throw conflict(
+          'The admin account is already set up. Sign in instead.',
+          ErrorCodes.SETUP_ALREADY_DONE,
+        )
+      }
+      await recordActivity(owner.id, ActivityActions.AUTH_SETUP)
+      return {
+        user: toUserDto(owner),
+        tokens: await issueTokens(owner),
+        recoveryCode: recovery.code,
+      }
+    },
+
+    async changePassword(userId, input) {
+      const user = await repository.findById(userId)
+      if (!user || user.status !== 'ACTIVE') throw unauthorized()
+      if (!(await verifyPassword(input.currentPassword, user.passwordHash))) {
+        await recordActivity(user.id, ActivityActions.AUTH_PASSWORD_CHANGE, {
+          reason: 'wrong-password',
+        })
+        throw forbidden('The current password is not correct', ErrorCodes.WRONG_PASSWORD)
+      }
+
+      await repository.updateCredentials(user.id, {
+        passwordHash: await hashPassword(input.newPassword),
+      })
+      // Sessions opened with the old password end; this one continues with new tokens.
+      await repository.revokeAllRefreshTokens(user.id)
+      await recordActivity(user.id, ActivityActions.AUTH_PASSWORD_CHANGE)
+      return { user: toUserDto(user), tokens: await issueTokens(user) }
+    },
+
+    async recoverPassword(input) {
+      const user = await repository.findByEmail(input.email)
+      const code = normalizeRecoveryCode(input.recoveryCode)
+      const storedHash = user?.recoveryCodeHash ?? null
+      const ok = storedHash
+        ? await verifyPassword(code, storedHash)
+        : await verifyAgainstDummyHash(code)
+      if (!user || !storedHash || !ok || user.status !== 'ACTIVE') {
+        const reason = !user
+          ? 'unknown-email'
+          : !storedHash
+            ? 'no-recovery-code'
+            : !ok
+              ? 'wrong-code'
+              : 'inactive-account'
+        await recordActivity(user?.id ?? null, ActivityActions.AUTH_PASSWORD_RECOVER, { reason })
+        throw invalidRecovery()
+      }
+
+      const [passwordHash, recovery] = await Promise.all([
+        hashPassword(input.newPassword),
+        newRecoveryCode(),
+      ])
+      // The code works once: a second, concurrent use of it finds it already replaced.
+      const updated = await repository.updateCredentials(
+        user.id,
+        { passwordHash, recoveryCodeHash: recovery.hash },
+        storedHash,
+      )
+      if (!updated) throw invalidRecovery()
+
+      await repository.revokeAllRefreshTokens(user.id)
+      await recordActivity(user.id, ActivityActions.AUTH_PASSWORD_RECOVER)
+      return {
+        user: toUserDto(user),
+        tokens: await issueTokens(user),
+        recoveryCode: recovery.code,
+      }
     },
 
     async refreshTokens(refreshToken) {

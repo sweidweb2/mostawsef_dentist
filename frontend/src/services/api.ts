@@ -108,6 +108,8 @@ export function bindAuthSession(bridge: AuthSessionBridge): void {
 const SKIP_REFRESH_PATHS = new Set([
   '/auth/login',
   '/auth/register',
+  '/auth/setup',
+  '/auth/recover',
   '/auth/refresh',
   '/auth/logout',
 ])

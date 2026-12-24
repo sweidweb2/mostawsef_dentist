@@ -29,3 +29,24 @@ export type LoginResponse = {
   user: AuthUser
   tokens: { accessToken: string }
 }
+
+/**
+ * The clinic owner's (only) admin account. The app creates it on first launch; its password is
+ * never in the code — the owner chooses it once on the setup screen.
+ */
+export const OWNER_EMAIL = 'asweid657@gmail.com'
+
+/** Minimum length of an account password (setup, change, recovery). */
+export const PASSWORD_MIN_LENGTH = 8
+
+/** `GET /auth/setup`: whether the owner still has to choose a password. */
+export type SetupStatus = {
+  needsSetup: boolean
+  email: string
+}
+
+/**
+ * Answer of first-run setup and of password recovery: a signed-in session plus a new one-time
+ * recovery code, shown once (only its hash is stored).
+ */
+export type RecoveryResponse = LoginResponse & { recoveryCode: string }

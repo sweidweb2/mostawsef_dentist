@@ -46,27 +46,79 @@ function githubToken() {
   return gh.status === 0 ? gh.stdout.trim() || null : null
 }
 
-/** Tags of the repo's releases, drafts included when the token may see them. */
-async function releaseTags(token) {
-  const url = `https://api.github.com/repos/${feed.owner}/${feed.repo}/releases?per_page=100`
+const RELEASES_URL = `https://api.github.com/repos/${feed.owner}/${feed.repo}/releases`
+
+/** A GitHub REST call on the repo's releases; fails the script with `what` on any error. */
+async function githubReleases(token, what, { method = 'GET', query = '', body } = {}) {
   const headers = {
     Accept: 'application/vnd.github+json',
     'User-Agent': `${productName}-packager`,
     'X-GitHub-Api-Version': '2022-11-28',
   }
   if (token) headers.Authorization = `Bearer ${token}`
+  if (body) headers['Content-Type'] = 'application/json'
   let response
   try {
-    response = await fetch(url, { headers })
+    response = await fetch(`${RELEASES_URL}${query}`, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    })
   } catch (error) {
-    fail(`Cannot reach GitHub to read the latest release (${error.message}). Check the internet.`)
+    fail(`Cannot reach GitHub to ${what} (${error.message}). Check the internet.`)
   }
-  if (!response.ok) fail(`GitHub answered ${response.status} when listing releases (${url})`)
-  const releases = await response.json()
+  if (!response.ok) fail(`GitHub answered ${response.status} when trying to ${what}`)
+  return response.json()
+}
+
+/** Tags of the repo's releases, drafts included when the token may see them. */
+async function releaseTags(token) {
+  const releases = await githubReleases(token, 'read the latest release', {
+    query: '?per_page=100',
+  })
   return releases.map((release) => release.tag_name)
 }
 
-function electronBuilder(version, publish) {
+/**
+ * Creates the draft release `v<version>` before electron-builder uploads. electron-builder
+ * uploads its files in parallel and, when no release with the tag exists yet, each upload may
+ * create its own draft — the files end up split across duplicate drafts. With the draft already
+ * there, every upload finds it by tag and lands in the same release.
+ */
+async function createDraftRelease(token, version) {
+  const release = await githubReleases(token, `create the draft release v${version}`, {
+    method: 'POST',
+    body: {
+      tag_name: `v${version}`,
+      name: version,
+      draft: true,
+      // The commit CI built; GitHub creates the tag on it when the draft is published.
+      ...(process.env.GITHUB_SHA ? { target_commitish: process.env.GITHUB_SHA } : {}),
+    },
+  })
+  console.log(`▸ created draft release v${version} (${release.html_url})`)
+  return release.id
+}
+
+/** A failed build must not leave an empty draft: it would count as a release and skip a version. */
+async function deleteDraftRelease(token, id) {
+  try {
+    const response = await fetch(`${RELEASES_URL}/${id}`, {
+      method: 'DELETE',
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: `Bearer ${token}`,
+        'User-Agent': `${productName}-packager`,
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+    })
+    if (!response.ok) console.warn(`! Could not delete the empty draft (${response.status}).`)
+  } catch (error) {
+    console.warn(`! Could not delete the empty draft (${error.message}). Delete it on GitHub.`)
+  }
+}
+
+async function electronBuilder(version, publish, onFailure = async () => {}) {
   fs.rmSync(releaseDir, { recursive: true, force: true })
   const args = [
     'electron-builder',
@@ -77,7 +129,10 @@ function electronBuilder(version, publish) {
   ]
   console.log(`\n▸ electron-builder ${args.slice(1).join(' ')}`)
   const result = spawnSync('npx', args, { cwd: desktopDir, stdio: 'inherit', shell: true })
-  if (result.status !== 0) fail('electron-builder failed')
+  if (result.status !== 0) {
+    await onFailure()
+    fail('electron-builder failed')
+  }
   const installer = path.join(releaseDir, installerName(version))
   if (!fs.existsSync(installer)) fail(`Expected installer not found: ${installer}`)
   return installer
@@ -99,7 +154,8 @@ async function release(bump) {
   console.log(`▸ latest release on GitHub: ${latest ?? 'none'} → building ${version} (${bump})`)
   writeCiOutput('version', version)
 
-  electronBuilder(version, 'always')
+  const draftId = await createDraftRelease(token, version)
+  await electronBuilder(version, 'always', () => deleteDraftRelease(token, draftId))
   console.log(`\n✔ ${version} uploaded as a DRAFT release. Test it, then publish it on GitHub.`)
 }
 
@@ -123,7 +179,7 @@ async function local() {
   console.log(`▸ latest release on GitHub: ${latest ?? 'none'} → local test build ${version}`)
 
   // `--publish never` still bakes the GitHub feed into the app, so this build auto-updates.
-  const installer = electronBuilder(version, 'never')
+  const installer = await electronBuilder(version, 'never')
   fs.mkdirSync(outDir, { recursive: true })
   const target = path.join(outDir, path.basename(installer))
   fs.copyFileSync(installer, target)

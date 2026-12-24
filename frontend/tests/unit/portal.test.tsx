@@ -126,8 +126,8 @@ describe('portal', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Account menu' }))
     const menuItems = await screen.findAllByRole('menuitem')
-    expect(menuItems.map((item) => item.textContent)).toEqual(['Sign out'])
-    await user.click(menuItems[0])
+    expect(menuItems.map((item) => item.textContent)).toEqual(['Change password', 'Sign out'])
+    await user.click(screen.getByRole('menuitem', { name: 'Sign out' }))
 
     // Server hasn't answered yet: spinner stays, user is still signed in.
     expect(await screen.findByText('Signing out…')).toBeInTheDocument()

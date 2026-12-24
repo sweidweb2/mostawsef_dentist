@@ -1,4 +1,4 @@
-import { Archive, Download, RotateCcw, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Download, RotateCcw, Trash2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { formatDateTime } from '@/components/data-table'
@@ -15,7 +15,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { Backup } from '@/services/backups'
 
-import { formatBytes } from '../backupLabels'
+import { formatBytes, TRIGGER_LABELS } from '../backupLabels'
 import { FormatBadge, StatusBadge } from './BackupBadges'
 
 const COLUMNS = 7
@@ -28,6 +28,7 @@ type BackupsTableProps = {
   isBusy: boolean
   onDownload: (backup: Backup) => void
   onRerun: (backup: Backup) => void
+  onRestore: (backup: Backup) => void
   onDelete: (backup: Backup) => void
 }
 
@@ -79,6 +80,7 @@ export function BackupsTable({
   isBusy,
   onDownload,
   onRerun,
+  onRestore,
   onDelete,
 }: BackupsTableProps) {
   return (
@@ -120,7 +122,10 @@ export function BackupsTable({
               <TableRow key={backup.id}>
                 <TableCell className="tabular-nums">
                   <p>{formatDateTime(backup.startedAt)}</p>
-                  {took ? <p className="text-xs text-muted-foreground">took {took}</p> : null}
+                  <p className="text-xs text-muted-foreground">
+                    {TRIGGER_LABELS[backup.trigger]}
+                    {took ? ` · took ${took}` : ''}
+                  </p>
                 </TableCell>
                 <TableCell>
                   <FormatBadge format={backup.format} />
@@ -133,7 +138,20 @@ export function BackupsTable({
                     </p>
                   ) : null}
                   {backup.status === 'SUCCEEDED' && !backup.fileAvailable ? (
-                    <p className="mt-1 text-xs text-muted-foreground">File no longer on disk</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      File not found (deleted, moved, or drive not connected)
+                    </p>
+                  ) : null}
+                  <p
+                    className="mt-1 truncate font-mono text-xs text-muted-foreground"
+                    title={backup.directory}
+                  >
+                    {backup.directory}
+                  </p>
+                  {backup.usedFallback ? (
+                    <p className="text-xs text-amber-700">
+                      Saved to a fallback folder (backup folder unavailable)
+                    </p>
                   ) : null}
                 </TableCell>
                 <TableCell className="text-end text-muted-foreground tabular-nums">
@@ -163,6 +181,14 @@ export function BackupsTable({
                     onClick={() => onRerun(backup)}
                   >
                     <RotateCcw aria-hidden />
+                  </RowAction>
+                  <RowAction
+                    label={`Restore ${backup.fileName}`}
+                    hint={canDownload ? 'Restore this backup' : 'No file to restore'}
+                    disabled={!canDownload || isBusy}
+                    onClick={() => onRestore(backup)}
+                  >
+                    <ArchiveRestore aria-hidden />
                   </RowAction>
                   <RowAction
                     label={`Delete ${backup.fileName}`}

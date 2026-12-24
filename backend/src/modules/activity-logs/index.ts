@@ -30,6 +30,11 @@ export function pruneActivityLogs(days: number): Promise<number> {
   return getService().pruneOlderThan(days)
 }
 
+/** Clinic data changes recorded after `since` (see the service). */
+export function countDataChangesSince(since: Date): Promise<number> {
+  return getService().countDataChangesSince(since)
+}
+
 export function createActivityLogsModule(config: AppConfig) {
   return createActivityLogsRoutes(createActivityLogsController(getService()), config)
 }

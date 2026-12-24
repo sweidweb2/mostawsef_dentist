@@ -45,6 +45,11 @@ export const ActivityActions = {
   BACKUP_CREATE: 'backup.create',
   BACKUP_DOWNLOAD: 'backup.download',
   BACKUP_DELETE: 'backup.delete',
+  /** The clinic data was replaced by a backup's (a data change, unlike the other backup.*). */
+  BACKUP_RESTORE: 'backup.restore',
+  /** Old automatic backups deleted to keep the configured number. */
+  BACKUP_PRUNE: 'backup.prune',
+  BACKUP_SETTINGS_UPDATE: 'backup.settings-update',
   SYSTEM_MAINTENANCE: 'system.maintenance',
 } as const
 

@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { gunzipSync } from 'node:zlib'
@@ -17,6 +17,7 @@ import {
 } from '../helpers/test-db.js'
 
 const hasDb = await canConnectToDatabase()
+const INTERNAL_TOKEN = 'internal-token-for-tests-0123456789abcdef'
 
 /** Collects a binary response body (supertest only buffers text types by default). */
 function binary(res: unknown, done: (err: Error | null, body: Buffer) => void) {
@@ -34,17 +35,23 @@ describe.skipIf(!hasDb)('backups (integration)', () => {
     await migrateTestDatabase()
     dir = await mkdtemp(path.join(os.tmpdir(), 'backups-it-'))
     app = createApp({
-      config: loadTestConfig({ DATABASE_URL: process.env.DATABASE_URL, BACKUP_DIR: dir }),
+      config: loadTestConfig({
+        DATABASE_URL: process.env.DATABASE_URL,
+        BACKUP_DIR: dir,
+        INTERNAL_TOKEN,
+      }),
     })
   }, 60_000)
 
   beforeEach(async () => {
     await getPrisma().backup.deleteMany()
+    await getPrisma().appSetting.deleteMany()
     await clearUsers()
   })
 
   afterAll(async () => {
     await getPrisma().backup.deleteMany()
+    await getPrisma().appSetting.deleteMany()
     await clearUsers()
     await disconnectPrisma()
     await rm(dir, { recursive: true, force: true })
@@ -130,5 +137,133 @@ describe.skipIf(!hasDb)('backups (integration)', () => {
       'backup.delete',
       'backup.download',
     ])
+  })
+
+  describe('automatic backups (desktop shell)', () => {
+    it('needs the per-launch internal token', async () => {
+      const auto = () => request(app).post('/api/v1/backups/auto').send({ trigger: 'ON_CLOSE' })
+      expect((await auto()).status).toBe(401)
+      expect((await auto().set('x-internal-token', 'x'.repeat(40))).status).toBe(401)
+
+      const res = await auto().set('x-internal-token', INTERNAL_TOKEN)
+      expect(res.status).toBe(200)
+      expect(res.body).toMatchObject({ status: 'CREATED', backup: { trigger: 'ON_CLOSE' } })
+    })
+
+    it('does not exist where no internal token is configured (web server)', async () => {
+      const web = createApp({
+        config: loadTestConfig({ DATABASE_URL: process.env.DATABASE_URL, BACKUP_DIR: dir }),
+      })
+      const res = await request(web)
+        .post('/api/v1/backups/auto')
+        .set('x-internal-token', INTERNAL_TOKEN)
+        .send({ trigger: 'ON_CLOSE' })
+      expect(res.status).toBe(404)
+    })
+
+    it('skips a second close-backup when nothing changed in between', async () => {
+      const auto = () =>
+        request(app)
+          .post('/api/v1/backups/auto')
+          .set('x-internal-token', INTERNAL_TOKEN)
+          .send({ trigger: 'ON_CLOSE' })
+      expect((await auto()).body.status).toBe('CREATED')
+      expect((await auto()).body).toEqual({ status: 'SKIPPED', reason: 'no-changes' })
+    })
+  })
+
+  describe('backup settings (clinic Settings page)', () => {
+    it('saves a chosen folder, and new backups go there', async () => {
+      const folder = path.join(dir, 'chosen')
+      const initial = await request(app).get('/api/v1/backup-settings')
+      expect(initial.status).toBe(200)
+      expect(initial.body).toMatchObject({ folder: null, autoEnabled: true, canEdit: true })
+
+      const saved = await request(app).put('/api/v1/backup-settings').send({
+        folder,
+        fallbackFolder: null,
+        autoEnabled: true,
+        keepAutomatic: 10,
+        autoFormat: 'JSON',
+      })
+      expect(saved.status).toBe(200)
+      expect(saved.body).toMatchObject({ folder, folderState: 'OK', keepAutomatic: 10 })
+
+      const token = await tokenFor('SUPER')
+      const created = await request(app)
+        .post('/api/v1/backups')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ format: 'SQL' })
+      expect(created.body).toMatchObject({ directory: folder, usedFallback: false })
+      expect(await readdir(folder)).toEqual([created.body.fileName])
+    })
+
+    it('rejects relative folders and out-of-range values', async () => {
+      const bad = await request(app).put('/api/v1/backup-settings').send({
+        folder: 'backups',
+        fallbackFolder: null,
+        autoEnabled: true,
+        keepAutomatic: 0,
+        autoFormat: 'DUMP',
+      })
+      expect(bad.status).toBe(400)
+    })
+  })
+
+  describe('restore', () => {
+    it.each(['JSON', 'SQL', 'DUMP'] as const)(
+      '%s: brings the clinic data back, keeps accounts, logs and backup history',
+      async (format) => {
+        const prisma = getPrisma()
+        await mkdir(dir, { recursive: true })
+        const token = await tokenFor('SUPER')
+        const auth = { Authorization: `Bearer ${token}` }
+        const kept = await prisma.doctor.create({ data: { name: `Dr. O'Kept ${format}` } })
+
+        const backup = await request(app).post('/api/v1/backups').set(auth).send({ format })
+        expect(backup.status).toBe(201)
+
+        // After the backup: one doctor deleted, one added.
+        await prisma.doctor.delete({ where: { id: kept.id } })
+        const added = await prisma.doctor.create({ data: { name: 'Dr. Added later' } })
+        const logsBefore = await prisma.activityLog.count()
+
+        const restored = await request(app)
+          .post(`/api/v1/backups/${backup.body.id}/restore`)
+          .set(auth)
+          .send({ confirm: true })
+        expect(restored.status).toBe(200)
+        expect(restored.body).toMatchObject({
+          backupId: backup.body.id,
+          safetyBackup: { trigger: 'BEFORE_RESTORE', status: 'SUCCEEDED' },
+        })
+
+        expect(await prisma.doctor.findUnique({ where: { id: kept.id } })).toMatchObject({
+          name: `Dr. O'Kept ${format}`,
+        })
+        expect(await prisma.doctor.findUnique({ where: { id: added.id } })).toBeNull()
+        // Kept as they are: the signed-in account, the audit log (plus the restore entry), the
+        // backup history (the backup, its safety copy).
+        expect((await request(app).get('/api/v1/backups').set(auth)).status).toBe(200)
+        expect(await prisma.activityLog.count()).toBeGreaterThan(logsBefore)
+        expect(await prisma.backup.count()).toBe(2)
+      },
+    )
+
+    it('requires an explicit confirmation and SUPER', async () => {
+      const token = await tokenFor('SUPER')
+      const backup = await request(app)
+        .post('/api/v1/backups')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ format: 'SQL' })
+      const url = `/api/v1/backups/${backup.body.id}/restore`
+
+      expect((await request(app).post(url).send({ confirm: true })).status).toBe(401)
+      const unconfirmed = await request(app)
+        .post(url)
+        .set('Authorization', `Bearer ${token}`)
+        .send({})
+      expect(unconfirmed.status).toBe(400)
+    })
   })
 })

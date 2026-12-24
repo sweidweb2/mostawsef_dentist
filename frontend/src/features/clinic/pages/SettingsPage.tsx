@@ -6,13 +6,14 @@ import { buttonVariants } from '@/components/ui/button'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { useI18n } from '@/i18n'
 
+import { BackupSection } from '../settings/BackupSection'
 import { DoctorsSection } from '../settings/DoctorsSection'
 import { LanguageSection } from '../settings/LanguageSection'
 import { WorkCategoriesSection } from '../settings/WorkCategoriesSection'
 
 /**
- * Clinic · Settings (public) — the clinic language, the price list, the doctors, and the way into
- * the admin portal.
+ * Clinic · Settings (public) — the clinic language, the price list, the doctors, where backups go
+ * (and the desktop's background mode), and the way into the admin portal.
  */
 export function SettingsPage() {
   const { t } = useI18n()
@@ -33,6 +34,7 @@ export function SettingsPage() {
         <LanguageSection />
         <WorkCategoriesSection />
         <DoctorsSection />
+        <BackupSection />
       </div>
     </PageContainer>
   )

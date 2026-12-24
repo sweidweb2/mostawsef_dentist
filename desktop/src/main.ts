@@ -4,7 +4,9 @@
  * Startup:  downgrade guard → local PostgreSQL (initdb on first run; safety copy of the data on
  *           the first start of a new version) → migrations → API (utility process, also serves
  *           the built frontend) → main window on http://127.0.0.1:<port>/ → update checks
- * Shutdown: API process → `pg_ctl stop -m fast` → exit
+ * Shutdown: backup when data changed (asked from the API) → API process → `pg_ctl stop -m fast` → exit
+ * Background: with "run in background" on, closing the window hides the app to the tray; with
+ *           "start with Windows" on, it starts hidden in the tray at sign-in (`--background`).
  *
  * Runtime files (api bundle, web build, migrations, postgres binaries) live in `build/` during
  * development and in `<resources>/runtime` once packaged. User data (database, secrets, logs,
@@ -18,20 +20,31 @@ import {
   app,
   BrowserWindow,
   dialog,
+  ipcMain,
+  type IpcMainInvokeEvent,
   Menu,
+  nativeImage,
   safeStorage,
   session,
   shell,
+  Tray,
   type UtilityProcess,
   utilityProcess,
 } from 'electron'
 
 import { type ErrorPageOptions, errorPageUrl } from './error-page.js'
+import { requestExitBackup } from './exit-backup.js'
 import { rotateLog } from './logs.js'
 import { applyMigrations } from './migrate.js'
 import { isExternalWebUrl, isSameOrigin } from './navigation.js'
 import { pickPort } from './ports.js'
 import { LocalPostgres } from './postgres.js'
+import {
+  parsePreferencesPatch,
+  type Preferences,
+  readPreferences,
+  writePreferences,
+} from './preferences.js'
 import { loadOrCreateSettings, type SettingsCipher } from './settings.js'
 import {
   assertNotDowngrade,
@@ -77,6 +90,13 @@ let api: UtilityProcess | null = null
 let mainWindow: BrowserWindow | null = null
 let splash: BrowserWindow | null = null
 let quitting = false
+let tray: Tray | null = null
+/** Set once the API is up: where it listens and the per-launch secrets to talk to it. */
+let apiAccess: { origin: string; accessToken: string; internalToken: string } | null = null
+const preferencesFile = path.join(userData, 'preferences.json')
+let preferences: Preferences = readPreferences(preferencesFile)
+/** Started at Windows sign-in: stay in the tray instead of opening the window. */
+const startedInBackground = process.argv.includes('--background')
 
 function log(message: string) {
   const line = `${new Date().toISOString()} ${message}\n`
@@ -219,7 +239,15 @@ function createMainWindow(origin: string) {
   window.once('ready-to-show', () => {
     splash?.destroy()
     splash = null
+    if (startedInBackground && preferences.runInBackground) return
     window.show()
+  })
+  // Running in the background: the close button hides the window; the tray's Quit really quits.
+  window.on('close', (event) => {
+    if (quitting || !preferences.runInBackground) return
+    event.preventDefault()
+    window.hide()
+    notifyStillRunning()
   })
   window.on('closed', () => {
     mainWindow = null
@@ -227,6 +255,121 @@ function createMainWindow(origin: string) {
 
   void window.loadURL(`${origin}/`)
   return window
+}
+
+function showMainWindow() {
+  if (!mainWindow) return
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
+let toldStillRunning = false
+/** Once per launch, so a hidden window isn't mistaken for a closed app. */
+function notifyStillRunning() {
+  if (toldStillRunning || !tray) return
+  toldStillRunning = true
+  tray.displayBalloon({
+    title: app.getName(),
+    content: 'Still running here, so automatic backups keep working. Right-click → Quit to close.',
+  })
+}
+
+/** The tray icon exists only while "run in background" is on. */
+function syncTray() {
+  if (!preferences.runInBackground) {
+    tray?.destroy()
+    tray = null
+    return
+  }
+  if (tray) return
+  tray = new Tray(nativeImage.createFromPath(path.join(runtimeDir, 'icon.ico')))
+  tray.setToolTip(app.getName())
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: `Open ${app.getName()}`, click: showMainWindow },
+      { type: 'separator' },
+      { label: 'Quit', click: () => app.quit() },
+    ]),
+  )
+  tray.on('double-click', showMainWindow)
+}
+
+/** Windows starts the app at sign-in, hidden in the tray (installed app only). */
+function syncLoginItem() {
+  if (!app.isPackaged) return
+  app.setLoginItemSettings({
+    openAtLogin: preferences.startWithWindows,
+    args: ['--background'],
+  })
+}
+
+/** IPC is answered only for our own window (the page loaded from the local API). */
+function fromAppWindow(event: IpcMainInvokeEvent): boolean {
+  const url = event.senderFrame?.url
+  return Boolean(apiAccess && url && isSameOrigin(url, apiAccess.origin))
+}
+
+/** The few desktop-only features of the Settings page (see preload.ts). */
+function registerIpc() {
+  ipcMain.handle('desktop:get-preferences', (event) => (fromAppWindow(event) ? preferences : null))
+  ipcMain.handle('desktop:set-preferences', (event, input: unknown) => {
+    const patch = parsePreferencesPatch(input)
+    if (!fromAppWindow(event) || !patch) return null
+    preferences = writePreferences(preferencesFile, preferences, patch)
+    log(`preferences: ${JSON.stringify(preferences)}`)
+    syncTray()
+    syncLoginItem()
+    return preferences
+  })
+  ipcMain.handle('desktop:pick-folder', async (event, current: unknown) => {
+    if (!fromAppWindow(event) || !mainWindow) return null
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Choose a folder for backups',
+      buttonLabel: 'Use this folder',
+      properties: ['openDirectory', 'createDirectory', 'promptToCreate'],
+      defaultPath:
+        typeof current === 'string' && path.isAbsolute(current)
+          ? current
+          : app.getPath('documents'),
+    })
+    return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+}
+
+let savingWindow: BrowserWindow | null = null
+function showSavingWindow() {
+  savingWindow = new BrowserWindow({
+    width: 360,
+    height: 160,
+    frame: false,
+    resizable: false,
+    alwaysOnTop: true,
+    show: true,
+    webPreferences: { sandbox: true, contextIsolation: true },
+  })
+  const html = `<html><body style="margin:0;display:grid;place-items:center;height:100vh;
+    font-family:system-ui,sans-serif;background:#fff;color:#222">
+    <div style="text-align:center"><div style="font-size:16px;font-weight:600">Saving a backup…</div>
+    <div style="margin-top:8px;font-size:13px;color:#666">The app closes when it is done.</div></div></body></html>`
+  void savingWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+}
+
+/**
+ * Before stopping the API: ask it for an ON_CLOSE backup. It only runs when clinic data changed
+ * since the last backup, so usually this takes a moment or nothing at all. Never throws.
+ */
+async function backupBeforeExit() {
+  if (!apiAccess || !api) return
+  mainWindow?.hide()
+  showSavingWindow()
+  try {
+    const outcome = await requestExitBackup(apiAccess)
+    log(`backup on close: ${outcome}`)
+  } finally {
+    savingWindow?.destroy()
+    savingWindow = null
+  }
 }
 
 async function boot() {
@@ -252,7 +395,10 @@ async function boot() {
   })
   if (app.isPackaged) Menu.setApplicationMenu(null)
 
-  showSplash()
+  if (!(startedInBackground && preferences.runInBackground)) showSplash()
+  registerIpc()
+  syncTray()
+  syncLoginItem()
 
   // No downgrades: an older app must not open data a newer version may have migrated.
   const appVersion = app.getVersion()
@@ -312,6 +458,9 @@ async function boot() {
   // Per-launch secret: only our window's session carries it, so other local processes
   // can't use the API (the clinic routes have no sign-in). Never written to disk or logged.
   const accessToken = randomBytes(32).toString('hex')
+  // Per-launch secret for main → API calls only (the automatic backup on close); the web page
+  // never sees it. Never written to disk or logged.
+  const internalToken = randomBytes(32).toString('hex')
   log(`starting api on ${origin}`)
   api = await startApi({
     NODE_ENV: 'production',
@@ -330,7 +479,9 @@ async function boot() {
     // Single local user — keep the brute-force limit on /auth, relax the general one.
     RATE_LIMIT_MAX: '100000',
     LOCAL_ACCESS_TOKEN: accessToken,
+    INTERNAL_TOKEN: internalToken,
   })
+  apiAccess = { origin, accessToken, internalToken }
 
   await session.defaultSession.cookies.set({
     url: origin,
@@ -346,6 +497,7 @@ async function boot() {
     getWindow: () => mainWindow,
     beforeInstall: async () => {
       quitting = true
+      await backupBeforeExit()
       await shutdown()
     },
   })
@@ -383,18 +535,16 @@ async function shutdown() {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.focus()
-    }
-  })
+  // Opening the app again (shortcut, or while it hides in the tray) shows the running one.
+  app.on('second-instance', showMainWindow)
 
   app.on('before-quit', (event) => {
     if (quitting) return
     quitting = true
     event.preventDefault()
-    void shutdown().finally(() => app.exit(0))
+    void backupBeforeExit()
+      .then(shutdown)
+      .finally(() => app.exit(0))
   })
 
   app.on('window-all-closed', () => app.quit())

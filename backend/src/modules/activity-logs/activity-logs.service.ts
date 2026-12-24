@@ -28,7 +28,17 @@ export type ActivityLogsService = ActivityLogger & {
    * which is kept forever. Returns the number removed.
    */
   pruneOlderThan: (days: number) => Promise<number>
+  /**
+   * Clinic data changes recorded after `since` (every write is logged): sign-ins, jobs, error
+   * triage and backups themselves don't count — a restore does. Drives "back up only if changed".
+   */
+  countDataChangesSince: (since: Date) => Promise<number>
 }
+
+/** Activity that doesn't change the clinic's data. */
+const NO_DATA_CHANGE_PREFIXES = ['auth.', 'system.', 'error-log.', 'backup.'] as const
+/** …except a restore, which replaces it. */
+const DATA_CHANGING_BACKUP_ACTIONS = ['backup.restore'] as const
 
 function toListDto(row: ActivityLogListRecord): ActivityLogListDto {
   return {
@@ -102,5 +112,8 @@ export function createActivityLogsService(
     async pruneOlderThan(days) {
       return repository.deleteOlderThan(new Date(now().getTime() - days * DAY_MS), KEPT_ACTIONS)
     },
+
+    countDataChangesSince: (since) =>
+      repository.countSince(since, NO_DATA_CHANGE_PREFIXES, DATA_CHANGING_BACKUP_ACTIONS),
   }
 }

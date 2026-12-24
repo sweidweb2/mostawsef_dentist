@@ -95,6 +95,56 @@ export const en = {
         '{name} has {count} upcoming appointments. Deactivating deletes them, and removes the works linked to them from those appointments (the works and their payments stay).',
       deactivateConfirm: 'Deactivate and delete them',
     },
+    backup: {
+      title: 'Backups',
+      description: 'Where backups are saved, and when the app takes them on its own.',
+      folder: 'Backup folder',
+      folderHint:
+        'For example a USB drive or a OneDrive folder, so a copy lives outside this computer.',
+      fallbackFolder: 'Fallback folder',
+      fallbackHint: 'Used when the backup folder can’t be reached (drive not plugged in).',
+      browse: 'Browse…',
+      clear: 'Clear',
+      folderPlaceholder: 'Not set: the app’s own folder',
+      state: {
+        OK: 'Available',
+        MISSING: 'Not found: backups go to the next folder',
+        NOT_WRITABLE: 'Not allowed to write here: backups go to the next folder',
+        NOT_SET: 'Not set',
+      },
+      defaultFolder: 'Last resort, always available: {path}',
+      automatic: 'Back up automatically',
+      automaticHint:
+        'When the app starts, once a day while it is open, and when it closes — only if clinic data changed.',
+      keep: 'Automatic backups to keep',
+      keepHint: 'Older automatic backups are deleted. Backups made by hand are always kept.',
+      format: 'Format of automatic backups',
+      formats: {
+        DUMP: 'Dump (compressed, smallest)',
+        SQL: 'SQL script',
+        JSON: 'JSON',
+      },
+      save: 'Save backup settings',
+      saved: 'Backup settings saved',
+      readOnly: 'Backup folders can only be changed in the desktop app.',
+      background: {
+        title: 'This computer',
+        runInBackground: 'Keep running in the background',
+        runInBackgroundHint:
+          'Closing the window hides the app next to the clock, so automatic backups keep running. Quit it from that icon.',
+        startWithWindows: 'Start with Windows',
+        startWithWindowsHint: 'The app starts in the background when someone signs in to Windows.',
+      },
+      errors: {
+        keepRange: 'Enter a number from {min} to {max}',
+        folderRequired: 'Choose the backup folder first, or clear the fallback folder',
+      },
+      toast: {
+        saveFailed: 'Could not save the backup settings',
+        loadFailed: 'Could not load the backup settings',
+        preferenceFailed: 'Could not change this setting',
+      },
+    },
   },
   workCategory: {
     newTitle: 'New work category',

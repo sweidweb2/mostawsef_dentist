@@ -37,6 +37,7 @@ const baseEnvSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   STATIC_DIR: z.string().trim().min(1).optional(),
   BACKUP_DIR: z.string().trim().min(1).optional(),
+  INTERNAL_TOKEN: z.string().trim().min(32).optional(),
 })
 
 export type AppConfig = {
@@ -89,6 +90,17 @@ export type AppConfig = {
    * `./backups` (the backend folder); elsewhere unset = backups are disabled.
    */
   backupDir?: string
+  /**
+   * Desktop only: per-launch secret the Electron main process sends (`x-internal-token`) to ask
+   * for an automatic backup when the app closes. Never given to the web page. Unset = route off.
+   */
+  internalToken?: string
+  /**
+   * Backup folders may be chosen from the (sign-in-free) clinic Settings only where the API runs on
+   * the clinic's own PC: the desktop app (local access token) or development. A server never lets
+   * a public page pick where files are written.
+   */
+  backupSettingsEditable: boolean
 }
 
 function parseCorsOrigins(raw: string | undefined, env: AppConfig['env']): string[] {
@@ -217,6 +229,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     logLevel: data.LOG_LEVEL,
     staticDir: data.STATIC_DIR,
     backupDir: resolveBackupDir(data.BACKUP_DIR, data.NODE_ENV),
+    internalToken: data.INTERNAL_TOKEN,
+    backupSettingsEditable:
+      Boolean(data.LOCAL_ACCESS_TOKEN) ||
+      data.NODE_ENV === 'development' ||
+      data.NODE_ENV === 'test',
   }
 }
 

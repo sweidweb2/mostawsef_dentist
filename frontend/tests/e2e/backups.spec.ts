@@ -1,28 +1,17 @@
 import { expect, type Page, test } from '@playwright/test'
 
+import type { Backup, BackupSettings } from '../../src/services/backups'
 import { mockAuthApi, OWNER, signIn } from './helpers/mockApi'
 
 /**
- * SUPER portal · Backups: format choice, create, history, run again, download, delete.
- * The API is faked in the browser.
+ * Backups: SUPER portal (format choice, create, history, why each ran and where it went, run
+ * again, download, restore, delete) and the clinic Settings section (folders, automatic rules,
+ * the desktop's background mode). The API — and the desktop bridge — are faked in the browser.
  */
 
-type FakeBackup = {
-  id: string
-  format: 'JSON' | 'SQL' | 'DUMP'
-  status: 'RUNNING' | 'SUCCEEDED' | 'FAILED'
-  fileName: string
-  sizeBytes: number | null
-  checksum: string | null
-  tableCount: number | null
-  rowCount: number | null
-  schemaVersion: string | null
-  error: string | null
-  startedAt: string
-  finishedAt: string | null
-  createdBy: { id: string; email: string } | null
-  fileAvailable: boolean
-}
+type FakeBackup = Backup
+
+const APP_FOLDER = 'C:\\Users\\clinic\\AppData\\Roaming\\mostawsef-dentist\\backups'
 
 const EXT = { JSON: '.json', SQL: '.sql', DUMP: '.sql.gz' } as const
 
@@ -31,7 +20,10 @@ function makeBackup(n: number, format: FakeBackup['format']): FakeBackup {
     id: `bk_${n}`,
     format,
     status: 'SUCCEEDED',
+    trigger: 'MANUAL',
     fileName: `backup-20261223-10000${n}-abc12${n}${EXT[format]}`,
+    directory: APP_FOLDER,
+    usedFallback: false,
     sizeBytes: 48_640,
     checksum: 'a'.repeat(64),
     tableCount: 13,
@@ -47,7 +39,13 @@ function makeBackup(n: number, format: FakeBackup['format']): FakeBackup {
 
 async function mockBackupsApi(page: Page, initial: FakeBackup[] = []) {
   const rows = [...initial]
-  const calls = { created: [] as string[], reruns: [] as string[], deleted: [] as string[] }
+  const calls = {
+    created: [] as string[],
+    reruns: [] as string[],
+    deleted: [] as string[],
+    restored: [] as { id: string; body: unknown }[],
+    lists: [] as URLSearchParams[],
+  }
 
   await page.route(
     (url) => url.pathname.endsWith('/api/v1/backups'),
@@ -60,6 +58,7 @@ async function mockBackupsApi(page: Page, initial: FakeBackup[] = []) {
         await route.fulfill({ status: 201, json: backup })
         return
       }
+      calls.lists.push(new URL(route.request().url()).searchParams)
       await route.fulfill({
         json: { data: rows, meta: { page: 1, limit: 20, total: rows.length } },
       })
@@ -84,6 +83,18 @@ async function mockBackupsApi(page: Page, initial: FakeBackup[] = []) {
     const backup = makeBackup(rows.length + 1, source?.format ?? 'SQL')
     rows.unshift(backup)
     await route.fulfill({ status: 201, json: backup })
+  })
+  await page.route(/\/api\/v1\/backups\/bk_\d+\/restore$/, async (route) => {
+    const id = route.request().url().split('/').at(-2) ?? ''
+    calls.restored.push({ id, body: route.request().postDataJSON() })
+    const safety: FakeBackup = {
+      ...makeBackup(rows.length + 1, 'DUMP'),
+      trigger: 'BEFORE_RESTORE',
+    }
+    rows.unshift(safety)
+    await route.fulfill({
+      json: { backupId: id, safetyBackup: safety, tableCount: 9, rowCount: 117 },
+    })
   })
   await page.route(/\/api\/v1\/backups\/bk_\d+\/download$/, (route) =>
     route.fulfill({
@@ -202,5 +213,224 @@ test.describe('backups', () => {
     await expect(table).toContainText('Failed')
     await expect(table).toContainText('Interrupted')
     await expect(page.getByRole('button', { name: `Download ${failed.fileName}` })).toBeDisabled()
+  })
+})
+
+test.describe('backups: why, where, restore', () => {
+  test('shows why each backup ran, its folder, and a fallback warning', async ({ page }) => {
+    await mockAuthApi(page)
+    const calls = await mockBackupsApi(page, [
+      {
+        ...makeBackup(2, 'DUMP'),
+        trigger: 'ON_CLOSE',
+        directory: 'D:\\Backups',
+        usedFallback: true,
+      },
+      makeBackup(1, 'SQL'),
+    ])
+    await openBackups(page)
+
+    const rows = page.getByRole('table', { name: 'Backups' }).locator('tbody tr')
+    await expect(rows.first()).toContainText('Automatic · on close')
+    await expect(rows.first()).toContainText('D:\\Backups')
+    await expect(rows.first()).toContainText('Saved to a fallback folder')
+    await expect(rows.last()).toContainText('Manual')
+
+    await page.getByRole('combobox', { name: 'Why' }).click()
+    await page.getByRole('option', { name: 'Automatic · on close' }).click()
+    await expect.poll(() => calls.lists.at(-1)?.get('trigger')).toBe('ON_CLOSE')
+  })
+
+  test('restores only after typing RESTORE, and reports the safety copy', async ({ page }) => {
+    await mockAuthApi(page)
+    const first = makeBackup(1, 'JSON')
+    const calls = await mockBackupsApi(page, [first])
+    await openBackups(page)
+
+    await page.getByRole('button', { name: `Restore ${first.fileName}` }).click()
+    const dialog = page.getByRole('alertdialog')
+    await expect(dialog).toContainText('Restore this backup?')
+    await expect(dialog).toContainText('A safety backup of the current data is taken first')
+    const confirm = dialog.getByRole('button', { name: 'Restore backup' })
+    await expect(confirm).toBeDisabled()
+
+    await dialog.getByLabel('Type RESTORE to confirm').fill('restore')
+    await confirm.click()
+
+    await expect(dialog).toBeHidden()
+    expect(calls.restored).toEqual([{ id: 'bk_1', body: { confirm: true } }])
+    await expect(page.getByText('Backup restored')).toBeVisible()
+    await expect(
+      page.getByRole('table', { name: 'Backups' }).locator('tbody tr').first(),
+    ).toContainText('Safety copy · before restore')
+  })
+
+  test('cannot restore a backup whose file is gone', async ({ page }) => {
+    await mockAuthApi(page)
+    const gone = { ...makeBackup(1, 'SQL'), fileAvailable: false }
+    await mockBackupsApi(page, [gone])
+    await openBackups(page)
+
+    await expect(page.getByRole('button', { name: `Restore ${gone.fileName}` })).toBeDisabled()
+    await expect(page.getByRole('table', { name: 'Backups' })).toContainText('File not found')
+  })
+})
+
+/** Clinic Settings → Backups. `desktop` fakes the Electron bridge (window.desktop). */
+async function openClinicSettings(
+  page: Page,
+  settings: Partial<BackupSettings> = {},
+  desktop = false,
+) {
+  let current: BackupSettings = {
+    folder: null,
+    fallbackFolder: null,
+    autoEnabled: true,
+    keepAutomatic: 30,
+    autoFormat: 'DUMP',
+    defaultFolder: APP_FOLDER,
+    folderState: 'NOT_SET',
+    fallbackFolderState: 'NOT_SET',
+    canEdit: true,
+    ...settings,
+  }
+  const saved: unknown[] = []
+
+  // The rest of the Settings page: empty lists.
+  await page.route('**/api/v1/**', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ json: { data: [], meta: { page: 1, limit: 100, total: 0 } } })
+      : route.fallback(),
+  )
+  await page.route('**/api/v1/backup-settings', async (route) => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON() as BackupSettings
+      saved.push(body)
+      current = {
+        ...current,
+        ...body,
+        folderState: body.folder ? 'OK' : 'NOT_SET',
+        fallbackFolderState: body.fallbackFolder ? 'OK' : 'NOT_SET',
+      }
+    }
+    await route.fulfill({ json: current })
+  })
+
+  if (desktop) {
+    await page.addInitScript(() => {
+      const prefs = { runInBackground: false, startWithWindows: false }
+      const calls: unknown[] = []
+      Object.assign(window, {
+        __desktopCalls: calls,
+        desktop: {
+          isDesktop: true,
+          platform: 'win32',
+          pickFolder: async () => 'E:\\ClinicBackups',
+          preferences: {
+            get: async () => ({ ...prefs }),
+            set: async (patch: Partial<typeof prefs>) => {
+              calls.push(patch)
+              Object.assign(prefs, patch)
+              return { ...prefs }
+            },
+          },
+        },
+      })
+    })
+  }
+
+  await page.goto('/clinic/settings')
+  const section = page.getByRole('form', { name: 'Backups' })
+  await expect(section).toBeVisible()
+  return { section, saved }
+}
+
+test.describe('clinic settings: backups', () => {
+  test('shows the defaults and saves a typed folder with its fallback', async ({ page }) => {
+    const { section, saved } = await openClinicSettings(page)
+
+    await expect(page.getByText(`Last resort, always available: ${APP_FOLDER}`)).toBeVisible()
+    await expect(section.getByRole('switch', { name: 'Back up automatically' })).toBeChecked()
+    // No desktop bridge in a normal browser: no folder picker.
+    await expect(section.getByRole('button', { name: 'Browse…' })).toHaveCount(0)
+
+    await section.getByRole('textbox', { name: 'Backup folder', exact: true }).fill('D:\\Backups')
+    await section
+      .getByRole('textbox', { name: 'Fallback folder', exact: true })
+      .fill('C:\\ClinicBackups')
+    await section.getByLabel('Automatic backups to keep').fill('14')
+    await section.getByRole('button', { name: 'Save backup settings' }).click()
+
+    await expect(page.getByText('Backup settings saved')).toBeVisible()
+    expect(saved).toEqual([
+      {
+        folder: 'D:\\Backups',
+        fallbackFolder: 'C:\\ClinicBackups',
+        autoEnabled: true,
+        keepAutomatic: 14,
+        autoFormat: 'DUMP',
+      },
+    ])
+    await expect(section.getByText('Available', { exact: true })).toHaveCount(2)
+  })
+
+  test('validates the number to keep and a fallback without a folder', async ({ page }) => {
+    const { section, saved } = await openClinicSettings(page)
+
+    await section.getByLabel('Automatic backups to keep').fill('1')
+    await section
+      .getByRole('textbox', { name: 'Fallback folder', exact: true })
+      .fill('C:\\ClinicBackups')
+    await section.getByRole('button', { name: 'Save backup settings' }).click()
+
+    await expect(section.getByText('Enter a number from 3 to 365')).toBeVisible()
+    await expect(section.getByText('Choose the backup folder first')).toBeVisible()
+    expect(saved).toEqual([])
+  })
+
+  test('warns when the chosen folder is not reachable (drive unplugged)', async ({ page }) => {
+    const { section } = await openClinicSettings(page, {
+      folder: 'E:\\USB\\Backups',
+      folderState: 'MISSING',
+      fallbackFolder: 'C:\\ClinicBackups',
+      fallbackFolderState: 'OK',
+    })
+
+    await expect(section.getByText('Not found: backups go to the next folder')).toBeVisible()
+    await expect(section.getByText('Available', { exact: true })).toBeVisible()
+  })
+
+  test('is read-only where folders cannot be chosen (server deployment)', async ({ page }) => {
+    const { section } = await openClinicSettings(page, { canEdit: false })
+
+    await expect(
+      section.getByText('Backup folders can only be changed in the desktop app.'),
+    ).toBeVisible()
+    await expect(
+      section.getByRole('textbox', { name: 'Backup folder', exact: true }),
+    ).toBeDisabled()
+    await expect(section.getByRole('button', { name: 'Save backup settings' })).toHaveCount(0)
+  })
+
+  test('desktop: picks a folder with Browse and toggles the background mode', async ({ page }) => {
+    const { section } = await openClinicSettings(page, {}, true)
+
+    await section.getByRole('button', { name: 'Browse…' }).first().click()
+    await expect(section.getByRole('textbox', { name: 'Backup folder', exact: true })).toHaveValue(
+      'E:\\ClinicBackups',
+    )
+
+    const background = page.getByRole('region', { name: 'This computer' })
+    const tray = background.getByRole('switch', { name: 'Keep running in the background' })
+    await expect(tray).not.toBeChecked()
+    await tray.click()
+    await expect(tray).toBeChecked()
+    await background.getByRole('switch', { name: 'Start with Windows' }).click()
+
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { __desktopCalls: unknown[] }).__desktopCalls,
+      ),
+    ).toEqual([{ runInBackground: true }, { startWithWindows: true }])
   })
 })

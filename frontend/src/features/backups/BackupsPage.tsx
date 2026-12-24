@@ -29,19 +29,28 @@ import {
   type Backup,
   type BackupFormat,
   type BackupStatus,
+  type BackupTrigger,
   createBackup,
   deleteBackup,
   downloadBackup,
   getBackupStats,
   listBackups,
   rerunBackup,
+  restoreBackup,
 } from '@/services/backups'
 import { toastApiError } from '@/services/toast'
 
-import { FORMAT_INFO, FORMAT_OPTIONS, formatBytes, STATUS_OPTIONS } from './backupLabels'
+import {
+  FORMAT_INFO,
+  FORMAT_OPTIONS,
+  formatBytes,
+  STATUS_OPTIONS,
+  TRIGGER_OPTIONS,
+} from './backupLabels'
 import { BackupsTable } from './components/BackupsTable'
 import { DeleteBackupDialog } from './components/DeleteBackupDialog'
 import { NewBackupDialog } from './components/NewBackupDialog'
+import { RestoreBackupDialog } from './components/RestoreBackupDialog'
 
 /** No successful backup for this long → the page warns. */
 const STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000
@@ -54,7 +63,8 @@ export function BackupsPage() {
   const { page, limit, get, update, reset, hasFilters } = useListSearchParams()
   const status = get('status') as BackupStatus | undefined
   const format = get('format') as BackupFormat | undefined
-  const query = { page, limit, status, format }
+  const trigger = get('trigger') as BackupTrigger | undefined
+  const query = { page, limit, status, format, trigger }
 
   const backups = useQuery({
     queryKey: queryKeys.backups.list(query),
@@ -68,6 +78,7 @@ export function BackupsPage() {
 
   const [isCreateOpen, setCreateOpen] = useState(false)
   const [toDelete, setToDelete] = useState<Backup | null>(null)
+  const [toRestore, setToRestore] = useState<Backup | null>(null)
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: queryKeys.backups.all })
 
@@ -94,6 +105,20 @@ export function BackupsPage() {
       toast.success('Backup deleted')
     },
     onError: (error) => toastApiError(error, 'Could not delete the backup'),
+    onSettled: () => void invalidate(),
+  })
+
+  const restore = useMutation({
+    mutationFn: (backup: Backup) => restoreBackup(backup.id),
+    onSuccess: (result) => {
+      setToRestore(null)
+      toast.success('Backup restored', {
+        description: `Tables: ${result.tableCount} · Rows: ${result.rowCount}. The data from just before is saved as ${result.safetyBackup.fileName}.`,
+      })
+      // Every screen's data changed: refetch everything.
+      void queryClient.invalidateQueries()
+    },
+    onError: (error) => toastApiError(error, 'The restore failed'),
     onSettled: () => void invalidate(),
   })
 
@@ -193,6 +218,12 @@ export function BackupsPage() {
               options={FORMAT_OPTIONS}
               onChange={(value) => update({ format: value })}
             />
+            <FilterSelect
+              label="Why"
+              value={trigger}
+              options={TRIGGER_OPTIONS}
+              onChange={(value) => update({ trigger: value })}
+            />
             {hasFilters ? (
               <Button variant="ghost" onClick={reset}>
                 <FilterX aria-hidden />
@@ -205,9 +236,10 @@ export function BackupsPage() {
             <BackupsTable
               rows={result?.data}
               isLoading={backups.isFetching}
-              isBusy={run.isPending}
+              isBusy={run.isPending || restore.isPending}
               onDownload={(backup) => void download(backup)}
               onRerun={(backup) => run.mutate({ rerunOf: backup })}
+              onRestore={setToRestore}
               onDelete={setToDelete}
             />
             {result ? (
@@ -228,6 +260,12 @@ export function BackupsPage() {
         isPending={run.isPending}
         onClose={() => setCreateOpen(false)}
         onCreate={(chosen) => run.mutate({ format: chosen })}
+      />
+      <RestoreBackupDialog
+        backup={toRestore}
+        isPending={restore.isPending}
+        onClose={() => setToRestore(null)}
+        onConfirm={(backup) => restore.mutate(backup)}
       />
       <DeleteBackupDialog
         backup={toDelete}

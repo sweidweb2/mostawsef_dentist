@@ -26,6 +26,7 @@ function fakeRepository(overrides: Partial<ActivityLogsRepository> = {}) {
       actions: ['a'],
     }),
     deleteOlderThan: async () => 3,
+    countSince: async () => 0,
     ...overrides,
   }
   return { repository, rows }

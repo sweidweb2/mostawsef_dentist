@@ -363,12 +363,26 @@ enum BackupStatus {
   FAILED
 }
 
+/// Why a backup ran. Everything but MANUAL is automatic (and pruned to the "keep" setting).
+enum BackupTrigger {
+  MANUAL
+  ON_START
+  DAILY
+  ON_CLOSE
+  BEFORE_RESTORE
+}
+
 model Backup {
-  id            String       @id @default(cuid())
+  id            String        @id @default(cuid())
   format        BackupFormat
-  status        BackupStatus @default(RUNNING)
-  /// File name inside BACKUP_DIR (never a path).
-  fileName      String       @unique
+  status        BackupStatus  @default(RUNNING)
+  trigger       BackupTrigger @default(MANUAL)
+  /// File name (never a path), unique across folders.
+  fileName      String        @unique
+  /// Absolute folder the file was written to. null = the default folder (BACKUP_DIR).
+  directory     String?
+  /// The chosen folder was unavailable, so the file went to a fallback folder.
+  usedFallback  Boolean       @default(false)
   sizeBytes     BigInt?
   /// SHA-256 of the file, hex.
   checksum      String?
@@ -379,11 +393,25 @@ model Backup {
   /// Short failure reason (no data, no stack).
   error         String?
   createdById   String?
-  startedAt     DateTime     @default(now())
+  startedAt     DateTime      @default(now())
   finishedAt    DateTime?
-  createdBy     User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdBy     User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([startedAt])
   @@index([status, startedAt])
+  @@index([trigger, startedAt])
   @@map("backups")
+}
+
+// =============================================================================
+// settings — AppSetting (key → JSON value; each key is owned by one module)
+//   `backups`: folder, fallback folder, automatic backups on/off, how many to keep, format.
+// =============================================================================
+
+model AppSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+
+  @@map("app_settings")
 }

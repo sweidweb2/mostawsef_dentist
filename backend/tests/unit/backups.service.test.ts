@@ -1,5 +1,5 @@
 import { once } from 'node:events'
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { gunzipSync } from 'node:zlib'
@@ -7,308 +7,429 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ActivityLogger } from '../../src/modules/activity-logs/index.js'
 import {
-  orderForRestore,
-  renderJson,
-  renderSql,
-  type SnapshotReader,
-} from '../../src/modules/backups/backups.format.js'
-import type {
-  BackupRecord,
-  BackupsRepository,
-} from '../../src/modules/backups/backups.repository.js'
-import { buildFileName, createBackupsService } from '../../src/modules/backups/backups.service.js'
+  type BackupsServiceDeps,
+  createBackupsService,
+  RESTORE_KEEPS_TABLES,
+} from '../../src/modules/backups/backups.service.js'
 import { createLocalBackupStorage } from '../../src/modules/backups/backups.storage.js'
+import type { BackupSettingsInput } from '../../src/modules/backups/backups.types.js'
+import { AT, fakeRepository, record } from '../helpers/backups-fakes.js'
 
-const AT = new Date('2026-12-23T10:15:00.000Z')
-
-function fakeReader(): SnapshotReader {
-  const data: Record<string, string[]> = {
-    _prisma_migrations: ['{"migration_name":"20261223000100_backups"}'],
-    doctors: ['{"id":"d1","name":"Dr. O\'Neil"}', '{"id":"d2","name":"Sam"}'],
-    works: ['{"id":"w1","doctorId":"d1","total":12.50}'],
-    empty: [],
-  }
-  return {
-    schemaVersion: '20261223000100_backups',
-    tables: Object.keys(data).map((name) => ({
-      name,
-      columns: [{ name: 'id', type: 'text', nullable: false }],
-    })),
-    async *rows(table) {
-      const rows = data[table] ?? []
-      // Two pages, to check the joins between pages.
-      yield rows.slice(0, 1)
-      yield rows.slice(1)
-    },
-  }
-}
-
-async function collect(source: AsyncIterable<string>): Promise<string> {
-  let out = ''
-  for await (const chunk of source) out += chunk
-  return out
-}
-
-describe('backup rendering', () => {
-  it('orders tables parents first, stable by name', () => {
-    expect(
-      orderForRestore(
-        ['payments', 'works', 'doctors', 'patients', 'users'],
-        [
-          { child: 'payments', parent: 'works' },
-          { child: 'works', parent: 'doctors' },
-          { child: 'works', parent: 'patients' },
-        ],
-      ),
-    ).toEqual(['doctors', 'patients', 'users', 'works', 'payments'])
-  })
-
-  it('JSON: one valid document with every table and its rows, values untouched', async () => {
-    const counts = { tableCount: 0, rowCount: 0 }
-    const text = await collect(renderJson(fakeReader(), { createdAt: AT, appName: 'App' }, counts))
-    const doc = JSON.parse(text) as {
-      format: string
-      schemaVersion: string
-      tables: { name: string; rows: unknown[]; rowCount: number }[]
-    }
-
-    expect(doc.format).toBe('mostawsef-dentist-backup')
-    expect(doc.schemaVersion).toBe('20261223000100_backups')
-    expect(doc.tables.map((t) => [t.name, t.rowCount])).toEqual([
-      ['_prisma_migrations', 1],
-      ['doctors', 2],
-      ['works', 1],
-      ['empty', 0],
-    ])
-    expect(doc.tables[1]?.rows).toEqual([
-      { id: 'd1', name: "Dr. O'Neil" },
-      { id: 'd2', name: 'Sam' },
-    ])
-    expect(text).toContain('"total":12.50') // decimals keep their exact text
-    expect(counts).toEqual({ tableCount: 4, rowCount: 4 })
-  })
-
-  it('SQL: version guard, truncate, escaped inserts, migrations table not reloaded', async () => {
-    const counts = { tableCount: 0, rowCount: 0 }
-    const sql = await collect(renderSql(fakeReader(), { createdAt: AT, appName: 'App' }, counts))
-
-    expect(sql).toContain("migration_name = '20261223000100_backups'")
-    expect(sql).toContain('TRUNCATE TABLE "doctors", "works", "empty" CASCADE;')
-    expect(sql).toContain(
-      `INSERT INTO "doctors" SELECT * FROM json_populate_recordset(NULL::"doctors", '[{"id":"d2","name":"Sam"}]');`,
-    )
-    expect(sql).toContain(`'[{"id":"d1","name":"Dr. O''Neil"}]'`)
-    expect(sql).not.toContain('INSERT INTO "_prisma_migrations"')
-    expect(sql).not.toContain('INSERT INTO "empty"')
-    expect(sql.indexOf('BEGIN;')).toBeLessThan(sql.indexOf('TRUNCATE'))
-    expect(sql.trimEnd().endsWith('COMMIT;')).toBe(true)
-    expect(counts).toEqual({ tableCount: 3, rowCount: 3 })
-  })
-
-  it('builds sortable file names with the format extension', () => {
-    expect(buildFileName('DUMP', AT, 'abc123')).toBe('backup-20261223-101500-abc123.sql.gz')
-    expect(buildFileName('JSON', AT, 'abc123')).toBe('backup-20261223-101500-abc123.json')
-  })
-})
-
-function record(overrides: Partial<BackupRecord> = {}): BackupRecord {
-  return {
-    id: 'b1',
-    format: 'SQL',
-    status: 'RUNNING',
-    fileName: 'backup-x.sql',
-    sizeBytes: null,
-    checksum: null,
-    tableCount: null,
-    rowCount: null,
-    schemaVersion: null,
-    error: null,
-    startedAt: AT,
-    finishedAt: null,
-    createdBy: null,
-    ...overrides,
-  }
-}
-
-function fakeRepository(overrides: Partial<BackupsRepository> = {}) {
-  const rows = new Map<string, BackupRecord>()
-  const repository: BackupsRepository = {
-    create: async (row) => {
-      const created = record({ id: `b${rows.size + 1}`, ...row })
-      rows.set(created.id, created)
-      return created
-    },
-    findPage: async () => ({ items: [...rows.values()], total: rows.size }),
-    findById: async (id) => rows.get(id) ?? null,
-    markSucceeded: async (id, result) => {
-      const done = record({
-        ...rows.get(id),
-        status: 'SUCCEEDED',
-        finishedAt: AT,
-        ...result,
-        sizeBytes: BigInt(result.sizeBytes),
-      })
-      rows.set(id, done)
-      return done
-    },
-    markFailed: async (id, reason) => {
-      const row = rows.get(id)
-      if (row) rows.set(id, { ...row, status: 'FAILED', error: reason })
-    },
-    failRunning: async () => 0,
-    delete: async (id) => {
-      rows.delete(id)
-    },
-    countStats: async () => ({
-      total: 0,
-      succeeded: 0,
-      failed: 0,
-      lastSuccessAt: null,
-      totalSizeBytes: 0,
-    }),
-    snapshot: (read) => read(fakeReader()),
-    ...overrides,
-  }
-  return { repository, rows }
+const SETTINGS: BackupSettingsInput = {
+  folder: null,
+  fallbackFolder: null,
+  autoEnabled: true,
+  keepAutomatic: 30,
+  autoFormat: 'DUMP',
 }
 
 describe('backups service', () => {
-  let dir: string
+  let root: string
+  let appDir: string
   const activity = { record: vi.fn<ActivityLogger['record']>(async () => {}) }
 
   beforeEach(async () => {
-    dir = await mkdtemp(path.join(os.tmpdir(), 'backups-test-'))
+    root = await mkdtemp(path.join(os.tmpdir(), 'backups-test-'))
+    appDir = path.join(root, 'app')
     activity.record.mockClear()
   })
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true, maxRetries: 5 })
+    await rm(root, { recursive: true, force: true, maxRetries: 5 })
   })
 
-  it('writes the file, stores size + checksum, and logs the activity', async () => {
-    const { repository } = fakeRepository()
-    const service = createBackupsService(
-      repository,
-      createLocalBackupStorage(dir),
-      'App',
+  function setup(
+    overrides: Partial<Parameters<typeof fakeRepository>[0]> = {},
+    deps: Partial<BackupsServiceDeps> = {},
+  ) {
+    const fake = fakeRepository(overrides)
+    const service = createBackupsService({
+      repository: fake.repository,
+      storage: createLocalBackupStorage(appDir),
+      appName: 'App',
+      settingsEditable: true,
       activity,
-      () => AT,
-    )
+      now: () => AT,
+      ...deps,
+    })
+    return { ...fake, service }
+  }
 
-    const backup = await service.create('DUMP', 'u1')
+  const actions = () => activity.record.mock.calls.map(([event]) => event.action)
 
-    expect(backup).toMatchObject({ status: 'SUCCEEDED', format: 'DUMP', fileAvailable: true })
-    expect(backup.fileName).toMatch(/^backup-20261223-101500-[0-9a-f]{6}\.sql\.gz$/)
-    expect(backup.checksum).toMatch(/^[0-9a-f]{64}$/)
-    expect(backup.schemaVersion).toBe('20261223000100_backups')
-    const bytes = await readFile(path.join(dir, backup.fileName))
-    expect(backup.sizeBytes).toBe(bytes.length)
-    expect(gunzipSync(bytes).toString('utf8')).toContain('INSERT INTO "doctors"')
-    expect(activity.record).toHaveBeenCalledWith(
-      expect.objectContaining({ action: 'backup.create', entityId: backup.id }),
-    )
+  describe('taking a backup', () => {
+    it('writes the file, stores size + checksum + trigger, and logs the activity', async () => {
+      const { service } = setup()
+
+      const backup = await service.create('DUMP', 'u1')
+
+      expect(backup).toMatchObject({
+        status: 'SUCCEEDED',
+        format: 'DUMP',
+        trigger: 'MANUAL',
+        directory: appDir,
+        usedFallback: false,
+        fileAvailable: true,
+      })
+      expect(backup.fileName).toMatch(/^backup-20261223-101500-[0-9a-f]{6}\.sql\.gz$/)
+      expect(backup.checksum).toMatch(/^[0-9a-f]{64}$/)
+      const bytes = await readFile(path.join(appDir, backup.fileName))
+      expect(backup.sizeBytes).toBe(bytes.length)
+      expect(gunzipSync(bytes).toString('utf8')).toContain('INSERT INTO "doctors"')
+      expect(actions()).toEqual(['backup.create'])
+    })
+
+    it('reruns an earlier backup with its format', async () => {
+      const { service } = setup()
+      const first = await service.create('JSON', 'u1')
+
+      const again = await service.rerun(first.id, 'u1')
+
+      expect(again).toMatchObject({ format: 'JSON', trigger: 'MANUAL' })
+      expect(again.id).not.toBe(first.id)
+      expect(await readdir(appDir)).toHaveLength(2)
+    })
+
+    it('marks the row FAILED, removes the partial file and rethrows when the snapshot fails', async () => {
+      const { service, rows } = setup({
+        snapshot: async () => {
+          throw new Error('connection lost')
+        },
+      })
+
+      await expect(service.create('SQL', 'u1')).rejects.toThrow('connection lost')
+
+      expect([...rows.values()][0]).toMatchObject({
+        status: 'FAILED',
+        error: 'Error: connection lost',
+      })
+      expect(await readdir(appDir)).toEqual([])
+      expect(activity.record).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'backup.create', outcome: 'FAILURE' }),
+      )
+    })
+
+    it('refuses a second backup while one is running', async () => {
+      let release: () => void = () => {}
+      let started = false
+      const { service } = setup({
+        snapshot: async (read) => {
+          started = true
+          await new Promise<void>((resolve) => (release = resolve))
+          const { fakeReader } = await import('../helpers/backups-fakes.js')
+          return read(fakeReader())
+        },
+      })
+
+      const first = service.create('SQL', 'u1')
+      await vi.waitFor(() => expect(started).toBe(true))
+      await expect(service.create('SQL', 'u1')).rejects.toMatchObject({
+        status: 409,
+        code: 'BACKUP_IN_PROGRESS',
+      })
+      release()
+      await expect(first).resolves.toMatchObject({ status: 'SUCCEEDED' })
+    })
+
+    it('without a backup folder: lists history but refuses new backups', async () => {
+      const { service } = setup({}, { storage: null })
+
+      await expect(service.list({ page: 1, limit: 20 })).resolves.toMatchObject({ data: [] })
+      await expect(service.create('JSON', 'u1')).rejects.toMatchObject({
+        status: 503,
+        code: 'BACKUPS_DISABLED',
+      })
+    })
   })
 
-  it('reruns an earlier backup with its format', async () => {
-    const { repository } = fakeRepository()
-    const service = createBackupsService(repository, createLocalBackupStorage(dir), 'App')
-    const first = await service.create('JSON', 'u1')
+  describe('chosen folder and fallback', () => {
+    it('writes to the chosen folder when it is available', async () => {
+      const usb = path.join(root, 'usb')
+      await mkdir(usb)
+      const { service, state } = setup()
+      state.settings = { ...SETTINGS, folder: usb }
 
-    const again = await service.rerun(first.id, 'u1')
+      const backup = await service.create('SQL', null)
 
-    expect(again.id).not.toBe(first.id)
-    expect(again.format).toBe('JSON')
-    expect(await readdir(dir)).toHaveLength(2)
+      expect(backup).toMatchObject({ directory: usb, usedFallback: false })
+      expect(await readdir(usb)).toEqual([backup.fileName])
+    })
+
+    it('uses the fallback folder when the chosen one is gone (drive unplugged)', async () => {
+      const fallback = path.join(root, 'fallback')
+      await mkdir(fallback)
+      const { service, state } = setup()
+      state.settings = {
+        ...SETTINGS,
+        folder: path.join(root, 'unplugged'),
+        fallbackFolder: fallback,
+      }
+
+      const backup = await service.create('SQL', null)
+
+      expect(backup).toMatchObject({ directory: fallback, usedFallback: true })
+      expect(await readdir(fallback)).toEqual([backup.fileName])
+    })
+
+    it("uses the app's own folder when neither is available", async () => {
+      const { service, state } = setup()
+      state.settings = {
+        ...SETTINGS,
+        folder: path.join(root, 'gone'),
+        fallbackFolder: path.join(root, 'also-gone'),
+      }
+
+      const backup = await service.create('SQL', null)
+
+      expect(backup).toMatchObject({ directory: appDir, usedFallback: true })
+    })
+
+    it('keeps each backup where it was written when the folder setting changes later', async () => {
+      const first = path.join(root, 'first')
+      const second = path.join(root, 'second')
+      await mkdir(first)
+      await mkdir(second)
+      const { service, state } = setup()
+      state.settings = { ...SETTINGS, folder: first }
+      const old = await service.create('JSON', null)
+      state.settings = { ...SETTINGS, folder: second }
+      await service.create('JSON', null)
+
+      const download = await service.openDownload(old.id)
+      const closed = once(download.stream, 'close')
+      download.stream.destroy()
+      await closed
+
+      const page = await service.list({ page: 1, limit: 20 })
+      expect(page.data.map((b) => [b.directory, b.fileAvailable])).toEqual([
+        [second, true],
+        [first, true],
+      ])
+    })
+
+    it('shows a backup on a folder that disappeared as "file not available"', async () => {
+      const usb = path.join(root, 'usb')
+      await mkdir(usb)
+      const { service, state } = setup()
+      state.settings = { ...SETTINGS, folder: usb }
+      const backup = await service.create('SQL', null)
+      await rm(usb, { recursive: true })
+
+      const page = await service.list({ page: 1, limit: 20 })
+      expect(page.data[0]).toMatchObject({ id: backup.id, fileAvailable: false })
+      await expect(service.openDownload(backup.id)).rejects.toMatchObject({
+        code: 'BACKUP_FILE_MISSING',
+      })
+    })
   })
 
-  it('marks the row FAILED, removes the partial file and rethrows when the snapshot fails', async () => {
-    const { repository, rows } = fakeRepository({
-      snapshot: async () => {
-        throw new Error('connection lost')
-      },
+  describe('automatic backups', () => {
+    it('skips when turned off, and when nothing changed since the last backup', async () => {
+      const { service, state } = setup({}, { countChangesSince: async () => 0 })
+      state.settings = { ...SETTINGS, autoEnabled: false }
+      await expect(service.runAutomatic('ON_CLOSE')).resolves.toEqual({
+        status: 'SKIPPED',
+        reason: 'turned-off',
+      })
+
+      state.settings = SETTINGS
+      await service.create('SQL', null)
+      await expect(service.runAutomatic('ON_CLOSE')).resolves.toEqual({
+        status: 'SKIPPED',
+        reason: 'no-changes',
+      })
     })
-    const service = createBackupsService(repository, createLocalBackupStorage(dir), 'App', activity)
 
-    await expect(service.create('SQL', 'u1')).rejects.toThrow('connection lost')
+    it('backs up in the configured format when data changed, tagged with its trigger', async () => {
+      const countChangesSince = vi.fn(async () => 4)
+      const { service, state } = setup({}, { countChangesSince })
+      state.settings = { ...SETTINGS, autoFormat: 'JSON' }
+      await service.create('SQL', null)
 
-    const [row] = [...rows.values()]
-    expect(row).toMatchObject({ status: 'FAILED', error: 'Error: connection lost' })
-    expect(await readdir(dir)).toEqual([])
-    expect(activity.record).toHaveBeenCalledWith(
-      expect.objectContaining({ action: 'backup.create', outcome: 'FAILURE' }),
-    )
+      const outcome = await service.runAutomatic('ON_CLOSE')
+
+      expect(outcome).toMatchObject({
+        status: 'CREATED',
+        backup: { trigger: 'ON_CLOSE', format: 'JSON', createdBy: null },
+      })
+      expect(countChangesSince).toHaveBeenCalledWith(expect.any(Date))
+    })
+
+    it('keeps only the newest N automatic backups; manual ones are never deleted', async () => {
+      const { service, state, rows } = setup({}, { countChangesSince: async () => 1 })
+      state.settings = { ...SETTINGS, keepAutomatic: 3 }
+      const manual = await service.create('SQL', null)
+      for (let i = 0; i < 5; i += 1) await service.runAutomatic('ON_CLOSE')
+
+      const left = [...rows.values()]
+      expect(left.filter((r) => r.trigger === 'ON_CLOSE')).toHaveLength(3)
+      expect(rows.has(manual.id)).toBe(true)
+      expect(await readdir(appDir)).toHaveLength(4)
+      expect(actions()).toContain('backup.prune')
+    })
+
+    it('leaves an old backup on an unplugged drive for a later clean-up', async () => {
+      const usb = path.join(root, 'usb')
+      await mkdir(usb)
+      const { service, state, rows } = setup({}, { countChangesSince: async () => 1 })
+      state.settings = { ...SETTINGS, folder: usb, keepAutomatic: 3 }
+      const onUsb = await service.runAutomatic('ON_CLOSE')
+      await rm(usb, { recursive: true })
+      state.settings = { ...SETTINGS, keepAutomatic: 3 }
+      for (let i = 0; i < 4; i += 1) await service.runAutomatic('ON_CLOSE')
+
+      expect(onUsb.status).toBe('CREATED')
+      if (onUsb.status === 'CREATED') expect(rows.has(onUsb.backup.id)).toBe(true)
+    })
   })
 
-  it('refuses a second backup while one is running', async () => {
-    let release: () => void = () => {}
-    let started = false
-    const { repository } = fakeRepository({
-      snapshot: async (read) => {
-        started = true
-        await new Promise<void>((resolve) => (release = resolve))
-        return read(fakeReader())
-      },
-    })
-    const service = createBackupsService(repository, createLocalBackupStorage(dir), 'App')
+  describe('restore', () => {
+    it('takes a safety backup first, then restores clinic data only', async () => {
+      const { service, state, rows } = setup()
+      const backup = await service.create('SQL', 'u1')
 
-    const first = service.create('SQL', 'u1')
-    await vi.waitFor(() => expect(started).toBe(true))
-    await expect(service.create('SQL', 'u1')).rejects.toMatchObject({
-      status: 409,
-      code: 'BACKUP_IN_PROGRESS',
+      const result = await service.restore(backup.id, 'u1')
+
+      expect(result.safetyBackup).toMatchObject({ trigger: 'BEFORE_RESTORE', format: 'DUMP' })
+      expect(rows.get(result.safetyBackup.id)?.status).toBe('SUCCEEDED')
+      expect(state.restored.map((e) => e.table)).toEqual(['doctors', 'doctors', 'works'])
+      expect(result).toMatchObject({ backupId: backup.id, tableCount: 2, rowCount: 3 })
+      expect(state.restoreKeep).toBe(RESTORE_KEEPS_TABLES)
+      for (const kept of ['users', 'backups', 'activity_logs', 'app_settings']) {
+        expect(RESTORE_KEEPS_TABLES.has(kept)).toBe(true)
+      }
+      expect(actions()).toEqual(['backup.create', 'backup.create', 'backup.restore'])
     })
-    release()
-    await expect(first).resolves.toMatchObject({ status: 'SUCCEEDED' })
+
+    it('refuses a backup made by a newer version of the app', async () => {
+      const { service, state, rows } = setup()
+      const backup = await service.create('SQL', null)
+      rows.set(backup.id, { ...rows.get(backup.id)!, schemaVersion: '99991231000000_future' })
+
+      await expect(service.restore(backup.id, null)).rejects.toMatchObject({
+        status: 409,
+        code: 'BACKUP_FROM_NEWER_VERSION',
+      })
+      expect(state.restored).toEqual([])
+    })
+
+    it('refuses an unfinished backup or one whose file is gone', async () => {
+      const { service, rows } = setup()
+      rows.set('f1', record({ id: 'f1', status: 'FAILED' }))
+      await expect(service.restore('f1', null)).rejects.toMatchObject({ code: 'BACKUP_NOT_READY' })
+
+      const backup = await service.create('SQL', null)
+      await rm(path.join(appDir, backup.fileName))
+      await expect(service.restore(backup.id, null)).rejects.toMatchObject({
+        code: 'BACKUP_FILE_MISSING',
+      })
+    })
+
+    it('a failing restore is reported and answered with a clear 422 (nothing changed)', async () => {
+      const reportError = vi.fn(async () => {})
+      const { service } = setup(
+        {
+          restore: async () => {
+            throw new Error('null value in column "createdAt" violates not-null constraint')
+          },
+        },
+        { reportError },
+      )
+      const backup = await service.create('SQL', null)
+
+      await expect(service.restore(backup.id, null)).rejects.toMatchObject({
+        status: 422,
+        code: 'BACKUP_RESTORE_FAILED',
+      })
+      expect(reportError).toHaveBeenCalledWith(expect.any(Error), {
+        backupId: backup.id,
+        job: 'backup-restore',
+      })
+    })
   })
 
-  it('without a backup folder: lists history but refuses new backups', async () => {
-    const { repository } = fakeRepository()
-    const service = createBackupsService(repository, null, 'App')
-
-    await expect(service.list({ page: 1, limit: 20 })).resolves.toMatchObject({ data: [] })
-    await expect(service.create('JSON', 'u1')).rejects.toMatchObject({
-      status: 503,
-      code: 'BACKUPS_DISABLED',
+  describe('settings', () => {
+    it('defaults: app folder, automatic on, keep 30, compressed dump', async () => {
+      const { service } = setup()
+      await expect(service.getSettings()).resolves.toEqual({
+        folder: null,
+        fallbackFolder: null,
+        autoEnabled: true,
+        keepAutomatic: 30,
+        autoFormat: 'DUMP',
+        defaultFolder: appDir,
+        folderState: 'NOT_SET',
+        fallbackFolderState: 'NOT_SET',
+        canEdit: true,
+      })
     })
-  })
 
-  it('downloads only finished backups whose file still exists', async () => {
-    const { repository, rows } = fakeRepository()
-    const storage = createLocalBackupStorage(dir)
-    const service = createBackupsService(repository, storage, 'App', activity)
-    const backup = await service.create('JSON', 'u1')
+    it('creates a new chosen folder, saves, and reports both folders as OK', async () => {
+      const { service, state } = setup()
+      const folder = path.join(root, 'new', 'backups')
+      const fallbackFolder = path.join(root, 'fallback')
 
-    const download = await service.openDownload(backup.id)
-    // Wait for the file handle to close: Windows can't delete a file that is still open.
-    const closed = once(download.stream, 'close')
-    download.stream.destroy()
-    await closed
-    expect(download).toMatchObject({ fileName: backup.fileName, contentType: 'application/json' })
+      const saved = await service.updateSettings({ ...SETTINGS, folder, fallbackFolder })
 
-    await storage.remove(backup.fileName)
-    await expect(service.openDownload(backup.id)).rejects.toMatchObject({
-      code: 'BACKUP_FILE_MISSING',
+      expect(saved).toMatchObject({ folder, folderState: 'OK', fallbackFolderState: 'OK' })
+      expect(state.settings).toMatchObject({ folder, fallbackFolder })
+      expect(actions()).toEqual(['backup.settings-update'])
     })
-    rows.set('b9', record({ id: 'b9', status: 'FAILED' }))
-    await expect(service.openDownload('b9')).rejects.toMatchObject({ code: 'BACKUP_NOT_READY' })
+
+    it('refuses a folder that cannot be created (drive not connected)', async () => {
+      const { service, state } = setup()
+      const blocker = path.join(root, 'file.txt')
+      await (await import('node:fs/promises')).writeFile(blocker, 'x')
+
+      await expect(
+        service.updateSettings({ ...SETTINGS, folder: path.join(blocker, 'backups') }),
+      ).rejects.toMatchObject({ status: 422, code: 'BACKUP_FOLDER_UNAVAILABLE' })
+      expect(state.settings).toBeNull()
+    })
+
+    it('is read-only outside the desktop app', async () => {
+      const { service } = setup({}, { settingsEditable: false })
+      await expect(service.getSettings()).resolves.toMatchObject({ canEdit: false })
+      await expect(service.updateSettings(SETTINGS)).rejects.toMatchObject({
+        status: 403,
+        code: 'BACKUP_SETTINGS_READ_ONLY',
+      })
+    })
+
+    it('a damaged stored setting falls back to the defaults', async () => {
+      const { service, state } = setup()
+      state.settings = {
+        folder: 'relative/path',
+        keepAutomatic: -1,
+      } as unknown as BackupSettingsInput
+      await expect(service.getSettings()).resolves.toMatchObject({
+        folder: null,
+        keepAutomatic: 30,
+      })
+    })
   })
 
   it('deletes the row and its file', async () => {
-    const { repository, rows } = fakeRepository()
-    const service = createBackupsService(repository, createLocalBackupStorage(dir), 'App')
+    const { service, rows } = setup()
     const backup = await service.create('SQL', 'u1')
 
     await service.remove(backup.id)
 
     expect(rows.size).toBe(0)
-    expect(await readdir(dir)).toEqual([])
+    expect(await readdir(appDir)).toEqual([])
     await expect(service.remove('missing')).rejects.toMatchObject({ code: 'BACKUP_NOT_FOUND' })
   })
 })
 
 describe('local backup storage', () => {
-  it('refuses file names that could leave the folder', async () => {
+  it('refuses file names that could leave the folder, and relative folders', async () => {
     const storage = createLocalBackupStorage(os.tmpdir())
-    await expect(storage.exists('../secrets.json')).rejects.toThrow('Invalid backup file name')
-    await expect(storage.exists('a/b.json')).rejects.toThrow('Invalid backup file name')
+    await expect(storage.exists(os.tmpdir(), '../secrets.json')).rejects.toThrow(
+      'Invalid backup file name',
+    )
+    await expect(storage.exists(os.tmpdir(), 'a/b.json')).rejects.toThrow(
+      'Invalid backup file name',
+    )
+    await expect(storage.exists('relative', 'a.json')).rejects.toThrow('absolute')
+    await expect(storage.checkFolder('relative')).resolves.toBe('MISSING')
   })
 })

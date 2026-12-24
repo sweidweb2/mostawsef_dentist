@@ -4,7 +4,13 @@ import type { Response } from 'express'
 import { describeError } from '../../errors/error-sanitize.js'
 import { getLogger } from '../../logging/index.js'
 import type { Req } from '../../middleware/validate.js'
-import type { BackupIdParams, CreateBackupBody, ListBackupsQuery } from './backups.schema.js'
+import type {
+  AutoBackupBody,
+  BackupIdParams,
+  BackupSettingsBody,
+  CreateBackupBody,
+  ListBackupsQuery,
+} from './backups.schema.js'
 import type { BackupsService } from './backups.service.js'
 
 /** HTTP in/out only. Express 5 forwards rejected promises to the error middleware. */
@@ -21,6 +27,18 @@ export function createBackupsController(service: BackupsService) {
     },
     async rerun(req: Req<{ params: BackupIdParams }>, res: Response) {
       res.status(201).json(await service.rerun(req.params.id, req.user?.id ?? null))
+    },
+    async restore(req: Req<{ params: BackupIdParams }>, res: Response) {
+      res.status(200).json(await service.restore(req.params.id, req.user?.id ?? null))
+    },
+    async runAutomatic(req: Req<{ body: AutoBackupBody }>, res: Response) {
+      res.status(200).json(await service.runAutomatic(req.body.trigger))
+    },
+    async getSettings(_req: Req, res: Response) {
+      res.status(200).json(await service.getSettings())
+    },
+    async updateSettings(req: Req<{ body: BackupSettingsBody }>, res: Response) {
+      res.status(200).json(await service.updateSettings(req.body))
     },
     async download(req: Req<{ params: BackupIdParams }>, res: Response) {
       const file = await service.openDownload(req.params.id)

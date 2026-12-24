@@ -54,6 +54,12 @@ export type ActivityLogsRepository = {
   }>
   /** Deletes rows older than `before`, except those whose action is in `keep`. */
   deleteOlderThan: (before: Date, keep: readonly string[]) => Promise<number>
+  /** Successful events after `since`, except actions starting with `ignoredPrefixes` (bar `counted`). */
+  countSince: (
+    since: Date,
+    ignoredPrefixes: readonly string[],
+    counted: readonly string[],
+  ) => Promise<number>
 }
 
 function buildWhere(query: ListActivityQuery): Prisma.ActivityLogWhereInput {
@@ -122,6 +128,18 @@ export function createActivityLogsRepository(): ActivityLogsRepository {
         actions: actions.map((row) => row.action),
       }
     },
+
+    countSince: (since, ignoredPrefixes, counted) =>
+      prisma.activityLog.count({
+        where: {
+          createdAt: { gt: since },
+          outcome: 'SUCCESS',
+          OR: [
+            { action: { in: [...counted] } },
+            { NOT: ignoredPrefixes.map((prefix) => ({ action: { startsWith: prefix } })) },
+          ],
+        },
+      }),
 
     async deleteOlderThan(before, keep) {
       const result = await prisma.activityLog.deleteMany({

@@ -6,6 +6,7 @@
  *   build/web/                       frontend built with `--mode desktop` (same-origin /api/v1)
  *   build/migrations/                backend/prisma/migrations
  *   build/postgres/                  PostgreSQL binaries for this platform
+ *   build/icon.ico                   app icon for the tray (the window icon comes from the exe)
  *
  * `build/` is shipped as `<resources>/runtime` by electron-builder (outside asar, so the
  * Postgres executables can run).
@@ -115,5 +116,8 @@ fs.cpSync(postgresPackageDir(), path.join(buildDir, 'postgres'), {
   // Skip pgAdmin GUI libraries bundled with the Windows distribution (not needed by the server).
   filter: (src) => !/[\\/](wx\w+\.dll|testplug\.dll|pg-symlinks\.json)$/i.test(src),
 })
+
+step('App icon → build/icon.ico (tray)')
+fs.copyFileSync(path.join(desktopDir, 'installer', 'icon.ico'), path.join(buildDir, 'icon.ico'))
 
 console.log('\n✔ desktop build ready')

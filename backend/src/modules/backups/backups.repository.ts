@@ -7,14 +7,18 @@ import {
   type SnapshotReader,
   type TableColumn,
 } from './backups.format.js'
+import type { RestoreEntry } from './backups.restore-reader.js'
 import type { ListBackupsQuery } from './backups.schema.js'
-import type { BackupFormat } from './backups.types.js'
+import type { BackupFormat, BackupSettingsInput, BackupTrigger } from './backups.types.js'
 
 const backupSelect = {
   id: true,
   format: true,
   status: true,
+  trigger: true,
   fileName: true,
+  directory: true,
+  usedFallback: true,
   sizeBytes: true,
   checksum: true,
   tableCount: true,
@@ -39,7 +43,11 @@ export type BackupResult = {
 export type BackupsRepository = {
   create: (row: {
     format: BackupFormat
+    trigger: BackupTrigger
     fileName: string
+    /** null = the default folder. */
+    directory: string | null
+    usedFallback: boolean
     createdById: string | null
   }) => Promise<BackupRecord>
   findPage: (query: ListBackupsQuery) => Promise<{ items: BackupRecord[]; total: number }>
@@ -61,12 +69,34 @@ export type BackupsRepository = {
    * same instant (a consistent backup while the clinic keeps working).
    */
   snapshot: <T>(read: (reader: SnapshotReader) => Promise<T>) => Promise<T>
+  /** Start time of the newest successful backup (any trigger). */
+  lastSuccessAt: () => Promise<Date | null>
+  /** Automatic (non-MANUAL), finished rows past the newest `keep` — the ones to delete. */
+  findAutomaticBeyond: (keep: number) => Promise<BackupRecord[]>
+  /** The stored `backups` setting (unvalidated JSON), or null when never saved. */
+  readSettings: () => Promise<unknown>
+  saveSettings: (value: BackupSettingsInput) => Promise<void>
+  /** Last applied migration of the live database. */
+  currentSchemaVersion: () => Promise<string | null>
+  /**
+   * Replaces the data of every table except `keep` with `entries`, in one transaction: empties
+   * them children-first, then inserts the batches (parents first, as in the file). Batches for
+   * tables that don't exist or are kept are skipped. Returns what was inserted.
+   */
+  restore: (
+    entries: AsyncIterable<RestoreEntry>,
+    keep: ReadonlySet<string>,
+  ) => Promise<{ tableCount: number; rowCount: number }>
 }
+
+const SETTINGS_KEY = 'backups'
 
 /** Rows fetched per query while reading a table. */
 const PAGE_SIZE = 500
 /** A backup of a big database can take a while; the transaction must outlive it. */
 const SNAPSHOT_TIMEOUT_MS = 30 * 60_000
+/** A restore rewrites every table; same generous limit. */
+const RESTORE_TIMEOUT_MS = 30 * 60_000
 
 type Tx = Prisma.TransactionClient
 
@@ -147,6 +177,7 @@ export function createBackupsRepository(): BackupsRepository {
       const where: Prisma.BackupWhereInput = {
         ...(query.status ? { status: query.status } : {}),
         ...(query.format ? { format: query.format } : {}),
+        ...(query.trigger ? { trigger: query.trigger } : {}),
       }
       const [items, total] = await Promise.all([
         prisma.backup.findMany({
@@ -238,6 +269,71 @@ export function createBackupsRepository(): BackupsRepository {
           })
         },
         { isolationLevel: 'RepeatableRead', maxWait: 10_000, timeout: SNAPSHOT_TIMEOUT_MS },
+      )
+    },
+
+    async lastSuccessAt() {
+      const row = await prisma.backup.findFirst({
+        where: { status: 'SUCCEEDED' },
+        orderBy: { startedAt: 'desc' },
+        select: { startedAt: true },
+      })
+      return row?.startedAt ?? null
+    },
+
+    findAutomaticBeyond: (keep) =>
+      prisma.backup.findMany({
+        where: { trigger: { not: 'MANUAL' }, status: { not: 'RUNNING' } },
+        orderBy: { startedAt: 'desc' },
+        skip: keep,
+        select: backupSelect,
+      }),
+
+    async readSettings() {
+      const row = await prisma.appSetting.findUnique({ where: { key: SETTINGS_KEY } })
+      return row?.value ?? null
+    },
+
+    async saveSettings(value) {
+      await prisma.appSetting.upsert({
+        where: { key: SETTINGS_KEY },
+        create: { key: SETTINGS_KEY, value },
+        update: { value },
+      })
+    },
+
+    async currentSchemaVersion() {
+      const tables = await listTables(prisma)
+      return readSchemaVersion(prisma, tables)
+    },
+
+    restore(entries, keep) {
+      return prisma.$transaction(
+        async (tx) => {
+          const names = await listTables(tx)
+          const order = orderForRestore(names, await listReferences(tx)).filter(
+            (name) => !keep.has(name),
+          )
+          const restorable = new Set(order)
+          // Children first, so no row is left pointing at a deleted parent.
+          for (const name of [...order].reverse()) {
+            await tx.$executeRawUnsafe(`DELETE FROM ${quoteIdent(name)}`)
+          }
+          const tables = new Set<string>()
+          let rowCount = 0
+          for await (const entry of entries) {
+            if (!restorable.has(entry.table)) continue
+            const table = quoteIdent(entry.table)
+            // The rows are a bound parameter: nothing from the file is executed as SQL.
+            rowCount += await tx.$executeRawUnsafe(
+              `INSERT INTO ${table} SELECT * FROM json_populate_recordset(NULL::${table}, $1::json)`,
+              entry.rows,
+            )
+            tables.add(entry.table)
+          }
+          return { tableCount: tables.size, rowCount }
+        },
+        { maxWait: 10_000, timeout: RESTORE_TIMEOUT_MS },
       )
     },
   }

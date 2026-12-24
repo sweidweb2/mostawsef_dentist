@@ -5,20 +5,38 @@ import { pipeline } from 'node:stream/promises'
 import { createGzip } from 'node:zlib'
 
 import { toPage } from '../../../../shared/src/page.js'
-import { AppError, conflict, notFound, serviceUnavailable } from '../../errors/app-error.js'
+import {
+  AppError,
+  conflict,
+  forbidden,
+  notFound,
+  serviceUnavailable,
+} from '../../errors/app-error.js'
 import { describeError } from '../../errors/error-sanitize.js'
 import { getLogger } from '../../logging/index.js'
 import { ActivityActions, type ActivityLogger } from '../activity-logs/index.js'
 import { type RenderCounts, renderJson, renderSql, type SnapshotReader } from './backups.format.js'
+import { decideAutoBackup } from './backups.policy.js'
 import type { BackupRecord, BackupResult, BackupsRepository } from './backups.repository.js'
-import type { ListBackupsQuery } from './backups.schema.js'
+import { readBackupEntries } from './backups.restore-reader.js'
+import {
+  type BackupSettingsBody,
+  type ListBackupsQuery,
+  parseStoredSettings,
+} from './backups.schema.js'
 import type { BackupStorage } from './backups.storage.js'
 import {
+  type AutoBackupTrigger,
   BACKUP_FILE_EXTENSIONS,
   type BackupDto,
   type BackupFormat,
+  type BackupSettings,
+  type BackupSettingsInput,
   type BackupStats,
+  type BackupTrigger,
+  type FolderState,
   type Paginated,
+  type RestoreResult,
 } from './backups.types.js'
 
 export type BackupDownload = {
@@ -28,6 +46,9 @@ export type BackupDownload = {
   stream: Readable
 }
 
+export type AutoBackupOutcome =
+  { status: 'CREATED'; backup: BackupDto } | { status: 'SKIPPED'; reason: string }
+
 export type BackupsService = {
   list: (query: ListBackupsQuery) => Promise<Paginated<BackupDto>>
   stats: () => Promise<BackupStats>
@@ -35,8 +56,30 @@ export type BackupsService = {
   create: (format: BackupFormat, actorId: string | null) => Promise<BackupDto>
   /** Takes a new backup with the same format as an earlier one. */
   rerun: (id: string, actorId: string | null) => Promise<BackupDto>
+  /** Takes an automatic backup when the rules say so (see backups.policy), then prunes. */
+  runAutomatic: (trigger: AutoBackupTrigger) => Promise<AutoBackupOutcome>
+  /** Replaces the clinic data with a backup's, after a safety backup of the current data. */
+  restore: (id: string, actorId: string | null) => Promise<RestoreResult>
   openDownload: (id: string) => Promise<BackupDownload>
   remove: (id: string) => Promise<void>
+  getSettings: () => Promise<BackupSettings>
+  updateSettings: (input: BackupSettingsBody) => Promise<BackupSettings>
+}
+
+export type BackupsServiceDeps = {
+  repository: BackupsRepository
+  /** null = no backup folder configured: history still lists, new backups are refused. */
+  storage: BackupStorage | null
+  appName: string
+  /** Folders may be chosen from the public clinic Settings (desktop / development only). */
+  settingsEditable: boolean
+  activity?: ActivityLogger
+  /** Clinic data changes since a date (activity engine). Absent = always "changed". */
+  countChangesSince?: (since: Date) => Promise<number>
+  /** Reports an unexpected failure that is answered with a 4xx (System errors page). */
+  reportError?: (error: unknown, meta: Record<string, string>) => Promise<void>
+  /** Injectable clock (tests). */
+  now?: () => Date
 }
 
 const CONTENT_TYPES: Record<BackupFormat, string> = {
@@ -44,6 +87,25 @@ const CONTENT_TYPES: Record<BackupFormat, string> = {
   SQL: 'application/sql',
   DUMP: 'application/gzip',
 }
+
+/**
+ * Tables a restore leaves as they are: the schema history, the backup history and settings
+ * (where the files are), the audit logs, and the sign-in accounts (a restore brings back clinic
+ * data, never old passwords or deleted accounts).
+ */
+export const RESTORE_KEEPS_TABLES: ReadonlySet<string> = new Set([
+  '_prisma_migrations',
+  'backups',
+  'app_settings',
+  'activity_logs',
+  'error_logs',
+  'users',
+  'profiles',
+  'refresh_tokens',
+])
+
+/** The safety copy before a restore is always the compact, complete format. */
+const SAFETY_FORMAT: BackupFormat = 'DUMP'
 
 const INTERRUPTED = 'Interrupted: the app stopped before the backup finished'
 const MAX_REASON_LENGTH = 300
@@ -56,6 +118,12 @@ const backupsDisabled = () =>
     'Backups are not available on this server (no backup folder is configured)',
   )
 
+const fileMissing = () =>
+  notFound(
+    'The backup file is no longer in its folder (deleted, moved, or the drive is not connected)',
+    'BACKUP_FILE_MISSING',
+  )
+
 /** `backup-20261223-101500-1a2b3c.sql.gz` — sortable, unique, no user input. */
 export function buildFileName(format: BackupFormat, at: Date, suffix: string): string {
   const stamp = at
@@ -64,25 +132,6 @@ export function buildFileName(format: BackupFormat, at: Date, suffix: string): s
     .replace(/[-:]/g, '')
     .replace('T', '-')
   return `backup-${stamp}-${suffix}${BACKUP_FILE_EXTENSIONS[format]}`
-}
-
-function toDto(row: BackupRecord, fileAvailable: boolean): BackupDto {
-  return {
-    id: row.id,
-    format: row.format,
-    status: row.status,
-    fileName: row.fileName,
-    sizeBytes: row.sizeBytes === null ? null : Number(row.sizeBytes),
-    checksum: row.checksum,
-    tableCount: row.tableCount,
-    rowCount: row.rowCount,
-    schemaVersion: row.schemaVersion,
-    error: row.error,
-    startedAt: row.startedAt.toISOString(),
-    finishedAt: row.finishedAt?.toISOString() ?? null,
-    createdBy: row.createdBy,
-    fileAvailable,
-  }
 }
 
 function failureReason(error: unknown): string {
@@ -119,17 +168,35 @@ async function writeBackupFile(
   return { ...counts, sizeBytes, checksum: hash.digest('hex') }
 }
 
-export function createBackupsService(
-  repository: BackupsRepository,
-  /** null = no backup folder configured: history still lists, new backups are refused. */
-  storage: BackupStorage | null,
-  appName: string,
-  activity?: ActivityLogger,
-  /** Injectable clock (tests). */
-  now: () => Date = () => new Date(),
-): BackupsService {
-  /** One backup at a time (the API is a single process). */
-  let running = false
+export function createBackupsService(deps: BackupsServiceDeps): BackupsService {
+  const { repository, storage, appName, settingsEditable, activity } = deps
+  const now = deps.now ?? (() => new Date())
+  /** One backup or restore at a time (the API is a single process). */
+  let busy = false
+
+  const dirOf = (row: Pick<BackupRecord, 'directory'>) => row.directory ?? storage?.defaultDir ?? ''
+
+  function toDto(row: BackupRecord, fileAvailable: boolean): BackupDto {
+    return {
+      id: row.id,
+      format: row.format,
+      status: row.status,
+      trigger: row.trigger,
+      fileName: row.fileName,
+      directory: dirOf(row),
+      usedFallback: row.usedFallback,
+      sizeBytes: row.sizeBytes === null ? null : Number(row.sizeBytes),
+      checksum: row.checksum,
+      tableCount: row.tableCount,
+      rowCount: row.rowCount,
+      schemaVersion: row.schemaVersion,
+      error: row.error,
+      startedAt: row.startedAt.toISOString(),
+      finishedAt: row.finishedAt?.toISOString() ?? null,
+      createdBy: row.createdBy,
+      fileAvailable,
+    }
+  }
 
   async function requireRow(id: string): Promise<BackupRecord> {
     const row = await repository.findById(id)
@@ -137,61 +204,146 @@ export function createBackupsService(
     return row
   }
 
-  async function create(
-    format: BackupFormat,
-    actorId: string | null,
-    sourceId?: string,
-  ): Promise<BackupDto> {
-    if (!storage) throw backupsDisabled()
-    if (running) throw conflict('A backup is already running', 'BACKUP_IN_PROGRESS')
-    running = true
+  async function readSettings(): Promise<BackupSettingsInput> {
+    return parseStoredSettings(await repository.readSettings())
+  }
+
+  /** Runs `work` holding the single backup/restore slot; refuses when it is taken. */
+  async function exclusive<T>(work: () => Promise<T>): Promise<T> {
+    if (busy) throw conflict('A backup or restore is already running', 'BACKUP_IN_PROGRESS')
+    busy = true
     try {
-      // Nothing runs in this process, so a RUNNING row is left from a stopped app.
-      await repository.failRunning(INTERRUPTED)
-
-      const createdAt = now()
-      const fileName = buildFileName(format, createdAt, randomBytes(3).toString('hex'))
-      const row = await repository.create({ format, fileName, createdById: actorId })
-
-      let output: Writable | undefined
-      try {
-        output = await storage.openWrite(fileName)
-        const file = output
-        let schemaVersion: string | null = null
-        const written = await repository.snapshot((reader) => {
-          schemaVersion = reader.schemaVersion
-          return writeBackupFile(reader, format, file, { createdAt, appName })
-        })
-        const done = await repository.markSucceeded(row.id, { ...written, schemaVersion })
-        await activity?.record({
-          action: ActivityActions.BACKUP_CREATE,
-          entity: 'backup',
-          entityId: row.id,
-          meta: {
-            format,
-            tables: written.tableCount,
-            rows: written.rowCount,
-            bytes: written.sizeBytes,
-            ...(sourceId ? { sourceId } : {}),
-          },
-        })
-        return toDto(done, true)
-      } catch (error) {
-        await closeStream(output)
-        await discardFile(storage, fileName)
-        await repository.markFailed(row.id, failureReason(error))
-        await activity?.record({
-          action: ActivityActions.BACKUP_CREATE,
-          entity: 'backup',
-          entityId: row.id,
-          outcome: 'FAILURE',
-          meta: { format, reason: describeError(error).name },
-        })
-        // The error middleware reports it to System errors (once).
-        throw error
-      }
+      return await work()
     } finally {
-      running = false
+      busy = false
+    }
+  }
+
+  /**
+   * Where a new file goes: the chosen folder; when it is unavailable (drive unplugged, folder
+   * deleted, no permission) the fallback folder; else the app's own folder, which always works.
+   * `directory` null = the app's own folder.
+   */
+  async function resolveTarget(
+    settings: BackupSettingsInput,
+    disk: BackupStorage,
+  ): Promise<{ dir: string; directory: string | null; usedFallback: boolean }> {
+    if (!settings.folder) return { dir: disk.defaultDir, directory: null, usedFallback: false }
+    if ((await disk.checkFolder(settings.folder)) === 'OK') {
+      return { dir: settings.folder, directory: settings.folder, usedFallback: false }
+    }
+    if (settings.fallbackFolder && (await disk.checkFolder(settings.fallbackFolder)) === 'OK') {
+      return {
+        dir: settings.fallbackFolder,
+        directory: settings.fallbackFolder,
+        usedFallback: true,
+      }
+    }
+    return { dir: disk.defaultDir, directory: null, usedFallback: true }
+  }
+
+  /** Writes one backup. The caller holds the slot (`exclusive`). */
+  async function takeBackup(options: {
+    format: BackupFormat
+    trigger: BackupTrigger
+    actorId: string | null
+    sourceId?: string
+  }): Promise<BackupDto> {
+    if (!storage) throw backupsDisabled()
+    const { format, trigger, actorId, sourceId } = options
+    // Nothing runs in this process, so a RUNNING row is left from a stopped app.
+    await repository.failRunning(INTERRUPTED)
+
+    const target = await resolveTarget(await readSettings(), storage)
+    const createdAt = now()
+    const fileName = buildFileName(format, createdAt, randomBytes(3).toString('hex'))
+    const row = await repository.create({
+      format,
+      trigger,
+      fileName,
+      directory: target.directory,
+      usedFallback: target.usedFallback,
+      createdById: actorId,
+    })
+
+    let output: Writable | undefined
+    try {
+      output = await storage.openWrite(target.dir, fileName)
+      const file = output
+      let schemaVersion: string | null = null
+      const written = await repository.snapshot((reader) => {
+        schemaVersion = reader.schemaVersion
+        return writeBackupFile(reader, format, file, { createdAt, appName })
+      })
+      const done = await repository.markSucceeded(row.id, { ...written, schemaVersion })
+      await activity?.record({
+        action: ActivityActions.BACKUP_CREATE,
+        entity: 'backup',
+        entityId: row.id,
+        meta: {
+          format,
+          trigger,
+          tables: written.tableCount,
+          rows: written.rowCount,
+          bytes: written.sizeBytes,
+          usedFallback: target.usedFallback,
+          ...(sourceId ? { sourceId } : {}),
+        },
+      })
+      return toDto(done, true)
+    } catch (error) {
+      await closeStream(output)
+      await discardFile(storage, target.dir, fileName)
+      await repository.markFailed(row.id, failureReason(error))
+      await activity?.record({
+        action: ActivityActions.BACKUP_CREATE,
+        entity: 'backup',
+        entityId: row.id,
+        outcome: 'FAILURE',
+        meta: { format, trigger, reason: describeError(error).name },
+      })
+      // The caller decides how to report it (HTTP error middleware, or the job).
+      throw error
+    }
+  }
+
+  /**
+   * Deletes automatic backups beyond the newest `keep` (manual ones are never touched). A file
+   * on a folder that is unavailable right now is left for a later run, with its row.
+   */
+  async function pruneAutomatic(keep: number): Promise<number> {
+    if (!storage) return 0
+    const stale = await repository.findAutomaticBeyond(keep)
+    let removed = 0
+    for (const row of stale) {
+      const dir = dirOf(row)
+      if ((await storage.checkFolder(dir)) !== 'OK') continue
+      await storage.remove(dir, row.fileName)
+      await repository.delete(row.id)
+      removed += 1
+    }
+    if (removed > 0) {
+      await activity?.record({
+        action: ActivityActions.BACKUP_PRUNE,
+        entity: 'backup',
+        meta: { removed, keep },
+      })
+    }
+    return removed
+  }
+
+  async function folderState(dir: string | null): Promise<FolderState> {
+    if (!dir) return 'NOT_SET'
+    return storage ? storage.checkFolder(dir) : 'MISSING'
+  }
+
+  async function settingsDto(settings: BackupSettingsInput): Promise<BackupSettings> {
+    return {
+      ...settings,
+      defaultFolder: storage?.defaultDir ?? '',
+      folderState: await folderState(settings.folder),
+      fallbackFolderState: await folderState(settings.fallbackFolder),
+      canEdit: settingsEditable && storage !== null,
     }
   }
 
@@ -200,7 +352,7 @@ export function createBackupsService(
       const { items, total } = await repository.findPage(query)
       const available = await Promise.all(
         items.map((row) =>
-          storage && row.status === 'SUCCEEDED' ? storage.exists(row.fileName) : false,
+          storage && row.status === 'SUCCEEDED' ? storage.exists(dirOf(row), row.fileName) : false,
         ),
       )
       return toPage(
@@ -215,11 +367,91 @@ export function createBackupsService(
       return { ...counts, lastSuccessAt: counts.lastSuccessAt?.toISOString() ?? null }
     },
 
-    create: (format, actorId) => create(format, actorId),
+    create: (format, actorId) =>
+      exclusive(() => takeBackup({ format, trigger: 'MANUAL', actorId })),
 
     async rerun(id, actorId) {
       const source = await requireRow(id)
-      return create(source.format, actorId, source.id)
+      return exclusive(() =>
+        takeBackup({ format: source.format, trigger: 'MANUAL', actorId, sourceId: source.id }),
+      )
+    },
+
+    async runAutomatic(trigger) {
+      if (!storage) return { status: 'SKIPPED', reason: 'backups-disabled' }
+      const settings = await readSettings()
+      if (!settings.autoEnabled) return { status: 'SKIPPED', reason: 'turned-off' }
+      if (busy) return { status: 'SKIPPED', reason: 'busy' }
+
+      const lastSuccessAt = await repository.lastSuccessAt()
+      const changesSince =
+        lastSuccessAt && deps.countChangesSince ? await deps.countChangesSince(lastSuccessAt) : 1
+      const decision = decideAutoBackup({ trigger, lastSuccessAt, changesSince, now: now() })
+      if (!decision.run) return { status: 'SKIPPED', reason: decision.reason }
+
+      const backup = await exclusive(() =>
+        takeBackup({ format: settings.autoFormat, trigger, actorId: null }),
+      )
+      await pruneAutomatic(settings.keepAutomatic)
+      return { status: 'CREATED', backup }
+    },
+
+    async restore(id, actorId) {
+      if (!storage) throw backupsDisabled()
+      const row = await requireRow(id)
+      if (row.status !== 'SUCCEEDED') {
+        throw conflict('Only a finished backup can be restored', 'BACKUP_NOT_READY')
+      }
+      if (!(await storage.exists(dirOf(row), row.fileName))) throw fileMissing()
+      const current = await repository.currentSchemaVersion()
+      if (row.schemaVersion && current && row.schemaVersion > current) {
+        throw conflict(
+          'This backup was made by a newer version of the app. Update the app first.',
+          'BACKUP_FROM_NEWER_VERSION',
+        )
+      }
+
+      return exclusive(async () => {
+        // The data as it is now, so the restore itself can be undone.
+        const safetyBackup = await takeBackup({
+          format: SAFETY_FORMAT,
+          trigger: 'BEFORE_RESTORE',
+          actorId,
+          sourceId: row.id,
+        })
+        const file = await storage.openRead(dirOf(row), row.fileName)
+        if (!file) throw fileMissing()
+        let result: { tableCount: number; rowCount: number }
+        try {
+          result = await repository.restore(
+            readBackupEntries(row.format, file.stream),
+            RESTORE_KEEPS_TABLES,
+          )
+        } catch (error) {
+          if (error instanceof AppError) throw error
+          // Rolled back: nothing changed. Usually an old backup whose data no longer fits the
+          // current tables — record it for the System errors page, answer with a clear 422.
+          await deps.reportError?.(error, { backupId: row.id, job: 'backup-restore' })
+          throw new AppError(
+            'BACKUP_RESTORE_FAILED',
+            'This backup could not be restored. Nothing was changed: the data is as it was.',
+            422,
+          )
+        } finally {
+          file.stream.destroy()
+        }
+        await activity?.record({
+          action: ActivityActions.BACKUP_RESTORE,
+          entity: 'backup',
+          entityId: row.id,
+          meta: {
+            safetyBackupId: safetyBackup.id,
+            tables: result.tableCount,
+            rows: result.rowCount,
+          },
+        })
+        return { backupId: row.id, safetyBackup, ...result }
+      })
     },
 
     async openDownload(id) {
@@ -228,10 +460,8 @@ export function createBackupsService(
       if (row.status !== 'SUCCEEDED') {
         throw conflict('This backup has no file to download', 'BACKUP_NOT_READY')
       }
-      const file = await storage.openRead(row.fileName)
-      if (!file) {
-        throw notFound('The backup file is no longer on this computer', 'BACKUP_FILE_MISSING')
-      }
+      const file = await storage.openRead(dirOf(row), row.fileName)
+      if (!file) throw fileMissing()
       await activity?.record({
         action: ActivityActions.BACKUP_DOWNLOAD,
         entity: 'backup',
@@ -248,10 +478,10 @@ export function createBackupsService(
 
     async remove(id) {
       const row = await requireRow(id)
-      if (row.status === 'RUNNING' && running) {
+      if (row.status === 'RUNNING' && busy) {
         throw conflict('Wait for the backup to finish before deleting it', 'BACKUP_IN_PROGRESS')
       }
-      if (storage) await storage.remove(row.fileName)
+      if (storage) await storage.remove(dirOf(row), row.fileName)
       await repository.delete(row.id)
       await activity?.record({
         action: ActivityActions.BACKUP_DELETE,
@@ -259,6 +489,53 @@ export function createBackupsService(
         entityId: row.id,
         meta: { format: row.format, status: row.status },
       })
+    },
+
+    async getSettings() {
+      return settingsDto(await readSettings())
+    },
+
+    async updateSettings(input) {
+      if (!storage) throw backupsDisabled()
+      if (!settingsEditable) {
+        throw forbidden(
+          'Backup folders can only be changed in the desktop app',
+          'BACKUP_SETTINGS_READ_ONLY',
+        )
+      }
+      for (const dir of [input.folder, input.fallbackFolder]) {
+        if (!dir) continue
+        try {
+          await storage.ensureFolder(dir)
+        } catch {
+          // Reported as the folder's state just below.
+        }
+        const state = await storage.checkFolder(dir)
+        if (state !== 'OK') {
+          throw new AppError(
+            'BACKUP_FOLDER_UNAVAILABLE',
+            state === 'NOT_WRITABLE'
+              ? `The app is not allowed to write in ${dir}`
+              : `The folder ${dir} can't be reached (is the drive connected?)`,
+            422,
+            { folder: dir, state },
+          )
+        }
+      }
+      await repository.saveSettings(input)
+      await activity?.record({
+        action: ActivityActions.BACKUP_SETTINGS_UPDATE,
+        entity: 'backup-settings',
+        meta: {
+          folderSet: input.folder !== null,
+          fallbackSet: input.fallbackFolder !== null,
+          autoEnabled: input.autoEnabled,
+          keepAutomatic: input.keepAutomatic,
+          autoFormat: input.autoFormat,
+        },
+      })
+      await pruneAutomatic(input.keepAutomatic)
+      return settingsDto(input)
     },
   }
 }
@@ -272,9 +549,9 @@ async function closeStream(stream: Writable | undefined): Promise<void> {
 }
 
 /** Removes a half-written file. Its own failure is logged: the backup error matters more. */
-async function discardFile(storage: BackupStorage, fileName: string): Promise<void> {
+async function discardFile(storage: BackupStorage, dir: string, fileName: string): Promise<void> {
   try {
-    await storage.remove(fileName)
+    await storage.remove(dir, fileName)
   } catch (error) {
     getLogger().warn(
       { err: describeError(error), fileName },

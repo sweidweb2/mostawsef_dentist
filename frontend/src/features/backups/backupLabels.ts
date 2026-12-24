@@ -1,4 +1,4 @@
-import type { BackupFormat, BackupStatus } from '@/services/backups'
+import type { BackupFormat, BackupStatus, BackupTrigger } from '@/services/backups'
 
 export const FORMAT_INFO: Record<
   BackupFormat,
@@ -27,6 +27,20 @@ export const STATUS_LABELS: Record<BackupStatus, string> = {
   SUCCEEDED: 'Succeeded',
   FAILED: 'Failed',
 }
+
+/** Why a backup ran. */
+export const TRIGGER_LABELS: Record<BackupTrigger, string> = {
+  MANUAL: 'Manual',
+  ON_START: 'Automatic · at start',
+  DAILY: 'Automatic · daily',
+  ON_CLOSE: 'Automatic · on close',
+  BEFORE_RESTORE: 'Safety copy · before restore',
+}
+
+export const TRIGGER_OPTIONS = (Object.keys(TRIGGER_LABELS) as BackupTrigger[]).map((value) => ({
+  value,
+  label: TRIGGER_LABELS[value],
+}))
 
 export const FORMAT_OPTIONS = (Object.keys(FORMAT_INFO) as BackupFormat[]).map((value) => ({
   value,

@@ -32,6 +32,21 @@ async function mockClinicApi(page: Page) {
       },
     }),
   )
+  await page.route('**/api/v1/backup-settings', (route) =>
+    route.fulfill({
+      json: {
+        folder: 'E:\\Backups',
+        fallbackFolder: null,
+        autoEnabled: true,
+        keepAutomatic: 30,
+        autoFormat: 'DUMP',
+        defaultFolder: 'C:\\Users\\clinic\\AppData\\Roaming\\mostawsef-dentist\\backups',
+        folderState: 'OK',
+        fallbackFolderState: 'NOT_SET',
+        canEdit: true,
+      },
+    }),
+  )
   await page.route(/\/api\/v1\/doctors\/stats\?/, (route) => {
     const zeros = Array<number>(31).fill(0)
     return route.fulfill({
@@ -197,6 +212,20 @@ test.describe('clinic language', () => {
     const all = await tabs.getByRole('tab', { name: 'كل الأطباء' }).boundingBox()
     const lina = await tabs.getByRole('tab', { name: 'Dr. Lina' }).boundingBox()
     expect(all && lina && all.x > lina.x).toBe(true)
+  })
+
+  test('Arabic backups settings: translated, with left-to-right folder paths', async ({ page }) => {
+    await openSettings(page)
+    await page.getByRole('radio', { name: 'العربية' }).click()
+
+    const section = page.getByRole('form', { name: 'النسخ الاحتياطية' })
+    await expect(section).toBeVisible()
+    const folder = section.getByRole('textbox', { name: 'مجلد النسخ الاحتياطية', exact: true })
+    await expect(folder).toHaveValue('E:\\Backups')
+    await expect(folder).toHaveAttribute('dir', 'ltr')
+    await expect(section.getByText('متاح', { exact: true })).toBeVisible()
+    await expect(section.getByRole('switch', { name: 'نسخ احتياطي تلقائي' })).toBeChecked()
+    await expect(section.getByRole('button', { name: 'حفظ إعدادات النسخ' })).toBeVisible()
   })
 
   test('sign-in stays English and left-to-right', async ({ page }) => {

@@ -48,3 +48,12 @@ describe('backup when the app closes', () => {
     )
   })
 })
+
+describe('backup when the app closes with an update waiting', () => {
+  it('asks the API to back up even if nothing changed', async () => {
+    const fetchImpl = respond(200, { status: 'CREATED', backup: { fileName: 'b.sql.gz' } })
+    await requestExitBackup({ ...options, force: true, fetchImpl })
+    const [, init] = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!
+    expect((init as RequestInit).body).toBe(JSON.stringify({ trigger: 'ON_CLOSE', force: true }))
+  })
+})

@@ -1,16 +1,18 @@
 import type {
   Backup,
+  BackupDownloadLink,
   BackupFormat,
   BackupSettings,
   BackupSettingsInput,
   BackupStats,
   BackupStatus,
   BackupTrigger,
+  DeleteBackupResult,
   RestoreResult,
 } from '@shared/backups'
 import type { Page } from '@shared/page'
 
-import { apiDownload, apiRequest } from './api'
+import { apiRequest, apiUrl } from './api'
 import { toQueryString, withId } from './url'
 
 export type {
@@ -21,10 +23,16 @@ export type {
   BackupStats,
   BackupStatus,
   BackupTrigger,
+  DeleteBackupResult,
   FolderState,
   RestoreResult,
 } from '@shared/backups'
-export { BACKUP_FORMATS, KEEP_AUTOMATIC_MAX, KEEP_AUTOMATIC_MIN } from '@shared/backups'
+export {
+  BACKUP_FORMATS,
+  BACKUP_STALE_AFTER_MS,
+  KEEP_AUTOMATIC_MAX,
+  KEEP_AUTOMATIC_MIN,
+} from '@shared/backups'
 
 export type BackupsQuery = {
   page: number
@@ -73,26 +81,27 @@ export function restoreBackup(id: string): Promise<RestoreResult> {
   })
 }
 
-export function deleteBackup(id: string): Promise<void> {
+/** Deletes the record and its file; `fileLeftIn` = the folder still holding the file (drive not connected). */
+export function deleteBackup(id: string): Promise<DeleteBackupResult> {
   return apiRequest(withId(BASE, id), { method: 'DELETE' })
 }
 
-/** Downloads the backup file and hands it to the browser (or the desktop's save dialog). */
+/**
+ * Downloads the backup file: asks for a single-use link (one minute), then lets the browser open
+ * it, so the file streams straight to disk (the desktop app opens "Save As") instead of being
+ * loaded into this page's memory first.
+ */
 export async function downloadBackup(backup: Pick<Backup, 'id' | 'fileName'>): Promise<void> {
-  const blob = await apiDownload(`${withId(BASE, backup.id)}/download`)
-  const url = URL.createObjectURL(blob)
-  try {
-    const link = document.createElement('a')
-    link.href = url
-    link.download = backup.fileName
-    link.rel = 'noopener'
-    document.body.append(link)
-    link.click()
-    link.remove()
-  } finally {
-    // Give the browser a moment to start the download before freeing the blob.
-    setTimeout(() => URL.revokeObjectURL(url), 10_000)
-  }
+  const link = await apiRequest<BackupDownloadLink>(`${withId(BASE, backup.id)}/download-link`, {
+    method: 'POST',
+  })
+  const anchor = document.createElement('a')
+  anchor.href = apiUrl(link.path)
+  anchor.download = backup.fileName
+  anchor.rel = 'noopener'
+  document.body.append(anchor)
+  anchor.click()
+  anchor.remove()
 }
 
 /** Where backups go + the automatic rules (clinic Settings; no sign-in, like every clinic screen). */

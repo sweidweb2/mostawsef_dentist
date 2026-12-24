@@ -71,17 +71,23 @@ export type BackupsRepository = {
   snapshot: <T>(read: (reader: SnapshotReader) => Promise<T>) => Promise<T>
   /** Start time of the newest successful backup (any trigger). */
   lastSuccessAt: () => Promise<Date | null>
-  /** Automatic (non-MANUAL), finished rows past the newest `keep` — the ones to delete. */
-  findAutomaticBeyond: (keep: number) => Promise<BackupRecord[]>
-  /** The stored `backups` setting (unvalidated JSON), or null when never saved. */
-  readSettings: () => Promise<unknown>
+  /**
+   * Rows of the automatic backups the "keep" setting covers (at start, daily, on close) with
+   * this `status`, past the newest `keep` — the ones to delete. Manual backups and the safety
+   * copies taken before a restore are never returned.
+   */
+  findAutomaticBeyond: (keep: number, status: 'SUCCEEDED' | 'FAILED') => Promise<BackupRecord[]>
+  /** The stored `backups` setting (unvalidated JSON) and when it was saved; null = never. */
+  readSettings: () => Promise<{ value: unknown; updatedAt: Date } | null>
   saveSettings: (value: BackupSettingsInput) => Promise<void>
   /** Last applied migration of the live database. */
   currentSchemaVersion: () => Promise<string | null>
   /**
    * Replaces the data of every table except `keep` with `entries`, in one transaction: empties
    * them children-first, then inserts the batches (parents first, as in the file). Batches for
-   * tables that don't exist or are kept are skipped. Returns what was inserted.
+   * tables that don't exist or are kept are skipped. Only the columns present in both the backup
+   * and the live table are inserted, so a column added after the backup gets its default.
+   * Returns what was inserted.
    */
   restore: (
     entries: AsyncIterable<RestoreEntry>,
@@ -281,9 +287,9 @@ export function createBackupsRepository(): BackupsRepository {
       return row?.startedAt ?? null
     },
 
-    findAutomaticBeyond: (keep) =>
+    findAutomaticBeyond: (keep, status) =>
       prisma.backup.findMany({
-        where: { trigger: { not: 'MANUAL' }, status: { not: 'RUNNING' } },
+        where: { trigger: { in: ['ON_START', 'DAILY', 'ON_CLOSE'] }, status },
         orderBy: { startedAt: 'desc' },
         skip: keep,
         select: backupSelect,
@@ -291,7 +297,7 @@ export function createBackupsRepository(): BackupsRepository {
 
     async readSettings() {
       const row = await prisma.appSetting.findUnique({ where: { key: SETTINGS_KEY } })
-      return row?.value ?? null
+      return row ? { value: row.value, updatedAt: row.updatedAt } : null
     },
 
     async saveSettings(value) {
@@ -315,6 +321,7 @@ export function createBackupsRepository(): BackupsRepository {
             (name) => !keep.has(name),
           )
           const restorable = new Set(order)
+          const columns = await listColumns(tx)
           // Children first, so no row is left pointing at a deleted parent.
           for (const name of [...order].reverse()) {
             await tx.$executeRawUnsafe(`DELETE FROM ${quoteIdent(name)}`)
@@ -323,10 +330,22 @@ export function createBackupsRepository(): BackupsRepository {
           let rowCount = 0
           for await (const entry of entries) {
             if (!restorable.has(entry.table)) continue
+            const keys = await tx.$queryRawUnsafe<{ key: string }[]>(
+              'SELECT json_object_keys($1::json -> 0) AS key',
+              entry.rows,
+            )
+            const inBackup = new Set(keys.map((row) => row.key))
+            // Names come from the live table (pg catalog), never from the file.
+            const names = (columns.get(entry.table) ?? [])
+              .map((column) => column.name)
+              .filter((name) => inBackup.has(name))
+              .map(quoteIdent)
+              .join(', ')
+            if (!names) continue
             const table = quoteIdent(entry.table)
             // The rows are a bound parameter: nothing from the file is executed as SQL.
             rowCount += await tx.$executeRawUnsafe(
-              `INSERT INTO ${table} SELECT * FROM json_populate_recordset(NULL::${table}, $1::json)`,
+              `INSERT INTO ${table} (${names}) SELECT ${names} FROM json_populate_recordset(NULL::${table}, $1::json)`,
               entry.rows,
             )
             tables.add(entry.table)

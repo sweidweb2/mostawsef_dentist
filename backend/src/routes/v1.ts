@@ -30,11 +30,13 @@ export function createV1Router(deps: V1Deps = {}): Router {
   const config = deps.config ?? loadConfig()
 
   router.use('/health', createHealthRoutes(deps.pool))
+  const backups = createBackupsModule(config)
+  // While a restore replaces the clinic data, other writes are refused (they'd be lost).
+  router.use(backups.restoreWriteGuard)
   router.use('/auth', createAuthModule(config))
   router.use('/activity-logs', createActivityLogsModule(config))
   router.use('/error-logs', createErrorLogsModule(config))
   router.use('/users', createUsersModule(config))
-  const backups = createBackupsModule(config)
   router.use('/backups', backups.backups)
   router.use('/backup-settings', backups.settings)
   router.use('/appointments/:id/visits', createVisitsModule())

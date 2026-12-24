@@ -8,6 +8,7 @@ import { startAppointmentSweep } from './jobs/appointment-sweep.js'
 import { startAutoBackups } from './jobs/auto-backup.js'
 import { startMaintenance } from './jobs/maintenance.js'
 import { getLogger } from './logging/index.js'
+import { recoverInterruptedBackups } from './modules/backups/index.js'
 import { reportError } from './modules/error-logs/index.js'
 
 const config = loadConfig()
@@ -21,6 +22,12 @@ const stopMaintenance = config.databaseUrl ? startMaintenance(config) : undefine
 const stopAppointmentSweep = config.databaseUrl ? startAppointmentSweep() : undefined
 const stopAutoBackups =
   config.databaseUrl && config.backupDir ? startAutoBackups(config) : undefined
+if (config.databaseUrl && config.backupDir) {
+  // A backup left "Running" by the previous run (the app stopped mid-backup) shows as failed now.
+  void recoverInterruptedBackups(config).catch((error: unknown) =>
+    reportError(error, { source: 'JOB', meta: { job: 'recover-interrupted-backups' } }),
+  )
+}
 
 const onListening = () => {
   logger.info({ host: config.host ?? '0.0.0.0', port: config.port }, 'API listening')

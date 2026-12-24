@@ -66,6 +66,22 @@ export type BackupStats = {
   totalSizeBytes: number
 }
 
+/** `DELETE /backups/:id`: the record is gone; `fileLeftIn` = folder still holding the file. */
+export type DeleteBackupResult = {
+  /** The file's folder couldn't be reached (drive not connected): the file is still there. */
+  fileLeftIn: string | null
+}
+
+/**
+ * `POST /backups/:id/download-link`: a single-use link, valid for a minute, that the browser opens
+ * directly — the file streams to disk instead of being loaded into the page's memory.
+ */
+export type BackupDownloadLink = {
+  /** Path under the API base, e.g. `/backups/<id>/file?token=…`. */
+  path: string
+  expiresAt: string
+}
+
 export type RestoreResult = {
   /** The restored backup. */
   backupId: string
@@ -103,4 +119,11 @@ export type BackupSettings = BackupSettingsInput & {
   fallbackFolderState: FolderState
   /** false on a server deployment: folders can only be chosen in the desktop app. */
   canEdit: boolean
+  /** When these settings were last saved (null = never: the defaults). */
+  updatedAt: string | null
+  /** Start of the newest successful backup — shown to the clinic too, not only in the portal. */
+  lastSuccessAt: string | null
 }
+
+/** No successful backup for this long: warn (clinic Settings and the portal). */
+export const BACKUP_STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000

@@ -37,7 +37,29 @@ function makeBackup(n: number, format: FakeBackup['format']): FakeBackup {
   }
 }
 
-async function mockBackupsApi(page: Page, initial: FakeBackup[] = []) {
+type MockOptions = {
+  /** What `/backup-settings` answers on the portal page (default: all fine). */
+  settings?: Partial<BackupSettings>
+  /** The folder a delete reports as still holding the file (drive not connected). */
+  fileLeftIn?: string | null
+}
+
+const settingsOf = (overrides: Partial<BackupSettings> = {}): BackupSettings => ({
+  folder: null,
+  fallbackFolder: null,
+  autoEnabled: true,
+  keepAutomatic: 30,
+  autoFormat: 'DUMP',
+  defaultFolder: APP_FOLDER,
+  folderState: 'NOT_SET',
+  fallbackFolderState: 'NOT_SET',
+  canEdit: true,
+  updatedAt: null,
+  lastSuccessAt: null,
+  ...overrides,
+})
+
+async function mockBackupsApi(page: Page, initial: FakeBackup[] = [], options: MockOptions = {}) {
   const rows = [...initial]
   const calls = {
     created: [] as string[],
@@ -96,11 +118,27 @@ async function mockBackupsApi(page: Page, initial: FakeBackup[] = []) {
       json: { backupId: id, safetyBackup: safety, tableCount: 9, rowCount: 117 },
     })
   })
-  await page.route(/\/api\/v1\/backups\/bk_\d+\/download$/, (route) =>
-    route.fulfill({
-      headers: { 'Content-Type': 'application/sql' },
+  // Download = a single-use link, then the browser opens the file itself (streamed to disk).
+  await page.route(/\/api\/v1\/backups\/bk_\d+\/download-link$/, async (route) => {
+    const id = route.request().url().split('/').at(-2) ?? ''
+    await route.fulfill({
+      status: 201,
+      json: { path: `/backups/${id}/file?token=t0k3n`, expiresAt: '2026-12-24T10:01:00.000Z' },
+    })
+  })
+  await page.route(/\/api\/v1\/backups\/bk_\d+\/file\?token=t0k3n$/, async (route) => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2)
+    const row = rows.find((r) => r.id === id)
+    await route.fulfill({
+      headers: {
+        'Content-Type': 'application/sql',
+        'Content-Disposition': `attachment; filename="${row?.fileName ?? 'backup.sql'}"`,
+      },
       body: 'BEGIN;\nCOMMIT;\n',
-    }),
+    })
+  })
+  await page.route('**/api/v1/backup-settings', (route) =>
+    route.fulfill({ json: settingsOf(options.settings) }),
   )
   await page.route(/\/api\/v1\/backups\/bk_\d+$/, async (route) => {
     const id = route.request().url().split('/').at(-1) ?? ''
@@ -109,7 +147,7 @@ async function mockBackupsApi(page: Page, initial: FakeBackup[] = []) {
       rows.findIndex((row) => row.id === id),
       1,
     )
-    await route.fulfill({ status: 204, body: '' })
+    await route.fulfill({ json: { fileLeftIn: options.fileLeftIn ?? null } })
   })
 
   return calls
@@ -292,6 +330,8 @@ async function openClinicSettings(
     folderState: 'NOT_SET',
     fallbackFolderState: 'NOT_SET',
     canEdit: true,
+    updatedAt: null,
+    lastSuccessAt: new Date().toISOString(),
     ...settings,
   }
   const saved: unknown[] = []
@@ -306,11 +346,14 @@ async function openClinicSettings(
     if (route.request().method() === 'PUT') {
       const body = route.request().postDataJSON() as BackupSettings
       saved.push(body)
+      // A path containing "USB" plays an unplugged drive.
+      const stateOf = (dir: string | null) =>
+        !dir ? 'NOT_SET' : dir.includes('USB') ? 'MISSING' : 'OK'
       current = {
         ...current,
         ...body,
-        folderState: body.folder ? 'OK' : 'NOT_SET',
-        fallbackFolderState: body.fallbackFolder ? 'OK' : 'NOT_SET',
+        folderState: stateOf(body.folder),
+        fallbackFolderState: stateOf(body.fallbackFolder),
       }
     }
     await route.fulfill({ json: current })
@@ -432,5 +475,62 @@ test.describe('clinic settings: backups', () => {
         () => (window as unknown as { __desktopCalls: unknown[] }).__desktopCalls,
       ),
     ).toEqual([{ runInBackground: true }, { startWithWindows: true }])
+  })
+})
+
+test.describe('backups: audit fixes', () => {
+  test('portal warns when automatic backups are off or the folder is unreachable', async ({
+    page,
+  }) => {
+    await mockAuthApi(page)
+    await mockBackupsApi(page, [makeBackup(1, 'SQL')], {
+      settings: {
+        autoEnabled: false,
+        updatedAt: '2026-12-23T09:00:00.000Z',
+        folder: 'E:\\USB',
+        folderState: 'MISSING',
+      },
+    })
+    await openBackups(page)
+
+    await expect(page.getByText('Automatic backups are turned off')).toBeVisible()
+    await expect(page.getByText(/Turned off in the clinic Settings/)).toBeVisible()
+    await expect(page.getByText("The backup folder can't be reached")).toBeVisible()
+    await expect(page.getByText(/the app's own folder on this computer/)).toBeVisible()
+  })
+
+  test('deleting a backup on an unplugged drive says the file stays there', async ({ page }) => {
+    await mockAuthApi(page)
+    const onUsb = { ...makeBackup(1, 'SQL'), directory: 'E:\\USB', fileAvailable: false }
+    await mockBackupsApi(page, [onUsb], { fileLeftIn: 'E:\\USB' })
+    await openBackups(page)
+
+    await page.getByRole('button', { name: `Delete ${onUsb.fileName}` }).click()
+    const confirm = page.getByRole('alertdialog')
+    await expect(confirm).toContainText('only the record is deleted')
+    await confirm.getByRole('button', { name: 'Delete backup' }).click()
+
+    await expect(page.getByText('Backup record deleted, but not its file')).toBeVisible()
+    await expect(page.getByText(/The file is still in E:\\USB/)).toBeVisible()
+  })
+
+  test('clinic Settings warns when there has been no backup for a week', async ({ page }) => {
+    const { section } = await openClinicSettings(page, {
+      lastSuccessAt: '2026-01-01T09:00:00.000Z',
+    })
+    await expect(section.getByText('No backup in the last 7 days')).toBeVisible()
+  })
+
+  test('clinic Settings: a folder on an unplugged drive is saved, with a warning', async ({
+    page,
+  }) => {
+    const { section, saved } = await openClinicSettings(page)
+
+    await section.getByRole('textbox', { name: 'Backup folder', exact: true }).fill('E:\\USB')
+    await section.getByRole('button', { name: 'Save backup settings' }).click()
+
+    await expect(page.getByText(/The backup folder can’t be reached right now/)).toBeVisible()
+    expect(saved).toHaveLength(1)
+    await expect(section.getByText('Not found: backups go to the next folder')).toBeVisible()
   })
 })

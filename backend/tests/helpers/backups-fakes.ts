@@ -111,12 +111,14 @@ export function fakeRepository(overrides: Partial<BackupsRepository> = {}) {
       const ok = [...rows.values()].filter((row) => row.status === 'SUCCEEDED')
       return ok.length ? ok[ok.length - 1]!.startedAt : null
     },
-    findAutomaticBeyond: async (keep) =>
+    findAutomaticBeyond: async (keep, status) =>
       [...rows.values()]
-        .filter((row) => row.trigger !== 'MANUAL' && row.status !== 'RUNNING')
+        .filter(
+          (row) => ['ON_START', 'DAILY', 'ON_CLOSE'].includes(row.trigger) && row.status === status,
+        )
         .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
         .slice(keep),
-    readSettings: async () => state.settings,
+    readSettings: async () => (state.settings ? { value: state.settings, updatedAt: AT } : null),
     saveSettings: async (value) => {
       state.settings = value
     },

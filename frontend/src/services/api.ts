@@ -228,6 +228,11 @@ async function sendWithAuth(path: string, options: ApiRequestOptions): Promise<R
   return response
 }
 
+/** Absolute URL of an API path, for links the browser opens itself (e.g. a download link). */
+export function apiUrl(path: string): string {
+  return `${API_BASE_URL}${path}`
+}
+
 export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   const response = await sendWithAuth(path, options)
 
@@ -242,18 +247,6 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   }
 
   return data as T
-}
-
-/** A file from the API (e.g. a backup) as a Blob — same auth and error mapping as `apiRequest`. */
-export async function apiDownload(path: string, options: ApiRequestOptions = {}): Promise<Blob> {
-  const response = await sendWithAuth(path, options)
-
-  if (!response.ok) {
-    const data = (await response.json().catch(() => ({}))) as ApiErrorBody
-    throw toApiError(response.status, data)
-  }
-
-  return response.blob()
 }
 
 /** Low-level refresh used by auth service; does not touch session bridge. */

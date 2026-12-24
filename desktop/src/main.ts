@@ -52,7 +52,7 @@ import {
   takeSnapshot,
   writeLastRunVersion,
 } from './update-guard.js'
-import { startUpdater } from './updater.js'
+import { startUpdater, updateWaiting } from './updater.js'
 
 const PREFERRED_API_PORT = 47_831
 const PREFERRED_DB_PORT = 54_329
@@ -249,6 +249,14 @@ function createMainWindow(origin: string) {
     window.hide()
     notifyStillRunning()
   })
+  // Windows is shutting down, restarting or signing out with the app open: ask it to wait
+  // ("…is preventing shutdown") while the closing backup finishes, then quit; Windows goes on.
+  window.on('query-session-end', (event) => {
+    if (quitting) return
+    log('windows session ending: backing up before quitting')
+    event.preventDefault()
+    app.quit()
+  })
   window.on('closed', () => {
     mainWindow = null
   })
@@ -359,13 +367,13 @@ function showSavingWindow() {
  * Before stopping the API: ask it for an ON_CLOSE backup. It only runs when clinic data changed
  * since the last backup, so usually this takes a moment or nothing at all. Never throws.
  */
-async function backupBeforeExit() {
+async function backupBeforeExit(force = updateWaiting() !== null) {
   if (!apiAccess || !api) return
   mainWindow?.hide()
   showSavingWindow()
   try {
-    const outcome = await requestExitBackup(apiAccess)
-    log(`backup on close: ${outcome}`)
+    const outcome = await requestExitBackup({ ...apiAccess, force })
+    log(`backup on close${force ? ' (update waiting)' : ''}: ${outcome}`)
   } finally {
     savingWindow?.destroy()
     savingWindow = null
@@ -497,7 +505,7 @@ async function boot() {
     getWindow: () => mainWindow,
     beforeInstall: async () => {
       quitting = true
-      await backupBeforeExit()
+      await backupBeforeExit(true)
       await shutdown()
     },
   })

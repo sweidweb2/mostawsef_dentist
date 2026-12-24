@@ -31,6 +31,14 @@ const REASK_AFTER_MS = 4 * 60 * 60 * 1000
 /** Set by the shared web `Form` component once the user types in it. */
 const UNSAVED_FORM_CHECK = `document.querySelector('form[data-dirty]') !== null`
 
+/** Version downloaded and waiting to be installed when the app quits (null: none). */
+let waitingVersion: string | null = null
+
+/** An update will install when the app quits: the closing backup must run even if nothing changed. */
+export function updateWaiting(): string | null {
+  return waitingVersion
+}
+
 export type UpdaterOptions = {
   log: (message: string) => void
   /** The window the "update ready" question belongs to (null: ask later). */
@@ -186,6 +194,7 @@ export function startUpdater({ log, getWindow, beforeInstall }: UpdaterOptions):
 
   autoUpdater.on('update-downloaded', (info) => {
     ready = info.version
+    waitingVersion = info.version
     lastAskedAt = 0 // a new download is always offered right away
     maybeAsk()
   })

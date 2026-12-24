@@ -360,6 +360,19 @@ describe('backups service', () => {
         folderState: 'NOT_SET',
         fallbackFolderState: 'NOT_SET',
         canEdit: true,
+        updatedAt: null,
+        lastSuccessAt: null,
+      })
+    })
+
+    it('reports the last successful backup and when the settings were saved', async () => {
+      const { service } = setup()
+      await service.updateSettings(SETTINGS)
+      const backup = await service.create('SQL', null)
+
+      await expect(service.getSettings()).resolves.toMatchObject({
+        updatedAt: AT.toISOString(),
+        lastSuccessAt: backup.startedAt,
       })
     })
 
@@ -375,15 +388,21 @@ describe('backups service', () => {
       expect(actions()).toEqual(['backup.settings-update'])
     })
 
-    it('refuses a folder that cannot be created (drive not connected)', async () => {
+    it('saves a folder that cannot be reached yet (drive not connected), marked not found', async () => {
       const { service, state } = setup()
       const blocker = path.join(root, 'file.txt')
       await (await import('node:fs/promises')).writeFile(blocker, 'x')
+      const folder = path.join(blocker, 'backups')
 
-      await expect(
-        service.updateSettings({ ...SETTINGS, folder: path.join(blocker, 'backups') }),
-      ).rejects.toMatchObject({ status: 422, code: 'BACKUP_FOLDER_UNAVAILABLE' })
-      expect(state.settings).toBeNull()
+      const saved = await service.updateSettings({ ...SETTINGS, folder })
+
+      expect(saved).toMatchObject({ folder, folderState: 'MISSING' })
+      expect(state.settings).toMatchObject({ folder })
+      // Until it can be reached, backups use the next folder.
+      await expect(service.create('SQL', null)).resolves.toMatchObject({
+        directory: appDir,
+        usedFallback: true,
+      })
     })
 
     it('is read-only outside the desktop app', async () => {
@@ -412,11 +431,137 @@ describe('backups service', () => {
     const { service, rows } = setup()
     const backup = await service.create('SQL', 'u1')
 
-    await service.remove(backup.id)
+    await expect(service.remove(backup.id)).resolves.toEqual({ fileLeftIn: null })
 
     expect(rows.size).toBe(0)
     expect(await readdir(appDir)).toEqual([])
     await expect(service.remove('missing')).rejects.toMatchObject({ code: 'BACKUP_NOT_FOUND' })
+  })
+
+  it('says where the file stays when its drive is not connected', async () => {
+    const usb = path.join(root, 'usb')
+    await mkdir(usb)
+    const { service, state, rows } = setup()
+    state.settings = { ...SETTINGS, folder: usb }
+    const backup = await service.create('SQL', null)
+    await rm(usb, { recursive: true })
+
+    await expect(service.remove(backup.id)).resolves.toEqual({ fileLeftIn: usb })
+    expect(rows.size).toBe(0)
+  })
+
+  describe('fixes from the audit', () => {
+    it('failed runs never push good automatic backups out', async () => {
+      let failing = false
+      const { fakeReader } = await import('../helpers/backups-fakes.js')
+      const { service, state, rows } = setup(
+        {
+          snapshot: async (read) => {
+            if (failing) throw new Error('disk full')
+            return read(fakeReader())
+          },
+        },
+        { countChangesSince: async () => 1 },
+      )
+      state.settings = { ...SETTINGS, keepAutomatic: 3 }
+      for (let i = 0; i < 3; i += 1) await service.runAutomatic('ON_CLOSE')
+      failing = true
+      for (let i = 0; i < 5; i += 1) {
+        await service.runAutomatic('ON_CLOSE').catch(() => undefined)
+      }
+      failing = false
+      await service.runAutomatic('ON_CLOSE')
+
+      const left = [...rows.values()]
+      expect(left.filter((r) => r.status === 'SUCCEEDED')).toHaveLength(3)
+      // Failed records are trimmed to the same number, separately.
+      expect(left.filter((r) => r.status === 'FAILED')).toHaveLength(3)
+    })
+
+    it('never cleans up the safety copy taken before a restore', async () => {
+      const { service, state, rows } = setup({}, { countChangesSince: async () => 1 })
+      state.settings = { ...SETTINGS, keepAutomatic: 3 }
+      const backup = await service.create('SQL', null)
+      const { safetyBackup } = await service.restore(backup.id, null)
+      for (let i = 0; i < 6; i += 1) await service.runAutomatic('ON_CLOSE')
+
+      expect(rows.has(safetyBackup.id)).toBe(true)
+      expect(await readdir(appDir)).toContain(safetyBackup.fileName)
+    })
+
+    it('an update about to install forces the closing backup even with no changes', async () => {
+      const { service } = setup({}, { countChangesSince: async () => 0 })
+      await service.create('SQL', null)
+
+      await expect(service.runAutomatic('ON_CLOSE')).resolves.toMatchObject({ status: 'SKIPPED' })
+      await expect(service.runAutomatic('ON_CLOSE', { force: true })).resolves.toMatchObject({
+        status: 'CREATED',
+        backup: { trigger: 'ON_CLOSE' },
+      })
+    })
+
+    it('flags a restore in progress from the safety backup to the end', async () => {
+      const seen: boolean[] = []
+      const { fakeReader } = await import('../helpers/backups-fakes.js')
+      // The fakes look at the service they belong to (created just below).
+      const ref: { isRestoring?: () => boolean } = {}
+      const { service } = setup({
+        snapshot: async (read) => {
+          seen.push(ref.isRestoring?.() ?? false)
+          return read(fakeReader())
+        },
+        restore: async () => {
+          seen.push(ref.isRestoring?.() ?? false)
+          return { tableCount: 0, rowCount: 0 }
+        },
+      })
+      ref.isRestoring = service.isRestoring
+      const backup = await service.create('SQL', null)
+
+      await service.restore(backup.id, null)
+
+      expect(seen).toEqual([false, true, true]) // the backup, the safety copy, the restore
+      expect(service.isRestoring()).toBe(false)
+    })
+
+    it('marks backups left running by a stopped app as interrupted at start-up', async () => {
+      const failRunning = vi.fn(async () => 2)
+      const { service } = setup({ failRunning })
+      await expect(service.failInterrupted()).resolves.toBe(2)
+      expect(failRunning).toHaveBeenCalledWith(expect.stringContaining('Interrupted'))
+    })
+
+    it('download links: single use, for that backup only, and expire after a minute', async () => {
+      let clock = AT.getTime()
+      const { service } = setup({}, { now: () => new Date(clock) })
+      const backup = await service.create('JSON', null)
+      const tokenOf = (p: string) => new URL(p, 'http://x').searchParams.get('token')!
+
+      const link = await service.createDownloadLink(backup.id)
+      expect(link.path).toMatch(new RegExp(`^/backups/${backup.id}/file\\?token=[0-9a-f]{48}$`))
+      const file = await service.openDownloadByToken(backup.id, tokenOf(link.path))
+      const closed = once(file.stream, 'close')
+      file.stream.destroy()
+      await closed
+      await expect(
+        service.openDownloadByToken(backup.id, tokenOf(link.path)),
+      ).rejects.toMatchObject({ code: 'DOWNLOAD_LINK_EXPIRED' })
+
+      const other = await service.createDownloadLink(backup.id)
+      await expect(
+        service.openDownloadByToken('another-id', tokenOf(other.path)),
+      ).rejects.toMatchObject({
+        code: 'DOWNLOAD_LINK_EXPIRED',
+      })
+
+      const late = await service.createDownloadLink(backup.id)
+      clock += 61_000
+      await expect(
+        service.openDownloadByToken(backup.id, tokenOf(late.path)),
+      ).rejects.toMatchObject({
+        code: 'DOWNLOAD_LINK_EXPIRED',
+      })
+    })
   })
 })
 

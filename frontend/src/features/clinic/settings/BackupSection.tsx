@@ -1,10 +1,11 @@
 import { type FormEvent, useEffect, useId, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { cn } from 'cn'
-import { CircleAlert, CircleCheck, FolderOpen, Save, X } from 'lucide-react'
+import { CircleAlert, CircleCheck, FolderOpen, Save, TriangleAlert, X } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { AsyncState } from '@/components/feedback'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { CardContent } from '@/components/ui/card'
 import {
@@ -30,6 +31,7 @@ import { type DesktopPreferences, getDesktop } from '@/lib/desktop'
 import { queryKeys } from '@/lib/query'
 import {
   BACKUP_FORMATS,
+  BACKUP_STALE_AFTER_MS,
   type BackupFormat,
   type BackupSettings,
   type BackupSettingsInput,
@@ -170,6 +172,35 @@ function FolderField({
   )
 }
 
+/** The last backup, and a warning when it is a week old (or there is none) — not only in the portal. */
+function LastBackupStatus({ settings }: { settings: BackupSettings }) {
+  const { t, formatDate } = useI18n()
+  // Measured when the settings were loaded (render stays pure).
+  const [loadedAt] = useState(() => Date.now())
+  const last = settings.lastSuccessAt ? new Date(settings.lastSuccessAt) : null
+  const when = last ? formatDate(last, { dateStyle: 'medium', timeStyle: 'short' }) : null
+
+  if (last && loadedAt - last.getTime() <= BACKUP_STALE_AFTER_MS) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        {t('settings.backup.lastBackup', { date: when ?? '' })}
+      </p>
+    )
+  }
+  return (
+    <Alert role="alert">
+      <TriangleAlert aria-hidden />
+      <AlertTitle>
+        {t(last ? 'settings.backup.staleTitle' : 'settings.backup.neverTitle')}
+      </AlertTitle>
+      <AlertDescription>
+        {when ? `${t('settings.backup.lastBackup', { date: when })}. ` : ''}
+        {t('settings.backup.staleHint')}
+      </AlertDescription>
+    </Alert>
+  )
+}
+
 function BackupSettingsForm({ settings }: { settings: BackupSettings }) {
   const { t, toastError } = useI18n()
   const queryClient = useQueryClient()
@@ -184,7 +215,11 @@ function BackupSettingsForm({ settings }: { settings: BackupSettings }) {
     mutationFn: saveBackupSettings,
     onSuccess: (saved) => {
       queryClient.setQueryData(queryKeys.backups.settings(), saved)
-      toast.success(t('settings.backup.saved'))
+      const unreachable =
+        (saved.folder && saved.folderState !== 'OK') ||
+        (saved.fallbackFolder && saved.fallbackFolderState !== 'OK')
+      if (unreachable) toast.warning(t('settings.backup.savedUnreachable'))
+      else toast.success(t('settings.backup.saved'))
     },
     onError: (error) => toastError(error, 'settings.backup.toast.saveFailed'),
   })
@@ -226,6 +261,7 @@ function BackupSettingsForm({ settings }: { settings: BackupSettings }) {
   return (
     <form onSubmit={submit} noValidate aria-label={t('settings.backup.title')}>
       <FieldGroup>
+        <LastBackupStatus settings={settings} />
         {!settings.canEdit ? (
           <p className="text-sm text-muted-foreground">{t('settings.backup.readOnly')}</p>
         ) : null}

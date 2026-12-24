@@ -126,6 +126,13 @@ export const en = {
       },
       save: 'Save backup settings',
       saved: 'Backup settings saved',
+      savedUnreachable:
+        'Saved. The backup folder can’t be reached right now: backups go to the next folder until it can.',
+      lastBackup: 'Last backup: {date}',
+      staleTitle: 'No backup in the last 7 days',
+      neverTitle: 'No backup has been taken yet',
+      staleHint:
+        'Check that “Back up automatically” is on, or ask the clinic owner to make a backup.',
       readOnly: 'Backup folders can only be changed in the desktop app.',
       background: {
         title: 'This computer',

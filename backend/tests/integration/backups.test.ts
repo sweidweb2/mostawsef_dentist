@@ -122,9 +122,9 @@ describe.skipIf(!hasDb)('backups (integration)', () => {
     const stats = await request(app).get('/api/v1/backups/stats').set(auth)
     expect(stats.body).toMatchObject({ total: 2, succeeded: 2, failed: 0 })
 
-    expect((await request(app).delete(`/api/v1/backups/${created.body.id}`).set(auth)).status).toBe(
-      204,
-    )
+    const removed = await request(app).delete(`/api/v1/backups/${created.body.id}`).set(auth)
+    expect(removed.status).toBe(200)
+    expect(removed.body).toEqual({ fileLeftIn: null })
     expect(await readdir(dir)).toEqual([rerun.body.fileName])
 
     const actions = await getPrisma().activityLog.findMany({
@@ -264,6 +264,68 @@ describe.skipIf(!hasDb)('backups (integration)', () => {
         .set('Authorization', `Bearer ${token}`)
         .send({})
       expect(unconfirmed.status).toBe(400)
+    })
+  })
+
+  describe('fixes from the audit', () => {
+    it('download link: streams the file once, without a sign-in header, then expires', async () => {
+      const token = await tokenFor('SUPER')
+      const auth = { Authorization: `Bearer ${token}` }
+      const backup = await request(app).post('/api/v1/backups').set(auth).send({ format: 'SQL' })
+
+      expect(
+        (await request(app).post(`/api/v1/backups/${backup.body.id}/download-link`)).status,
+      ).toBe(401)
+      const link = await request(app)
+        .post(`/api/v1/backups/${backup.body.id}/download-link`)
+        .set(auth)
+      expect(link.status).toBe(201)
+
+      const file = await request(app).get(`/api/v1${link.body.path}`)
+      expect(file.status).toBe(200)
+      expect(file.headers['content-disposition']).toContain(backup.body.fileName)
+      expect(file.text).toContain('INSERT INTO')
+
+      const again = await request(app).get(`/api/v1${link.body.path}`)
+      expect(again.status).toBe(403)
+      expect(again.body.code).toBe('DOWNLOAD_LINK_EXPIRED')
+    })
+
+    it('restores a backup that lacks a newer column: the column gets its default', async () => {
+      const prisma = getPrisma()
+      const token = await tokenFor('SUPER')
+      const auth = { Authorization: `Bearer ${token}` }
+      const doctor = await prisma.doctor.create({
+        data: { name: 'Dr. Old Backup', isActive: false },
+      })
+      const backup = await request(app).post('/api/v1/backups').set(auth).send({ format: 'JSON' })
+
+      // Pretend the backup predates the `isActive` column: remove it from every doctor row.
+      const file = path.join(backup.body.directory, backup.body.fileName)
+      const { readFile, writeFile } = await import('node:fs/promises')
+      const text = await readFile(file, 'utf8')
+      await writeFile(file, text.replace(/,"isActive":(true|false)/g, ''))
+
+      const restored = await request(app)
+        .post(`/api/v1/backups/${backup.body.id}/restore`)
+        .set(auth)
+        .send({ confirm: true })
+      expect(restored.status).toBe(200)
+      // Not in the backup → the column's default (true), not a failed restore.
+      expect(await prisma.doctor.findUnique({ where: { id: doctor.id } })).toMatchObject({
+        name: 'Dr. Old Backup',
+        isActive: true,
+      })
+    })
+
+    it('settings report the last successful backup for the clinic screens', async () => {
+      const token = await tokenFor('SUPER')
+      const backup = await request(app)
+        .post('/api/v1/backups')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ format: 'DUMP' })
+      const settings = await request(app).get('/api/v1/backup-settings')
+      expect(settings.body.lastSuccessAt).toBe(backup.body.startedAt)
     })
   })
 })

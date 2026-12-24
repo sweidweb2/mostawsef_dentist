@@ -39,6 +39,12 @@ export function DeleteBackupDialog({
             are removed from this computer. Copies you downloaded are not affected.
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {backup?.status === 'SUCCEEDED' && !backup.fileAvailable ? (
+          <p className="text-sm text-amber-700">
+            Its folder can't be reached right now ({backup.directory}): only the record is deleted,
+            the file stays there.
+          </p>
+        ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction

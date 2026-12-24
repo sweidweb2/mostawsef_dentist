@@ -27,12 +27,14 @@ import { useListSearchParams } from '@/hooks/useListSearchParams'
 import { queryKeys } from '@/lib/query'
 import {
   type Backup,
+  BACKUP_STALE_AFTER_MS,
   type BackupFormat,
   type BackupStatus,
   type BackupTrigger,
   createBackup,
   deleteBackup,
   downloadBackup,
+  getBackupSettings,
   getBackupStats,
   listBackups,
   rerunBackup,
@@ -52,9 +54,6 @@ import { DeleteBackupDialog } from './components/DeleteBackupDialog'
 import { NewBackupDialog } from './components/NewBackupDialog'
 import { RestoreBackupDialog } from './components/RestoreBackupDialog'
 
-/** No successful backup for this long → the page warns. */
-const STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000
-
 /** SUPER portal · Backups — full copies of the database, with their history. */
 export function BackupsPage() {
   useDocumentTitle('Backups')
@@ -70,6 +69,11 @@ export function BackupsPage() {
     queryKey: queryKeys.backups.list(query),
     queryFn: ({ signal }) => listBackups(query, signal),
     placeholderData: keepPreviousData,
+  })
+  // The clinic can change these from its Settings (no sign-in): surface what matters here.
+  const settings = useQuery({
+    queryKey: queryKeys.backups.settings(),
+    queryFn: ({ signal }) => getBackupSettings(signal),
   })
   const stats = useQuery({
     queryKey: queryKeys.backups.stats(),
@@ -100,9 +104,15 @@ export function BackupsPage() {
 
   const remove = useMutation({
     mutationFn: (backup: Backup) => deleteBackup(backup.id),
-    onSuccess: () => {
+    onSuccess: ({ fileLeftIn }) => {
       setToDelete(null)
-      toast.success('Backup deleted')
+      if (fileLeftIn) {
+        toast.warning('Backup record deleted, but not its file', {
+          description: `The file is still in ${fileLeftIn} (that drive isn't connected). Delete it there when it is.`,
+        })
+      } else {
+        toast.success('Backup deleted')
+      }
     },
     onError: (error) => toastApiError(error, 'Could not delete the backup'),
     onSettled: () => void invalidate(),
@@ -142,7 +152,7 @@ export function BackupsPage() {
     statsData !== undefined &&
     (lastSuccessAt === null ||
       // Measured from when the stats were loaded (render stays pure).
-      stats.dataUpdatedAt - new Date(lastSuccessAt).getTime() > STALE_AFTER_MS)
+      stats.dataUpdatedAt - new Date(lastSuccessAt).getTime() > BACKUP_STALE_AFTER_MS)
   const result = backups.data
 
   return (
@@ -173,6 +183,35 @@ export function BackupsPage() {
           <AlertDescription>
             Take a backup and keep a downloaded copy outside this computer (a USB drive or cloud
             folder), so the clinic data survives a disk failure.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {settings.data && !settings.data.autoEnabled ? (
+        <Alert className="mb-6" role="alert">
+          <TriangleAlert aria-hidden />
+          <AlertTitle>Automatic backups are turned off</AlertTitle>
+          <AlertDescription>
+            Turned off in the clinic Settings
+            {settings.data.updatedAt ? ` (${formatDateTime(settings.data.updatedAt)})` : ''}. Only
+            backups made by hand are taken. Turn them back on in clinic Settings → Backups.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {settings.data?.folder && settings.data.folderState !== 'OK' ? (
+        <Alert className="mb-6" role="alert">
+          <TriangleAlert aria-hidden />
+          <AlertTitle>The backup folder can't be reached</AlertTitle>
+          <AlertDescription>
+            {settings.data.folder} is{' '}
+            {settings.data.folderState === 'NOT_WRITABLE'
+              ? 'not writable'
+              : 'not connected or missing'}
+            . New backups go to{' '}
+            {settings.data.fallbackFolder && settings.data.fallbackFolderState === 'OK'
+              ? `the fallback folder (${settings.data.fallbackFolder})`
+              : "the app's own folder on this computer"}{' '}
+            until it is back.
           </AlertDescription>
         </Alert>
       ) : null}

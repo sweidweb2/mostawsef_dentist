@@ -18,6 +18,12 @@ export type ExitBackupOptions = {
   internalToken: string
   accessToken: string
   timeoutMs?: number
+  /**
+   * Back up even when nothing changed: an update installs right after. That copy goes to the
+   * folder chosen in Settings (often a USB drive), unlike the update's own safety copy of the
+   * database folder, which stays on this disk.
+   */
+  force?: boolean
   fetchImpl?: typeof fetch
 }
 
@@ -33,7 +39,7 @@ export async function requestExitBackup(options: ExitBackupOptions): Promise<str
         [INTERNAL_TOKEN_HEADER]: internalToken,
         Cookie: `${ACCESS_COOKIE}=${accessToken}`,
       },
-      body: JSON.stringify({ trigger: 'ON_CLOSE' }),
+      body: JSON.stringify({ trigger: 'ON_CLOSE', ...(options.force ? { force: true } : {}) }),
       signal: AbortSignal.timeout(options.timeoutMs ?? EXIT_BACKUP_TIMEOUT_MS),
     })
     const body = (await response.json().catch(() => ({}))) as {

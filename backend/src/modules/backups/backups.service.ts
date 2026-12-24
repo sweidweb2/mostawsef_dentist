@@ -28,12 +28,14 @@ import type { BackupStorage } from './backups.storage.js'
 import {
   type AutoBackupTrigger,
   BACKUP_FILE_EXTENSIONS,
+  type BackupDownloadLink,
   type BackupDto,
   type BackupFormat,
   type BackupSettings,
   type BackupSettingsInput,
   type BackupStats,
   type BackupTrigger,
+  type DeleteBackupResult,
   type FolderState,
   type Paginated,
   type RestoreResult,
@@ -56,12 +58,26 @@ export type BackupsService = {
   create: (format: BackupFormat, actorId: string | null) => Promise<BackupDto>
   /** Takes a new backup with the same format as an earlier one. */
   rerun: (id: string, actorId: string | null) => Promise<BackupDto>
-  /** Takes an automatic backup when the rules say so (see backups.policy), then prunes. */
-  runAutomatic: (trigger: AutoBackupTrigger) => Promise<AutoBackupOutcome>
+  /**
+   * Takes an automatic backup when the rules say so (see backups.policy), then prunes.
+   * `force`: even when nothing changed (an update is about to install).
+   */
+  runAutomatic: (
+    trigger: AutoBackupTrigger,
+    options?: { force?: boolean },
+  ) => Promise<AutoBackupOutcome>
   /** Replaces the clinic data with a backup's, after a safety backup of the current data. */
   restore: (id: string, actorId: string | null) => Promise<RestoreResult>
+  /** True from the safety backup until a restore ends: clinic writes are refused meanwhile. */
+  isRestoring: () => boolean
+  /** Marks rows left RUNNING by an app that stopped mid-backup (call once at start-up). */
+  failInterrupted: () => Promise<number>
   openDownload: (id: string) => Promise<BackupDownload>
-  remove: (id: string) => Promise<void>
+  /** A single-use link (one minute) the browser opens directly: the file streams to disk. */
+  createDownloadLink: (id: string) => Promise<BackupDownloadLink>
+  /** Opens the file of a download link; the token is spent. */
+  openDownloadByToken: (id: string, token: string) => Promise<BackupDownload>
+  remove: (id: string) => Promise<DeleteBackupResult>
   getSettings: () => Promise<BackupSettings>
   updateSettings: (input: BackupSettingsBody) => Promise<BackupSettings>
 }
@@ -108,6 +124,8 @@ export const RESTORE_KEEPS_TABLES: ReadonlySet<string> = new Set([
 const SAFETY_FORMAT: BackupFormat = 'DUMP'
 
 const INTERRUPTED = 'Interrupted: the app stopped before the backup finished'
+/** How long a download link stays valid. */
+export const DOWNLOAD_LINK_TTL_MS = 60_000
 const MAX_REASON_LENGTH = 300
 
 const backupNotFound = () => notFound('Backup not found', 'BACKUP_NOT_FOUND')
@@ -173,6 +191,10 @@ export function createBackupsService(deps: BackupsServiceDeps): BackupsService {
   const now = deps.now ?? (() => new Date())
   /** One backup or restore at a time (the API is a single process). */
   let busy = false
+  /** A restore is replacing the data (safety backup included). */
+  let restoring = false
+  /** Single-use download links: token → backup id + expiry (memory only: one process). */
+  const downloadLinks = new Map<string, { id: string; expiresAt: number }>()
 
   const dirOf = (row: Pick<BackupRecord, 'directory'>) => row.directory ?? storage?.defaultDir ?? ''
 
@@ -205,7 +227,7 @@ export function createBackupsService(deps: BackupsServiceDeps): BackupsService {
   }
 
   async function readSettings(): Promise<BackupSettingsInput> {
-    return parseStoredSettings(await repository.readSettings())
+    return parseStoredSettings((await repository.readSettings())?.value)
   }
 
   /** Runs `work` holding the single backup/restore slot; refuses when it is taken. */
@@ -308,28 +330,54 @@ export function createBackupsService(deps: BackupsServiceDeps): BackupsService {
   }
 
   /**
-   * Deletes automatic backups beyond the newest `keep` (manual ones are never touched). A file
-   * on a folder that is unavailable right now is left for a later run, with its row.
+   * Keeps the newest `keep` successful automatic backups (at start / daily / on close) and
+   * deletes older ones. Only successes count, so a run of failures can't push good backups out;
+   * failed runs (no file) are trimmed to the same number separately. Never touched: manual
+   * backups and the safety copies taken before a restore. A file on a folder that is unavailable
+   * right now is left for a later run, with its row.
    */
   async function pruneAutomatic(keep: number): Promise<number> {
     if (!storage) return 0
-    const stale = await repository.findAutomaticBeyond(keep)
     let removed = 0
-    for (const row of stale) {
+    for (const row of await repository.findAutomaticBeyond(keep, 'SUCCEEDED')) {
       const dir = dirOf(row)
       if ((await storage.checkFolder(dir)) !== 'OK') continue
       await storage.remove(dir, row.fileName)
       await repository.delete(row.id)
       removed += 1
     }
-    if (removed > 0) {
+    const failed = await repository.findAutomaticBeyond(keep, 'FAILED')
+    for (const row of failed) await repository.delete(row.id)
+    if (removed > 0 || failed.length > 0) {
       await activity?.record({
         action: ActivityActions.BACKUP_PRUNE,
         entity: 'backup',
-        meta: { removed, keep },
+        meta: { removed, failedRemoved: failed.length, keep },
       })
     }
     return removed
+  }
+
+  async function openFile(id: string): Promise<BackupDownload> {
+    if (!storage) throw backupsDisabled()
+    const row = await requireRow(id)
+    if (row.status !== 'SUCCEEDED') {
+      throw conflict('This backup has no file to download', 'BACKUP_NOT_READY')
+    }
+    const file = await storage.openRead(dirOf(row), row.fileName)
+    if (!file) throw fileMissing()
+    await activity?.record({
+      action: ActivityActions.BACKUP_DOWNLOAD,
+      entity: 'backup',
+      entityId: row.id,
+      meta: { format: row.format },
+    })
+    return {
+      fileName: row.fileName,
+      contentType: CONTENT_TYPES[row.format],
+      size: file.size,
+      stream: file.stream,
+    }
   }
 
   async function folderState(dir: string | null): Promise<FolderState> {
@@ -337,13 +385,17 @@ export function createBackupsService(deps: BackupsServiceDeps): BackupsService {
     return storage ? storage.checkFolder(dir) : 'MISSING'
   }
 
-  async function settingsDto(settings: BackupSettingsInput): Promise<BackupSettings> {
+  async function settingsDto(): Promise<BackupSettings> {
+    const stored = await repository.readSettings()
+    const settings = parseStoredSettings(stored?.value)
     return {
       ...settings,
       defaultFolder: storage?.defaultDir ?? '',
       folderState: await folderState(settings.folder),
       fallbackFolderState: await folderState(settings.fallbackFolder),
       canEdit: settingsEditable && storage !== null,
+      updatedAt: stored?.updatedAt.toISOString() ?? null,
+      lastSuccessAt: (await repository.lastSuccessAt())?.toISOString() ?? null,
     }
   }
 
@@ -377,17 +429,19 @@ export function createBackupsService(deps: BackupsServiceDeps): BackupsService {
       )
     },
 
-    async runAutomatic(trigger) {
+    async runAutomatic(trigger, options = {}) {
       if (!storage) return { status: 'SKIPPED', reason: 'backups-disabled' }
       const settings = await readSettings()
       if (!settings.autoEnabled) return { status: 'SKIPPED', reason: 'turned-off' }
       if (busy) return { status: 'SKIPPED', reason: 'busy' }
 
-      const lastSuccessAt = await repository.lastSuccessAt()
-      const changesSince =
-        lastSuccessAt && deps.countChangesSince ? await deps.countChangesSince(lastSuccessAt) : 1
-      const decision = decideAutoBackup({ trigger, lastSuccessAt, changesSince, now: now() })
-      if (!decision.run) return { status: 'SKIPPED', reason: decision.reason }
+      if (!options.force) {
+        const lastSuccessAt = await repository.lastSuccessAt()
+        const changesSince =
+          lastSuccessAt && deps.countChangesSince ? await deps.countChangesSince(lastSuccessAt) : 1
+        const decision = decideAutoBackup({ trigger, lastSuccessAt, changesSince, now: now() })
+        if (!decision.run) return { status: 'SKIPPED', reason: decision.reason }
+      }
 
       const backup = await exclusive(() =>
         takeBackup({ format: settings.autoFormat, trigger, actorId: null }),
@@ -412,68 +466,53 @@ export function createBackupsService(deps: BackupsServiceDeps): BackupsService {
       }
 
       return exclusive(async () => {
-        // The data as it is now, so the restore itself can be undone.
-        const safetyBackup = await takeBackup({
-          format: SAFETY_FORMAT,
-          trigger: 'BEFORE_RESTORE',
-          actorId,
-          sourceId: row.id,
-        })
-        const file = await storage.openRead(dirOf(row), row.fileName)
-        if (!file) throw fileMissing()
-        let result: { tableCount: number; rowCount: number }
+        // From here until the end, clinic writes are refused (see the write guard): a change
+        // made now would be in neither the safety backup nor the restored data.
+        restoring = true
         try {
-          result = await repository.restore(
-            readBackupEntries(row.format, file.stream),
-            RESTORE_KEEPS_TABLES,
-          )
-        } catch (error) {
-          if (error instanceof AppError) throw error
-          // Rolled back: nothing changed. Usually an old backup whose data no longer fits the
-          // current tables — record it for the System errors page, answer with a clear 422.
-          await deps.reportError?.(error, { backupId: row.id, job: 'backup-restore' })
-          throw new AppError(
-            'BACKUP_RESTORE_FAILED',
-            'This backup could not be restored. Nothing was changed: the data is as it was.',
-            422,
-          )
+          return await restoreLocked(row, actorId)
         } finally {
-          file.stream.destroy()
+          restoring = false
         }
-        await activity?.record({
-          action: ActivityActions.BACKUP_RESTORE,
-          entity: 'backup',
-          entityId: row.id,
-          meta: {
-            safetyBackupId: safetyBackup.id,
-            tables: result.tableCount,
-            rows: result.rowCount,
-          },
-        })
-        return { backupId: row.id, safetyBackup, ...result }
       })
     },
 
-    async openDownload(id) {
+    isRestoring: () => restoring,
+
+    async failInterrupted() {
+      if (busy) return 0
+      return repository.failRunning(INTERRUPTED)
+    },
+
+    openDownload: openFile,
+
+    async createDownloadLink(id) {
       if (!storage) throw backupsDisabled()
       const row = await requireRow(id)
       if (row.status !== 'SUCCEEDED') {
         throw conflict('This backup has no file to download', 'BACKUP_NOT_READY')
       }
-      const file = await storage.openRead(dirOf(row), row.fileName)
-      if (!file) throw fileMissing()
-      await activity?.record({
-        action: ActivityActions.BACKUP_DOWNLOAD,
-        entity: 'backup',
-        entityId: row.id,
-        meta: { format: row.format },
-      })
-      return {
-        fileName: row.fileName,
-        contentType: CONTENT_TYPES[row.format],
-        size: file.size,
-        stream: file.stream,
+      if (!(await storage.exists(dirOf(row), row.fileName))) throw fileMissing()
+      const at = now().getTime()
+      for (const [token, link] of downloadLinks) {
+        if (link.expiresAt <= at) downloadLinks.delete(token)
       }
+      const token = randomBytes(24).toString('hex')
+      const expiresAt = at + DOWNLOAD_LINK_TTL_MS
+      downloadLinks.set(token, { id: row.id, expiresAt })
+      return {
+        path: `/backups/${encodeURIComponent(row.id)}/file?token=${token}`,
+        expiresAt: new Date(expiresAt).toISOString(),
+      }
+    },
+
+    async openDownloadByToken(id, token) {
+      const link = downloadLinks.get(token)
+      downloadLinks.delete(token)
+      if (!link || link.id !== id || link.expiresAt <= now().getTime()) {
+        throw forbidden('This download link has expired. Download again.', 'DOWNLOAD_LINK_EXPIRED')
+      }
+      return openFile(id)
     },
 
     async remove(id) {
@@ -481,19 +520,22 @@ export function createBackupsService(deps: BackupsServiceDeps): BackupsService {
       if (row.status === 'RUNNING' && busy) {
         throw conflict('Wait for the backup to finish before deleting it', 'BACKUP_IN_PROGRESS')
       }
-      if (storage) await storage.remove(dirOf(row), row.fileName)
+      const dir = dirOf(row)
+      // A folder that can't be reached (drive not connected): the file stays there — say so.
+      const reachable = storage ? (await storage.checkFolder(dir)) === 'OK' : false
+      if (storage && reachable) await storage.remove(dir, row.fileName)
+      const fileLeftIn = reachable || row.status !== 'SUCCEEDED' ? null : dir
       await repository.delete(row.id)
       await activity?.record({
         action: ActivityActions.BACKUP_DELETE,
         entity: 'backup',
         entityId: row.id,
-        meta: { format: row.format, status: row.status },
+        meta: { format: row.format, status: row.status, fileLeft: fileLeftIn !== null },
       })
+      return { fileLeftIn }
     },
 
-    async getSettings() {
-      return settingsDto(await readSettings())
-    },
+    getSettings: settingsDto,
 
     async updateSettings(input) {
       if (!storage) throw backupsDisabled()
@@ -507,18 +549,12 @@ export function createBackupsService(deps: BackupsServiceDeps): BackupsService {
         if (!dir) continue
         try {
           await storage.ensureFolder(dir)
-        } catch {
-          // Reported as the folder's state just below.
-        }
-        const state = await storage.checkFolder(dir)
-        if (state !== 'OK') {
-          throw new AppError(
-            'BACKUP_FOLDER_UNAVAILABLE',
-            state === 'NOT_WRITABLE'
-              ? `The app is not allowed to write in ${dir}`
-              : `The folder ${dir} can't be reached (is the drive connected?)`,
-            422,
-            { folder: dir, state },
+        } catch (error) {
+          // A drive that isn't connected yet: saved anyway, its state says "not found" and
+          // backups use the next folder until it is back.
+          getLogger().info(
+            { err: describeError(error).name },
+            'backup folder not reachable when saved',
           )
         }
       }
@@ -535,8 +571,52 @@ export function createBackupsService(deps: BackupsServiceDeps): BackupsService {
         },
       })
       await pruneAutomatic(input.keepAutomatic)
-      return settingsDto(input)
+      return settingsDto()
     },
+  }
+
+  /** The restore itself; the caller holds the slot and the `restoring` flag. */
+  async function restoreLocked(row: BackupRecord, actorId: string | null): Promise<RestoreResult> {
+    if (!storage) throw backupsDisabled()
+    // The data as it is now, so the restore itself can be undone.
+    const safetyBackup = await takeBackup({
+      format: SAFETY_FORMAT,
+      trigger: 'BEFORE_RESTORE',
+      actorId,
+      sourceId: row.id,
+    })
+    const file = await storage.openRead(dirOf(row), row.fileName)
+    if (!file) throw fileMissing()
+    let result: { tableCount: number; rowCount: number }
+    try {
+      result = await repository.restore(
+        readBackupEntries(row.format, file.stream),
+        RESTORE_KEEPS_TABLES,
+      )
+    } catch (error) {
+      if (error instanceof AppError) throw error
+      // Rolled back: nothing changed. Usually an old backup whose data no longer fits the
+      // current tables — record it for the System errors page, answer with a clear 422.
+      await deps.reportError?.(error, { backupId: row.id, job: 'backup-restore' })
+      throw new AppError(
+        'BACKUP_RESTORE_FAILED',
+        'This backup could not be restored. Nothing was changed: the data is as it was.',
+        422,
+      )
+    } finally {
+      file.stream.destroy()
+    }
+    await activity?.record({
+      action: ActivityActions.BACKUP_RESTORE,
+      entity: 'backup',
+      entityId: row.id,
+      meta: {
+        safetyBackupId: safetyBackup.id,
+        tables: result.tableCount,
+        rows: result.rowCount,
+      },
+    })
+    return { backupId: row.id, safetyBackup, ...result }
   }
 }
 

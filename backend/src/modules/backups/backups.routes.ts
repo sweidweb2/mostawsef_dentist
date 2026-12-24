@@ -12,6 +12,7 @@ import {
   backupIdParamsSchema,
   backupSettingsBodySchema,
   createBackupBodySchema,
+  downloadTokenQuerySchema,
   listBackupsQuerySchema,
   restoreBackupBodySchema,
 } from './backups.schema.js'
@@ -53,6 +54,14 @@ export function createBackupsRoutes(controller: BackupsController, config: AppCo
     controller.runAutomatic,
   )
 
+  // The single-use download link (made by a SUPER below) is its own proof: the browser opens it
+  // directly, so the file streams to disk instead of into the page's memory.
+  router.get(
+    '/:id/file',
+    validate({ params: backupIdParamsSchema, query: downloadTokenQuerySchema }),
+    controller.downloadByToken,
+  )
+
   const superOnly = Router()
   superOnly.use(createAuthenticate(config), authorize('SUPER'))
   superOnly.get('/', validate({ query: listBackupsQuerySchema }), controller.list)
@@ -65,6 +74,11 @@ export function createBackupsRoutes(controller: BackupsController, config: AppCo
     controller.restore,
   )
   superOnly.get('/:id/download', validate({ params: backupIdParamsSchema }), controller.download)
+  superOnly.post(
+    '/:id/download-link',
+    validate({ params: backupIdParamsSchema }),
+    controller.createDownloadLink,
+  )
   superOnly.delete('/:id', validate({ params: backupIdParamsSchema }), controller.remove)
   router.use(superOnly)
 

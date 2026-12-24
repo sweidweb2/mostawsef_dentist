@@ -9,9 +9,27 @@ import type {
   BackupIdParams,
   BackupSettingsBody,
   CreateBackupBody,
+  DownloadTokenQuery,
   ListBackupsQuery,
 } from './backups.schema.js'
-import type { BackupsService } from './backups.service.js'
+import type { BackupDownload, BackupsService } from './backups.service.js'
+
+/** Streams a backup file as an attachment (never buffered in memory). */
+async function sendFile(res: Response, file: BackupDownload, backupId: string): Promise<void> {
+  res.status(200)
+  res.attachment(file.fileName)
+  res.type(file.contentType)
+  res.setHeader('Content-Length', String(file.size))
+  res.setHeader('Cache-Control', 'no-store')
+  try {
+    await pipeline(file.stream, res)
+  } catch (error) {
+    if (!res.headersSent) throw error
+    // The download started, so no error body can follow: the client went away or the
+    // read failed mid-way. The connection is already closed by `pipeline`.
+    getLogger().warn({ err: describeError(error), backupId }, 'backup download aborted')
+  }
+}
 
 /** HTTP in/out only. Express 5 forwards rejected promises to the error middleware. */
 export function createBackupsController(service: BackupsService) {
@@ -32,7 +50,7 @@ export function createBackupsController(service: BackupsService) {
       res.status(200).json(await service.restore(req.params.id, req.user?.id ?? null))
     },
     async runAutomatic(req: Req<{ body: AutoBackupBody }>, res: Response) {
-      res.status(200).json(await service.runAutomatic(req.body.trigger))
+      res.status(200).json(await service.runAutomatic(req.body.trigger, { force: req.body.force }))
     },
     async getSettings(_req: Req, res: Response) {
       res.status(200).json(await service.getSettings())
@@ -41,27 +59,20 @@ export function createBackupsController(service: BackupsService) {
       res.status(200).json(await service.updateSettings(req.body))
     },
     async download(req: Req<{ params: BackupIdParams }>, res: Response) {
-      const file = await service.openDownload(req.params.id)
-      res.status(200)
-      res.attachment(file.fileName)
-      res.type(file.contentType)
-      res.setHeader('Content-Length', String(file.size))
-      res.setHeader('Cache-Control', 'no-store')
-      try {
-        await pipeline(file.stream, res)
-      } catch (error) {
-        if (!res.headersSent) throw error
-        // The download started, so no error body can follow: the client went away or the
-        // read failed mid-way. The connection is already closed by `pipeline`.
-        getLogger().warn(
-          { err: describeError(error), backupId: req.params.id },
-          'backup download aborted',
-        )
-      }
+      await sendFile(res, await service.openDownload(req.params.id), req.params.id)
+    },
+    async createDownloadLink(req: Req<{ params: BackupIdParams }>, res: Response) {
+      res.status(201).json(await service.createDownloadLink(req.params.id))
+    },
+    async downloadByToken(
+      req: Req<{ params: BackupIdParams; query: DownloadTokenQuery }>,
+      res: Response,
+    ) {
+      const file = await service.openDownloadByToken(req.params.id, req.query.token)
+      await sendFile(res, file, req.params.id)
     },
     async remove(req: Req<{ params: BackupIdParams }>, res: Response) {
-      await service.remove(req.params.id)
-      res.status(204).end()
+      res.status(200).json(await service.remove(req.params.id))
     },
   }
 }

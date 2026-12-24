@@ -1,5 +1,6 @@
 export type {
   AutoBackupTrigger,
+  BackupDownloadLink,
   Backup as BackupDto,
   BackupFormat,
   BackupSettings,
@@ -7,6 +8,7 @@ export type {
   BackupStats,
   BackupStatus,
   BackupTrigger,
+  DeleteBackupResult,
   FolderState,
   RestoreResult,
 } from '../../../../shared/src/backups.js'

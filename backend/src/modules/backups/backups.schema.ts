@@ -27,7 +27,14 @@ export const backupIdParamsSchema = idParamsSchema
 export const restoreBackupBodySchema = z.strictObject({ confirm: z.literal(true) })
 
 /** Sent by the desktop shell (when the app closes) or the jobs. */
-export const autoBackupBodySchema = z.strictObject({ trigger: z.enum(AUTO_BACKUP_TRIGGERS) })
+export const autoBackupBodySchema = z.strictObject({
+  trigger: z.enum(AUTO_BACKUP_TRIGGERS),
+  /** Back up even when nothing changed (the desktop sends it when an update is about to install). */
+  force: z.boolean().optional(),
+})
+
+/** `GET /backups/:id/file?token=` — the single-use download link. */
+export const downloadTokenQuerySchema = z.object({ token: z.string().trim().min(1).max(128) })
 
 /** Windows' classic path limit. */
 const MAX_PATH_LENGTH = 260
@@ -77,3 +84,4 @@ export type CreateBackupBody = z.infer<typeof createBackupBodySchema>
 export type BackupIdParams = z.infer<typeof backupIdParamsSchema>
 export type AutoBackupBody = z.infer<typeof autoBackupBodySchema>
 export type BackupSettingsBody = z.infer<typeof backupSettingsBodySchema>
+export type DownloadTokenQuery = z.infer<typeof downloadTokenQuerySchema>

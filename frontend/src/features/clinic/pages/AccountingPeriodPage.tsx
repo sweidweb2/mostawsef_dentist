@@ -113,7 +113,10 @@ export function AccountingPeriodPage() {
   }`
 
   return (
-    <PageContainer>
+    // At least the window's height above the clinic's bottom bar (its main has pb-20), so a short
+    // table keeps its pagination at the bottom of the screen; a long one pushes it down after the
+    // last row.
+    <PageContainer className="flex min-h-[calc(100svh-5rem)] flex-col">
       <Link to={back} className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'w-fit')}>
         <ArrowLeft className="rtl:-scale-x-100" aria-hidden />
         {t('accounting.back')}
@@ -158,6 +161,7 @@ export function AccountingPeriodPage() {
             />
             {data.data && data.data.rows.meta.total > 0 ? (
               <DataTablePagination
+                className="mt-auto pt-3"
                 page={page}
                 limit={limit}
                 total={data.data.rows.meta.total}

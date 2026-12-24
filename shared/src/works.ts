@@ -33,6 +33,11 @@ export type Work = {
   /** `total - paid`; negative = the clinic owes the patient a refund. */
   remaining: number
   balance: WorkBalance
+  /**
+   * Payment and refund rows recorded (not money). Any at all keep the work with its patient and
+   * doctor and stop its deletion — even when refunds brought `paid` back to 0.
+   */
+  paymentCount: number
   patientId: string
   doctorId: string
   patient: { id: string; fullName: string; fileNumber: string }
@@ -144,13 +149,17 @@ export type PaymentChange = {
   previousAmount: number
   /** Amount after the write; 0 for a delete. */
   nextAmount: number
+  /** Sum of the work's refunds before the write (money already given back). */
+  refunded: number
 }
 
 /**
  * Why a payment/refund write is refused, or null when it is allowed:
  * - `exceeds-remaining`: a payment would make the work paid more than its total;
  * - `exceeds-refund-due`: a refund would give back more than was overpaid;
- * - `below-refunded`: lowering/deleting a payment would leave less paid than was refunded;
+ * - `below-refunded`: lowering/deleting a payment would take away money a refund already gave
+ *   back — while the work has refunds, what stays paid must still cover its total (else the
+ *   patient would owe money while having been refunded). Lower or delete the refunds first;
  * - `refund-before-payment`: a refund would be dated before the work's first payment (money can't
  *   be given back before it was received), checked by the API on the work's dates.
  * Lowering or deleting a refund is always allowed (it can't exceed what was paid).
@@ -164,7 +173,9 @@ export function paymentChangeRefusal(change: PaymentChange): PaymentRefusal | nu
   const total = toCents(change.total)
   if (change.type === 'PAYMENT') {
     if (delta > 0 && paid + delta > total) return 'exceeds-remaining'
-    if (delta < 0 && paid + delta < 0) return 'below-refunded'
+    if (delta >= 0) return null
+    const after = paid + delta
+    if (after < 0 || (toCents(change.refunded) > 0 && after < total)) return 'below-refunded'
     return null
   }
   return delta > 0 && paid - delta < total ? 'exceeds-refund-due' : null

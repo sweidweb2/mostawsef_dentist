@@ -50,6 +50,7 @@ const work: Work = {
   paid: 280,
   remaining: 50,
   balance: balanceOf(50),
+  paymentCount: 3,
   patientId: 'p1',
   doctorId: 'd1',
   patient: { id: 'p1', fullName: 'Lina Haddad', fileNumber: 'F-001' },

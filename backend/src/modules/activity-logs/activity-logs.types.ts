@@ -50,6 +50,25 @@ export const ActivityActions = {
 
 export type ActivityAction = (typeof ActivityActions)[keyof typeof ActivityActions]
 
+/** Areas whose entries are the clinic's record (who changed money, visits, patients…). */
+const CLINIC_RECORD_AREAS = [
+  'patient',
+  'doctor',
+  'appointment',
+  'visit',
+  'work',
+  'work-category',
+  'payment',
+]
+
+/**
+ * Actions kept forever by the retention job: the history of the clinic's own data. Only the
+ * rest (sign-ins, backups, error-log triage, maintenance) is pruned after `LOG_RETENTION_DAYS`.
+ */
+export const KEPT_ACTIONS: readonly ActivityAction[] = Object.values(ActivityActions).filter(
+  (action) => CLINIC_RECORD_AREAS.includes(action.split('.')[0]!),
+)
+
 /** What a caller hands the engine. Request info (user, ip, request id) is filled in for it. */
 export type ActivityEvent = {
   action: ActivityAction

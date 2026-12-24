@@ -91,6 +91,33 @@ describe('activity engine (record)', () => {
     expect(rows[0]).toMatchObject({ userId: null, ip: null, requestId: null, meta: { pruned: 2 } })
   })
 
+  it('prunes old rows but keeps the clinic record (money, visits, patients) forever', async () => {
+    const deleteOlderThan = vi.fn(async () => 3)
+    const now = new Date('2026-12-24T12:00:00Z')
+    const service = createActivityLogsService(
+      fakeRepository({ deleteOlderThan }).repository,
+      () => now,
+    )
+
+    expect(await service.pruneOlderThan(90)).toBe(3)
+    const [before, keep] = deleteOlderThan.mock.calls[0] as unknown as [Date, string[]]
+    expect(before).toEqual(new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000))
+    expect(keep).toEqual(
+      expect.arrayContaining([
+        ActivityActions.PAYMENT_DELETE,
+        ActivityActions.WORK_DELETE,
+        ActivityActions.APPOINTMENT_DELETE,
+        ActivityActions.VISIT_DELETE,
+        ActivityActions.DOCTOR_UPDATE,
+        ActivityActions.PATIENT_UPDATE,
+        ActivityActions.WORK_CATEGORY_UPDATE,
+      ]),
+    )
+    expect(keep).not.toContain(ActivityActions.AUTH_LOGIN)
+    expect(keep).not.toContain(ActivityActions.BACKUP_CREATE)
+    expect(keep).not.toContain(ActivityActions.SYSTEM_MAINTENANCE)
+  })
+
   it('never throws when the store fails', async () => {
     const create = vi.fn().mockRejectedValue(new Error('db down'))
     const service = createActivityLogsService(fakeRepository({ create }).repository)

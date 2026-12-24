@@ -52,7 +52,8 @@ export type ActivityLogsRepository = {
     recentUsers: number
     actions: string[]
   }>
-  deleteOlderThan: (before: Date) => Promise<number>
+  /** Deletes rows older than `before`, except those whose action is in `keep`. */
+  deleteOlderThan: (before: Date, keep: readonly string[]) => Promise<number>
 }
 
 function buildWhere(query: ListActivityQuery): Prisma.ActivityLogWhereInput {
@@ -122,8 +123,10 @@ export function createActivityLogsRepository(): ActivityLogsRepository {
       }
     },
 
-    async deleteOlderThan(before) {
-      const result = await prisma.activityLog.deleteMany({ where: { createdAt: { lt: before } } })
+    async deleteOlderThan(before, keep) {
+      const result = await prisma.activityLog.deleteMany({
+        where: { createdAt: { lt: before }, action: { notIn: [...keep] } },
+      })
       return result.count
     },
   }

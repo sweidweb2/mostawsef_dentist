@@ -3,14 +3,15 @@ import { queryKeys } from '@/lib/query'
 import {
   createWorkCategory,
   deleteWorkCategory,
-  listWorkCategories,
+  listAllWorkCategories,
   updateWorkCategory,
   type WorkCategory,
   type WorkCategoryInput,
 } from '@/services/workCategories'
 
 const api: CrudListApi<WorkCategory, WorkCategoryInput> = {
-  list: (signal) => listWorkCategories(undefined, undefined, signal).then((page) => page.data),
+  // Every page: a price list cut at the API's page size would hide entries from every picker.
+  list: listAllWorkCategories,
   create: createWorkCategory,
   update: updateWorkCategory,
   remove: deleteWorkCategory,

@@ -1,6 +1,7 @@
 import type { Doctor, DoctorInput, DoctorsMonthStats, DoctorsPage } from '@shared/doctors'
 
 import { apiRequest } from './api'
+import { fetchAllPages } from './pages'
 import { toQueryString, withId } from './url'
 
 export type {
@@ -13,7 +14,7 @@ export type {
 
 const BASE = '/doctors'
 
-/** The API caps a page at 100 — far more doctors than one clinic has. */
+/** The API's largest page. */
 export const DOCTORS_PAGE_LIMIT = 100
 
 export function listDoctors(
@@ -23,6 +24,11 @@ export function listDoctors(
 ): Promise<DoctorsPage> {
   const query = toQueryString({ page, limit })
   return apiRequest<DoctorsPage>(`${BASE}?${query}`, { signal })
+}
+
+/** Every doctor, every page (sorted by name, like each page). */
+export function listAllDoctors(signal?: AbortSignal): Promise<Doctor[]> {
+  return fetchAllPages((page) => listDoctors(page, DOCTORS_PAGE_LIMIT, signal))
 }
 
 export function createDoctor(input: DoctorInput): Promise<Doctor> {

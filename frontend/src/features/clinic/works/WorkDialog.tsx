@@ -116,7 +116,8 @@ export function WorkDialog({ state, onClose, onSaved, onDeleted }: WorkDialogPro
     }, 'works.toast.deleteFailed')
   }
 
-  const hasPayments = editing !== null && editing.paid > 0
+  // Rows, not money: a fully refunded work (paid back to 0) still has its payments.
+  const hasPayments = editing !== null && editing.paymentCount > 0
 
   return (
     <Dialog open onOpenChange={(open) => !open && !isBusy && onClose()}>

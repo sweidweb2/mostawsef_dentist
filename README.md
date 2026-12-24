@@ -107,7 +107,7 @@ Each app has a committed `.env.example` with placeholders. Copy it to `.env` (gi
 | `AUTH_REFRESH_RATE_LIMIT_MAX`                      | –            | Max refresh/logout calls per auth window (default `300`)                                                                             |
 | `ALLOW_PUBLIC_REGISTRATION`                        | –            | `false` (default): `/auth/register` only works on an empty database and creates the owner as `SUPER`. `true`: open sign-up as `USER` |
 | `ALLOWED_HOSTS`                                    | –            | Comma-separated `host:port` allowlist for the `Host` header (DNS-rebinding guard; the desktop app sets it)                           |
-| `LOG_RETENTION_DAYS`                               | –            | Activity/error logs older than this are deleted daily (default `90`)                                                                 |
+| `LOG_RETENTION_DAYS`                               | –            | Activity/error logs older than this are deleted daily (default `90`); clinic-data activity is kept                                   |
 
 ### Frontend (`frontend/.env`) — public, shipped to the browser
 

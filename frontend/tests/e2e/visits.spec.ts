@@ -47,6 +47,7 @@ function makeWork(id: string, categoryId: string, total: number, paid: number, b
     paid,
     remaining,
     balance: balanceOf(remaining),
+    paymentCount: paid > 0 ? 1 : 0,
     patientId: patient.id,
     doctorId: by.id,
     patient,

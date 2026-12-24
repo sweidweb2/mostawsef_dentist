@@ -1,13 +1,14 @@
 import type { WorkCategoriesPage, WorkCategory, WorkCategoryInput } from '@shared/work-categories'
 
 import { apiRequest } from './api'
+import { fetchAllPages } from './pages'
 import { toQueryString, withId } from './url'
 
 export type { WorkCategoriesPage, WorkCategory, WorkCategoryInput } from '@shared/work-categories'
 
 const BASE = '/work-categories'
 
-/** The API caps a page at 100 — the clinic's whole price list fits in one. */
+/** The API's largest page. */
 export const WORK_CATEGORIES_PAGE_LIMIT = 100
 
 export function listWorkCategories(
@@ -17,6 +18,11 @@ export function listWorkCategories(
 ): Promise<WorkCategoriesPage> {
   const query = toQueryString({ page, limit })
   return apiRequest<WorkCategoriesPage>(`${BASE}?${query}`, { signal })
+}
+
+/** The whole price list, every page of it (sorted by name, like each page). */
+export function listAllWorkCategories(signal?: AbortSignal): Promise<WorkCategory[]> {
+  return fetchAllPages((page) => listWorkCategories(page, WORK_CATEGORIES_PAGE_LIMIT, signal))
 }
 
 export function createWorkCategory(input: WorkCategoryInput): Promise<WorkCategory> {

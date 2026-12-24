@@ -174,6 +174,12 @@ describe.skipIf(!hasDb)('works with items (integration)', () => {
       .send({ paidAt: dayKey(-1) })
     expect(paymentLater.body.code).toBe('REFUND_BEFORE_PAYMENT')
     await request(app).patch(`${payments}/${paid.payment.id}`).send({ notes: 'cash' }).expect(200)
+    // The 50 given back needs the 100 paid: lowering it would leave money owed after a refund.
+    const lowered = await request(app).patch(`${payments}/${paid.payment.id}`).send({ amount: 60 })
+    expect(lowered.body.code).toBe('PAYMENT_BELOW_REFUNDED')
+    // Both rows count (they keep the work with its people and stop its deletion).
+    const { body: current } = await request(app).get(`/api/v1/works/${work.id}`).expect(200)
+    expect(current).toMatchObject({ paid: 50, paymentCount: 2 })
     await request(app)
       .patch(`${payments}/${refund.payment.id}`)
       .send({ paidAt: dayKey(-2) })

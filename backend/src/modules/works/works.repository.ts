@@ -28,6 +28,8 @@ export const workInclude = {
     include: { workCategory: { select: { id: true, name: true } } },
     orderBy: { id: 'asc' },
   },
+  // Payment and refund rows: a fully refunded work (net paid 0) still has them.
+  _count: { select: { payments: true } },
 } satisfies Prisma.WorkInclude
 
 type WorkRow = Prisma.WorkGetPayload<{ include: typeof workInclude }>
@@ -40,6 +42,7 @@ export const toWork = (row: WorkRow): Work => {
     paid: row.paid.toNumber(),
     remaining,
     balance: balanceOf(remaining),
+    paymentCount: row._count.payments,
     patientId: row.patientId,
     doctorId: row.doctorId,
     patient: row.patient,
@@ -226,10 +229,10 @@ export async function writePaymentTx(
   refuse: (change: PaymentChange) => PaymentRefusal | null,
 ): Promise<PaymentWriteResult> {
   if (!(await lockWork(tx, workId))) return { status: 'work-not-found' }
-  const work = await tx.work.findUniqueOrThrow({
-    where: { id: workId },
-    select: { total: true, paid: true },
-  })
+  const [work, refunds] = await Promise.all([
+    tx.work.findUniqueOrThrow({ where: { id: workId }, select: { total: true, paid: true } }),
+    tx.payment.aggregate({ where: { workId, type: 'REFUND' }, _sum: { amount: true } }),
+  ])
 
   let previous: PaymentRow | null = null
   if (write.kind !== 'create') {
@@ -246,6 +249,7 @@ export async function writePaymentTx(
     type: write.kind === 'create' ? write.input.type : (previous?.type ?? 'PAYMENT'),
     previousAmount: previous ? previous.amount.toNumber() : 0,
     nextAmount,
+    refunded: refunds._sum.amount?.toNumber() ?? 0,
   })
   if (reason) return { status: 'refused', reason }
   if (await refundBeforePayment(tx, workId, write, previous)) {

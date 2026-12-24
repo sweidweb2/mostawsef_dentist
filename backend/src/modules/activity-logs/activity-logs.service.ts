@@ -8,12 +8,13 @@ import type {
   ActivityLogsRepository,
 } from './activity-logs.repository.js'
 import type { ListActivityQuery } from './activity-logs.schema.js'
-import type {
-  ActivityLogDto,
-  ActivityLogger,
-  ActivityLogListDto,
-  ActivityStats,
-  Paginated,
+import {
+  type ActivityLogDto,
+  type ActivityLogger,
+  type ActivityLogListDto,
+  type ActivityStats,
+  KEPT_ACTIONS,
+  type Paginated,
 } from './activity-logs.types.js'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -22,7 +23,10 @@ export type ActivityLogsService = ActivityLogger & {
   list: (query: ListActivityQuery) => Promise<Paginated<ActivityLogListDto>>
   getById: (id: string) => Promise<ActivityLogDto>
   stats: () => Promise<ActivityStats>
-  /** Retention: rows older than `days` are deleted. Returns the number removed. */
+  /**
+   * Retention: rows older than `days` are deleted, except the clinic's record (`KEPT_ACTIONS`),
+   * which is kept forever. Returns the number removed.
+   */
   pruneOlderThan: (days: number) => Promise<number>
 }
 
@@ -96,7 +100,7 @@ export function createActivityLogsService(
     },
 
     async pruneOlderThan(days) {
-      return repository.deleteOlderThan(new Date(now().getTime() - days * DAY_MS))
+      return repository.deleteOlderThan(new Date(now().getTime() - days * DAY_MS), KEPT_ACTIONS)
     },
   }
 }

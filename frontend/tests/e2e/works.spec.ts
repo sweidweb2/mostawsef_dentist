@@ -37,7 +37,8 @@ const REFUSAL_MESSAGES: Record<PaymentRefusal, string> = {
   'exceeds-remaining': 'The payment is more than what is left to pay on this work',
   'exceeds-refund-due': 'The refund is more than what was paid above the total of this work',
   'below-refunded':
-    'Less would be paid than was already refunded. Lower or delete the refunds first.',
+    'The refunds already given back need this payment. Lower or delete the refunds first.',
+  'refund-before-payment': "A refund can't be dated before the work's first payment",
 }
 
 type ItemInput = { workCategoryId: string; price: number; quantity: number }
@@ -59,6 +60,7 @@ function workOf(
   patient: keyof typeof patients,
   items: ItemInput[],
   paid: number,
+  paymentCount = paid > 0 ? 1 : 0,
 ): Work {
   const total = itemsTotal(items)
   const remaining = Math.round((total - paid) * 100) / 100
@@ -68,6 +70,7 @@ function workOf(
     paid,
     remaining,
     balance: balanceOf(remaining),
+    paymentCount,
     patientId: patient,
     doctorId: doctor.id,
     patient: {
@@ -152,7 +155,8 @@ function sync(store: Store, workId: string): Work {
     .filter((p) => p.workId === workId)
     .reduce((sum, p) => sum + (p.type === 'REFUND' ? -1 : 1) * Math.round(p.amount * 100), 0)
   const paid = paidCents / 100
-  const updated = workOf(work.id, work.patientId as 'p1', work.items, paid)
+  const count = store.payments.filter((p) => p.workId === workId).length
+  const updated = workOf(work.id, work.patientId as 'p1', work.items, paid, count)
   store.works[index] = updated
   return updated
 }
@@ -238,9 +242,17 @@ async function mockWorksApi(page: Page, options: MockOptions = {}) {
     }
     // The same rule as the server, with the server's 409.
     const refused = (
-      change: Omit<Parameters<typeof paymentChangeRefusal>[0], 'total' | 'paid'>,
+      change: Omit<Parameters<typeof paymentChangeRefusal>[0], 'total' | 'paid' | 'refunded'>,
     ) => {
-      const reason = paymentChangeRefusal({ total: work.total, paid: work.paid, ...change })
+      const refunded = store.payments
+        .filter((p) => p.workId === workId && p.type === 'REFUND')
+        .reduce((sum, p) => sum + p.amount, 0)
+      const reason = paymentChangeRefusal({
+        total: work.total,
+        paid: work.paid,
+        refunded,
+        ...change,
+      })
       return reason
         ? route.fulfill({ status: 409, json: { code: reason, message: REFUSAL_MESSAGES[reason] } })
         : null
@@ -435,8 +447,14 @@ test.describe('clinic: works', () => {
       .last()
       .click()
     await payments.getByRole('button', { name: 'Confirm delete' }).click()
-    await expect(page.getByText(/than was already refunded/)).toBeVisible()
+    await expect(page.getByText(/refunds already given back need this payment/)).toBeVisible()
     await expect(payments.getByRole('listitem')).toHaveCount(2)
+
+    // Its payment rows, not its net paid, keep it from being deleted.
+    await sheet(page).getByRole('button', { name: 'Edit work' }).click()
+    const edit = page.getByRole('dialog', { name: 'Edit work' })
+    await expect(edit.getByRole('button', { name: 'Delete' })).toHaveCount(0)
+    await edit.getByRole('button', { name: 'Cancel' }).click()
 
     // Deleting the refund (a mistake) brings the refund due back.
     await payments

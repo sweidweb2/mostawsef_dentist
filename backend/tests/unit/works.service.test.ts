@@ -25,6 +25,7 @@ const work: Work = {
   paid: 40,
   remaining: 60,
   balance: 'due',
+  paymentCount: 1,
   patientId: 'p1',
   doctorId: 'd1',
   patient: { id: 'p1', fullName: 'Lina Haddad', fileNumber: 'F-1' },
@@ -47,12 +48,15 @@ const work: Work = {
  * Runs the service's rule against fixed totals, like the real repository does. An existing row
  * (edit/delete) is 30 of `existingType`.
  */
-function ruleWrite(totals: { total: number; paid: number }, existingType: PaymentType = 'PAYMENT') {
+function ruleWrite(
+  totals: { total: number; paid: number; refunded?: number },
+  existingType: PaymentType = 'PAYMENT',
+) {
   return vi.fn<WorksRepository['writePayment']>(async (_workId, write, refuse) => {
     const previousAmount = write.kind === 'create' ? 0 : 30
     const nextAmount = write.kind === 'delete' ? 0 : (write.input.amount ?? previousAmount)
     const type = write.kind === 'create' ? write.input.type : existingType
-    const reason = refuse({ ...totals, type, previousAmount, nextAmount })
+    const reason = refuse({ refunded: 0, ...totals, type, previousAmount, nextAmount })
     if (reason) return { status: 'refused', reason }
     return { status: 'ok', payment: null, work }
   })
@@ -118,32 +122,41 @@ describe('money rules (shared)', () => {
   })
 
   it('payments: never above the total; lowering never below what was refunded', () => {
-    const due = { total: 100, paid: 40, type: 'PAYMENT' as const }
+    const due = { total: 100, paid: 40, type: 'PAYMENT' as const, refunded: 0 }
     expect(paymentChangeRefusal({ ...due, previousAmount: 0, nextAmount: 60 })).toBeNull()
     expect(paymentChangeRefusal({ ...due, previousAmount: 0, nextAmount: 60.01 })).toBe(
       'exceeds-remaining',
     )
     // Refund due: an existing payment may stay or shrink, never grow.
-    const over = { total: 50, paid: 80, type: 'PAYMENT' as const }
+    const over = { total: 50, paid: 80, type: 'PAYMENT' as const, refunded: 0 }
     expect(paymentChangeRefusal({ ...over, previousAmount: 30, nextAmount: 10 })).toBeNull()
     expect(paymentChangeRefusal({ ...over, previousAmount: 30, nextAmount: 31 })).toBe(
       'exceeds-remaining',
     )
     // 80 paid − 70 refunded = 10 net: deleting a 30 payment would leave −20.
-    const refunded = { total: 0, paid: 10, type: 'PAYMENT' as const }
+    const refunded = { total: 0, paid: 10, type: 'PAYMENT' as const, refunded: 70 }
     expect(paymentChangeRefusal({ ...refunded, previousAmount: 30, nextAmount: 0 })).toBe(
       'below-refunded',
     )
     expect(paymentChangeRefusal({ ...refunded, previousAmount: 30, nextAmount: 20 })).toBeNull()
+    // Total 100, paid 150, 50 refunded (settled): lowering the 150 to 110 would leave 40 owed
+    // although 50 was given back — refused; once the refund is gone it is a plain correction.
+    const settled = { total: 100, paid: 100, type: 'PAYMENT' as const, refunded: 50 }
+    expect(paymentChangeRefusal({ ...settled, previousAmount: 150, nextAmount: 110 })).toBe(
+      'below-refunded',
+    )
+    expect(paymentChangeRefusal({ ...settled, previousAmount: 150, nextAmount: 150 })).toBeNull()
+    const plain = { total: 100, paid: 150, type: 'PAYMENT' as const, refunded: 0 }
+    expect(paymentChangeRefusal({ ...plain, previousAmount: 150, nextAmount: 110 })).toBeNull()
   })
 
   it('refunds: only what was overpaid; lowering or deleting one is always fine', () => {
-    const over = { total: 50, paid: 80, type: 'REFUND' as const }
+    const over = { total: 50, paid: 80, type: 'REFUND' as const, refunded: 0 }
     expect(paymentChangeRefusal({ ...over, previousAmount: 0, nextAmount: 30 })).toBeNull()
     expect(paymentChangeRefusal({ ...over, previousAmount: 0, nextAmount: 30.01 })).toBe(
       'exceeds-refund-due',
     )
-    const due = { total: 100, paid: 40, type: 'REFUND' as const }
+    const due = { total: 100, paid: 40, type: 'REFUND' as const, refunded: 30 }
     expect(paymentChangeRefusal({ ...due, previousAmount: 0, nextAmount: 1 })).toBe(
       'exceeds-refund-due',
     )

@@ -194,7 +194,7 @@ The app has exactly two places that persist logs, both shown to SUPER in the por
 - **Errors**: the error middleware reports every 5xx; `server.ts` reports `unhandledRejection` / `uncaughtException` (source `PROCESS`); background jobs report with source `JOB` instead of only logging. 4xx are expected outcomes — never report them. `reportError` already writes the Pino line, so do not log the same error again.
 - **Never throws**: both engines swallow and Pino-log their own storage failures, so logging can never break a request.
 - **`meta` is sanitized** (`logging/sanitize-meta.ts`: secret-looking keys dropped, size capped) — still pass **ids, counts and reasons only, never patient data** (names, phones, notes, medical fields) or secrets.
-- **Retention**: rows older than `LOG_RETENTION_DAYS` are pruned by the daily maintenance job.
+- **Retention**: rows older than `LOG_RETENTION_DAYS` are pruned by the daily maintenance job — except activity of the clinic's own data (`KEPT_ACTIONS` in `activity-logs.types.ts`: patients, doctors, appointments, visits, works, payments, price list), which is kept forever as the record of who changed what.
 
 ## Testing
 

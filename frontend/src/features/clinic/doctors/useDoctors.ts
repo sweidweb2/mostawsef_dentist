@@ -5,12 +5,13 @@ import {
   deleteDoctor,
   type Doctor,
   type DoctorInput,
-  listDoctors,
+  listAllDoctors,
   updateDoctor,
 } from '@/services/doctors'
 
 const doctorsApi: CrudListApi<Doctor, DoctorInput> = {
-  list: (signal) => listDoctors(undefined, undefined, signal).then((page) => page.data),
+  // Every page: a list cut at the API's page size would hide doctors from every picker.
+  list: listAllDoctors,
   create: createDoctor,
   update: updateDoctor,
   remove: deleteDoctor,

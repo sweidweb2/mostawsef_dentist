@@ -70,7 +70,7 @@ export const PAYMENT_REFUSALS: Record<PaymentRefusal, [message: string, code: st
     'REFUND_EXCEEDS_DUE',
   ],
   'below-refunded': [
-    'Less would be paid than was already refunded. Lower or delete the refunds first.',
+    'The refunds already given back need this payment. Lower or delete the refunds first.',
     'PAYMENT_BELOW_REFUNDED',
   ],
   'refund-before-payment': [

@@ -7,6 +7,8 @@
  * 2. Safety copy: on the first start of a new version, before any migration runs, the whole
  *    PostgreSQL data folder is copied while the server is stopped (an exact, restorable
  *    snapshot). The last few copies are kept; older ones are deleted.
+ * 3. Unfinished update: `pending-update.json` is written right before the installer runs. If the
+ *    next start is still the old version (power cut, installer failed…), the user is told.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -40,6 +42,43 @@ export function writeLastRunVersion(stateFile: string, version: string): void {
   const tmp = `${stateFile}.tmp`
   fs.writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`)
   fs.renameSync(tmp, stateFile)
+}
+
+type PendingUpdate = { from: string; to: string }
+
+/** Written just before the installer runs (`pending-update.json`). */
+export function writePendingUpdate(file: string, from: string, to: string): void {
+  const pending: PendingUpdate = { from, to }
+  fs.writeFileSync(file, `${JSON.stringify(pending, null, 2)}\n`)
+}
+
+export type UpdateOutcome =
+  | { status: 'none' }
+  | { status: 'installed'; from: string; to: string }
+  /** The installer ran (or should have) but this is still the old version. */
+  | { status: 'failed'; from: string; to: string }
+
+/**
+ * At startup: did the update attempted last time land? Reads and removes the marker, so each
+ * attempt is reported once. A damaged marker counts as no attempt.
+ */
+export function settlePendingUpdate(file: string, appVersion: string): UpdateOutcome {
+  let pending: Partial<PendingUpdate>
+  try {
+    pending = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<PendingUpdate>
+  } catch {
+    fs.rmSync(file, { force: true })
+    return { status: 'none' }
+  }
+  fs.rmSync(file, { force: true })
+
+  const { from, to } = pending
+  if (typeof from !== 'string' || typeof to !== 'string' || !parseVersion(to)) {
+    return { status: 'none' }
+  }
+  return compareVersions(appVersion, to) >= 0
+    ? { status: 'installed', from, to }
+    : { status: 'failed', from, to }
 }
 
 export class NewerDataError extends Error {

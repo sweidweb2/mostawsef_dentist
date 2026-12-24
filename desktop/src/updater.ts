@@ -8,12 +8,20 @@
  *   again a few hours after "Later": an app that keeps running in the tray rarely closes.
  * - "Restart now" with typing in a form that may not be saved → one more question first.
  * - "Later": also installed silently whenever the app really quits (autoInstallOnAppQuit).
+ * - An update that didn't land (power cut, installer failure) is reported at the next start,
+ *   with the releases page for a manual install; it is retried automatically.
  * - Only published releases are seen (drafts are invisible) and never an older version.
  */
-import { app, type BrowserWindow, dialog } from 'electron'
+import path from 'node:path'
+import { app, type BrowserWindow, dialog, shell } from 'electron'
 import electronUpdater from 'electron-updater'
 
+import { settlePendingUpdate, writePendingUpdate } from './update-guard.js'
+
 const { autoUpdater } = electronUpdater
+
+/** Manual download (same repo as `build.publish` in package.json). */
+const RELEASES_PAGE = 'https://github.com/sweidweb2/mostawsef_dentist/releases/latest'
 
 const FIRST_CHECK_DELAY_MS = 15_000
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
@@ -53,6 +61,46 @@ export function startUpdater({ log, getWindow, beforeInstall }: UpdaterOptions):
   let lastAskedAt = 0
   let asking = false
   let installing = false
+
+  // Did the update tried last time land? (Power cut, installer failure… → still old version.)
+  const pendingFile = path.join(app.getPath('userData'), 'pending-update.json')
+  const markPending = (to: string) => writePendingUpdate(pendingFile, app.getVersion(), to)
+  const previous = settlePendingUpdate(pendingFile, app.getVersion())
+  let unfinished: string | null = null
+  if (previous.status === 'installed') log(`updates: ${previous.from} → ${previous.to} installed`)
+  if (previous.status === 'failed') {
+    log(`updates: install of ${previous.to} did not finish, still on ${app.getVersion()}`)
+    unfinished = previous.to
+  }
+
+  function tellUnfinished(window: BrowserWindow): void {
+    const version = unfinished
+    if (!version) return
+    unfinished = null
+    asking = true
+    void dialog
+      .showMessageBox(window, {
+        type: 'warning',
+        title: 'Update did not finish',
+        message: `The update to version ${version} did not finish.`,
+        detail:
+          `You are still on version ${app.getVersion()} and your data is safe. The update will ` +
+          'be tried again automatically. If this keeps happening, download the installer from ' +
+          'the releases page and run it (your data is kept).',
+        buttons: ['OK', 'Open the releases page'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      })
+      .then(({ response }) => {
+        if (response === 1) void shell.openExternal(RELEASES_PAGE)
+      })
+      .catch((error: Error) => log(`updates: notice failed: ${error.message}`))
+      .finally(() => {
+        asking = false
+        maybeAsk() // the retry, if the update is already downloaded again
+      })
+  }
 
   async function hasUnsavedForm(window: BrowserWindow): Promise<boolean> {
     try {
@@ -109,15 +157,20 @@ export function startUpdater({ log, getWindow, beforeInstall }: UpdaterOptions):
       return
     }
     // Silent install of the downloaded update, then start the new version.
+    markPending(version)
     autoUpdater.quitAndInstall(true, true)
   }
 
   function maybeAsk(): void {
-    if (!ready || asking || installing) return
+    if (asking || installing) return
     const window = getWindow()
     // Hidden in the tray or minimised: nobody would see the question. Ask once it's back.
     if (!window || window.isDestroyed() || !window.isVisible() || window.isMinimized()) return
-    if (Date.now() - lastAskedAt < REASK_AFTER_MS) return
+    if (unfinished) {
+      tellUnfinished(window) // one dialog at a time: the update question follows it
+      return
+    }
+    if (!ready || Date.now() - lastAskedAt < REASK_AFTER_MS) return
 
     asking = true
     lastAskedAt = Date.now()
@@ -139,6 +192,11 @@ export function startUpdater({ log, getWindow, beforeInstall }: UpdaterOptions):
 
   // The window coming back from the tray (or any focus) is a moment someone can answer.
   app.on('browser-window-focus', maybeAsk)
+
+  // "Later" path: electron-updater installs on the way out of a normal quit (exit code 0).
+  app.on('quit', (_event, exitCode) => {
+    if (ready && !installing && exitCode === 0) markPending(ready)
+  })
 
   const check = () => {
     if (installing) return

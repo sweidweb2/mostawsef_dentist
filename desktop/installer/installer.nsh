@@ -1,6 +1,6 @@
 ; Custom NSIS hooks for the electron-builder installer (found automatically in
-; build.directories.buildResources = installer/): no downgrades, and no orphan database left
-; running from the old install folder.
+; build.directories.buildResources = installer/): per-user install only, no downgrades, and no
+; orphan database left running from the old install folder.
 ;
 ; No downgrades: if a newer version of the app is already installed, this installer refuses to
 ; run. A newer version may have migrated the clinic's database into a shape an older app does
@@ -10,6 +10,13 @@
 ; its release: installing 1.0.2-local.3 over an installed 1.0.2 is a downgrade.
 
 !include "WordFunc.nsh"
+
+; Always "only for me" (no "all users" choice): installing and every later update then run
+; without the admin (UAC) prompt, so an update can never stall on a refused permission. The
+; clinic's data lives in this user's %APPDATA% anyway.
+!macro customInstallMode
+  StrCpy $isForceCurrentInstall "1"
+!macroend
 
 ; A crash can leave the app's PostgreSQL running without the app. Its binaries live in the install
 ; folder, so the update would hit "file in use" (in silent mode that aborts the install), or the

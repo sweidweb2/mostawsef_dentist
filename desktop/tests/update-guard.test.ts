@@ -7,8 +7,10 @@ import {
   assertNotDowngrade,
   NewerDataError,
   readLastRunVersion,
+  settlePendingUpdate,
   takeSnapshot,
   writeLastRunVersion,
+  writePendingUpdate,
 } from '../src/update-guard.js'
 
 let root: string
@@ -124,5 +126,46 @@ describe('takeSnapshot', () => {
       }),
     ).toThrow(/Could not make a safety copy/)
     expect(fs.readdirSync(snapshotsDir)).toEqual([])
+  })
+})
+
+describe('pending update (did the last install land?)', () => {
+  it('reports nothing when no update was attempted', () => {
+    expect(settlePendingUpdate(path.join(root, 'pending-update.json'), '0.1.0')).toEqual({
+      status: 'none',
+    })
+  })
+
+  it('reports an installed update once, then forgets it', () => {
+    const file = path.join(root, 'pending-update.json')
+    writePendingUpdate(file, '0.1.0', '0.1.1')
+
+    expect(settlePendingUpdate(file, '0.1.1')).toEqual({
+      status: 'installed',
+      from: '0.1.0',
+      to: '0.1.1',
+    })
+    expect(fs.existsSync(file)).toBe(false)
+    expect(settlePendingUpdate(file, '0.1.1')).toEqual({ status: 'none' })
+  })
+
+  it('reports an update that did not land (still the old version)', () => {
+    const file = path.join(root, 'pending-update.json')
+    writePendingUpdate(file, '0.1.0', '0.1.1')
+
+    expect(settlePendingUpdate(file, '0.1.0')).toEqual({
+      status: 'failed',
+      from: '0.1.0',
+      to: '0.1.1',
+    })
+  })
+
+  it('ignores and removes a damaged marker', () => {
+    const file = path.join(root, 'pending-update.json')
+    for (const content of ['{broken', JSON.stringify({ from: '0.1.0', to: 'soon' })]) {
+      fs.writeFileSync(file, content)
+      expect(settlePendingUpdate(file, '0.1.0')).toEqual({ status: 'none' })
+      expect(fs.existsSync(file)).toBe(false)
+    }
   })
 })

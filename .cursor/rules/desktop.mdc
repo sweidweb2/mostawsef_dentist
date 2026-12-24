@@ -28,9 +28,9 @@ Quit: kill API → pg_ctl stop -m fast → exit
 | `src/ports.ts` | Preferred fixed port with free-port fallback |
 | `src/preload.ts` | The only renderer ↔ Electron bridge (`window.desktop`) |
 | `src/updater.ts` | Auto-update from GitHub Releases (electron-updater): check, download, "Restart now / Later" (only when the window is visible, re-asked after 4 h, unsaved-form check via `form[data-dirty]` from the web `Form`) |
-| `src/update-guard.ts` | Downgrade guard (`last-run.json`) + safety copy of the data folder before a new version migrates it |
+| `src/update-guard.ts` | Downgrade guard (`last-run.json`) + safety copy of the data folder before a new version migrates it + "did the last update land?" (`pending-update.json`) |
 | `src/version.ts` | Semver compare + next release / local-build version (also imported by `scripts/package.mjs`) |
-| `installer/installer.nsh` | NSIS hooks: refuse to install over a newer installed version; stop an orphan PostgreSQL (left by a crash) with `pg_ctl` before copying files |
+| `installer/installer.nsh` | NSIS hooks: per-user install only (never a UAC prompt); refuse to install over a newer installed version; stop an orphan PostgreSQL (left by a crash) with `pg_ctl` before copying files |
 | `installer/icon.ico` | App + installer icon (16–256 px), made from the logo; the web favicon is `frontend/public/favicon.png` |
 | `scripts/build.mjs` | Bundle main/preload/API (esbuild), build web (`--mode desktop`), copy migrations + Postgres binaries |
 | `scripts/package.mjs` | electron-builder with the version from GitHub Releases: `release` (CI, draft upload) · `local` (test build) |
@@ -63,7 +63,7 @@ Releases and auto-update: `Docs/2-desktop-release-and-auto-update.md`.
 
 - **Backend:** pure-JS dependencies only — no native addons (`bcrypt` → `bcryptjs`); must bundle with esbuild into one ESM file (avoid runtime `fs` reads of package-relative assets, dynamic `require` of plugins, pino transports/worker threads).
 - **Backend:** must run without Redis or object storage; config only via env through `config/` (`HOST`, `STATIC_DIR`, `PORT`, …).
-- **Migrations:** each `migration.sql` must succeed inside a transaction (no `CREATE INDEX CONCURRENTLY`, `ALTER TYPE … ADD VALUE` used in the same migration, `VACUUM`, …). Never edit an applied migration — add a new one.
+- **Migrations:** each `migration.sql` must succeed inside a transaction (no `CREATE INDEX CONCURRENTLY`, `ALTER TYPE … ADD VALUE` used in the same migration, `VACUUM`, …). Never edit an applied migration — add a new one. Renames/removals go expand → contract: add the new column/table first, drop the old one a few releases later (see `backend.mdc` → Migrations).
 - **Frontend:** no CDN/remote assets (fonts, scripts, images) — the app must work offline; API base stays relative (`/api/v1` via `frontend/.env.desktop`); no Node/Electron APIs — only `window.desktop` when needed.
 
 ## Workflow

@@ -4,7 +4,10 @@
  *
  * - Checks shortly after startup and every few hours; offline → logged, retried next time.
  * - Downloads in the background, then asks "Restart now / Later". Never restarts on its own.
- * - "Later": installed silently the next time the app is closed (autoInstallOnAppQuit).
+ * - Asks only while the window is on screen (not hidden in the tray or minimised), and asks
+ *   again a few hours after "Later": an app that keeps running in the tray rarely closes.
+ * - "Restart now" with typing in a form that may not be saved → one more question first.
+ * - "Later": also installed silently whenever the app really quits (autoInstallOnAppQuit).
  * - Only published releases are seen (drafts are invisible) and never an older version.
  */
 import { app, type BrowserWindow, dialog } from 'electron'
@@ -14,6 +17,11 @@ const { autoUpdater } = electronUpdater
 
 const FIRST_CHECK_DELAY_MS = 15_000
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
+/** After "Later", ask again no sooner than this. */
+const REASK_AFTER_MS = 4 * 60 * 60 * 1000
+
+/** Set by the shared web `Form` component once the user types in it. */
+const UNSAVED_FORM_CHECK = `document.querySelector('form[data-dirty]') !== null`
 
 export type UpdaterOptions = {
   log: (message: string) => void
@@ -40,48 +48,101 @@ export function startUpdater({ log, getWindow, beforeInstall }: UpdaterOptions):
   autoUpdater.allowPrerelease = false
   autoUpdater.allowDowngrade = false
 
+  /** Version downloaded and waiting to be installed. */
+  let ready: string | null = null
+  let lastAskedAt = 0
   let asking = false
   let installing = false
+
+  async function hasUnsavedForm(window: BrowserWindow): Promise<boolean> {
+    try {
+      return (await window.webContents.executeJavaScript(UNSAVED_FORM_CHECK)) === true
+    } catch {
+      return false // page not loaded (error page…): nothing typed there
+    }
+  }
+
+  /** True when there is nothing unsaved, or the user chose to restart anyway. */
+  async function confirmUnsaved(window: BrowserWindow): Promise<boolean> {
+    if (!(await hasUnsavedForm(window))) return true
+    const { response } = await dialog.showMessageBox(window, {
+      type: 'warning',
+      title: 'Unsaved changes',
+      message: 'A form on the screen has changes that may not be saved yet.',
+      detail:
+        'Go back, save your work, then restart. The update will be offered again later, ' +
+        'or installed when you close the app.',
+      buttons: ['Go back', 'Restart anyway'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    })
+    return response === 1
+  }
+
+  async function ask(window: BrowserWindow, version: string): Promise<void> {
+    const { response } = await dialog.showMessageBox(window, {
+      type: 'info',
+      title: 'Update ready',
+      message: `A new version (${version}) is ready to install.`,
+      detail:
+        'Restart now to install it (takes a few seconds), or choose Later: you will be ' +
+        'reminded again, and it is installed whenever the app is fully closed. Your data is kept.',
+      buttons: ['Restart now', 'Later'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    })
+    if (response !== 0 || !(await confirmUnsaved(window))) {
+      log(`updates: ${version} postponed`)
+      return
+    }
+
+    installing = true
+    log(`updates: installing ${version} now`)
+    try {
+      await beforeInstall()
+    } catch (error) {
+      // Half stopped: quitting still installs the update on the way out (autoInstallOnAppQuit).
+      log(`updates: clean stop before install failed: ${(error as Error).message}`)
+      app.quit()
+      return
+    }
+    // Silent install of the downloaded update, then start the new version.
+    autoUpdater.quitAndInstall(true, true)
+  }
+
+  function maybeAsk(): void {
+    if (!ready || asking || installing) return
+    const window = getWindow()
+    // Hidden in the tray or minimised: nobody would see the question. Ask once it's back.
+    if (!window || window.isDestroyed() || !window.isVisible() || window.isMinimized()) return
+    if (Date.now() - lastAskedAt < REASK_AFTER_MS) return
+
+    asking = true
+    lastAskedAt = Date.now()
+    ask(window, ready)
+      .catch((error: Error) => log(`updates: install failed: ${error.message}`))
+      .finally(() => {
+        asking = false
+      })
+  }
 
   // Without a listener, an updater 'error' event would throw in the main process.
   autoUpdater.on('error', (error) => log(`updates: error: ${error.message}`))
 
   autoUpdater.on('update-downloaded', (info) => {
-    const window = getWindow()
-    if (asking || installing || !window || window.isDestroyed()) return
-    asking = true
-    void dialog
-      .showMessageBox(window, {
-        type: 'info',
-        title: 'Update ready',
-        message: `A new version (${info.version}) is ready to install.`,
-        detail:
-          'Restart now to install it (takes a few seconds), or choose Later: it will be ' +
-          'installed the next time you close the app. Your data is kept.',
-        buttons: ['Restart now', 'Later'],
-        defaultId: 0,
-        cancelId: 1,
-        noLink: true,
-      })
-      .then(async ({ response }) => {
-        if (response !== 0) {
-          log(`updates: ${info.version} postponed until the app is closed`)
-          return
-        }
-        installing = true
-        log(`updates: installing ${info.version} now`)
-        await beforeInstall()
-        // Silent install of the downloaded update, then start the new version.
-        autoUpdater.quitAndInstall(true, true)
-      })
-      .catch((error: Error) => log(`updates: install failed: ${error.message}`))
-      .finally(() => {
-        asking = false
-      })
+    ready = info.version
+    lastAskedAt = 0 // a new download is always offered right away
+    maybeAsk()
   })
+
+  // The window coming back from the tray (or any focus) is a moment someone can answer.
+  app.on('browser-window-focus', maybeAsk)
 
   const check = () => {
     if (installing) return
+    maybeAsk()
     autoUpdater.checkForUpdates().catch((error: Error) => {
       // Offline, GitHub unreachable, rate-limited… the current version keeps working.
       log(`updates: check failed: ${error.message}`)

@@ -1,5 +1,6 @@
 ; Custom NSIS hooks for the electron-builder installer (found automatically in
-; build.directories.buildResources = installer/).
+; build.directories.buildResources = installer/): no downgrades, and no orphan database left
+; running from the old install folder.
 ;
 ; No downgrades: if a newer version of the app is already installed, this installer refuses to
 ; run. A newer version may have migrated the clinic's database into a shape an older app does
@@ -9,6 +10,31 @@
 ; its release: installing 1.0.2-local.3 over an installed 1.0.2 is a downgrade.
 
 !include "WordFunc.nsh"
+
+; A crash can leave the app's PostgreSQL running without the app. Its binaries live in the install
+; folder, so the update would hit "file in use" (in silent mode that aborts the install), or the
+; installer would force-kill the server. Stop it cleanly first, the same way the app does
+; (`pg_ctl stop -m fast`). Only for such an orphan: when the app itself is running, the installer's
+; own "close the app" step runs and the app stops its database on the way out.
+!macro mdStopOrphanDatabase
+  ReadRegStr $R5 HKCU "${INSTALL_REGISTRY_KEY}" "InstallLocation"
+  ${If} $R5 == ""
+    ReadRegStr $R5 HKLM "${INSTALL_REGISTRY_KEY}" "InstallLocation"
+  ${EndIf}
+  ExpandEnvStrings $R6 "%APPDATA%\${PRODUCT_NAME}\database"
+
+  ${If} $R5 != ""
+  ${AndIf} ${FileExists} "$R5\resources\runtime\postgres\bin\pg_ctl.exe"
+  ${AndIf} ${FileExists} "$R6\postmaster.pid"
+    ; Exit code 0 = the app is running.
+    nsExec::Exec `"$SYSDIR\cmd.exe" /C tasklist /FI "IMAGENAME eq ${APP_EXECUTABLE_FILENAME}" /FO CSV /NH | "$SYSDIR\findstr.exe" /B /I /C:"\"${APP_EXECUTABLE_FILENAME}\""`
+    Pop $R7
+    ${If} $R7 != "0"
+      nsExec::Exec `"$R5\resources\runtime\postgres\bin\pg_ctl.exe" stop -D "$R6" -m fast -w -t 30`
+      Pop $R7
+    ${EndIf}
+  ${EndIf}
+!macroend
 
 !macro customInit
   ; DisplayVersion of the current install (this user's, else the all-users one).
@@ -41,4 +67,6 @@
       Quit
     ${EndIf}
   ${EndIf}
+
+  !insertmacro mdStopOrphanDatabase
 !macroend

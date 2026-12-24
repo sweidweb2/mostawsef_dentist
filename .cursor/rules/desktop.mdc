@@ -27,10 +27,10 @@ Quit: kill API → pg_ctl stop -m fast → exit
 | `src/settings.ts` | Per-install secrets (DB password, JWT secrets) in `settings.json` |
 | `src/ports.ts` | Preferred fixed port with free-port fallback |
 | `src/preload.ts` | The only renderer ↔ Electron bridge (`window.desktop`) |
-| `src/updater.ts` | Auto-update from GitHub Releases (electron-updater): check, download, "Restart now / Later" |
+| `src/updater.ts` | Auto-update from GitHub Releases (electron-updater): check, download, "Restart now / Later" (only when the window is visible, re-asked after 4 h, unsaved-form check via `form[data-dirty]` from the web `Form`) |
 | `src/update-guard.ts` | Downgrade guard (`last-run.json`) + safety copy of the data folder before a new version migrates it |
 | `src/version.ts` | Semver compare + next release / local-build version (also imported by `scripts/package.mjs`) |
-| `installer/installer.nsh` | NSIS hook: refuse to install over a newer installed version |
+| `installer/installer.nsh` | NSIS hooks: refuse to install over a newer installed version; stop an orphan PostgreSQL (left by a crash) with `pg_ctl` before copying files |
 | `installer/icon.ico` | App + installer icon (16–256 px), made from the logo; the web favicon is `frontend/public/favicon.png` |
 | `scripts/build.mjs` | Bundle main/preload/API (esbuild), build web (`--mode desktop`), copy migrations + Postgres binaries |
 | `scripts/package.mjs` | electron-builder with the version from GitHub Releases: `release` (CI, draft upload) · `local` (test build) |

@@ -72,9 +72,11 @@ export function WorksTable({ rows, isLoading, onOpen }: WorksTableProps) {
                 <TableCell className="whitespace-nowrap text-muted-foreground">{date}</TableCell>
                 <TableCell className="max-w-56">
                   <span className="block truncate font-medium">{work.patient.fullName}</span>
-                  <bdi dir="ltr" className="font-mono text-xs text-muted-foreground">
-                    {work.patient.fileNumber}
-                  </bdi>
+                  {work.patient.fileNumber ? (
+                    <bdi dir="ltr" className="font-mono text-xs text-muted-foreground">
+                      {work.patient.fileNumber}
+                    </bdi>
+                  ) : null}
                 </TableCell>
                 <TableCell className="max-w-48 truncate" title={workTitle(work)}>
                   {workTitle(work)}

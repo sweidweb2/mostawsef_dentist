@@ -16,7 +16,9 @@ import {
   type CalendarBlock,
   type CalendarBlockOccurrence,
   type CalendarBlockWrite,
+  canShiftWeekly,
   daysBetween,
+  isPresetWeekDays,
   occurrenceDates,
   type WeekDay,
 } from './calendar-blocks.types.js'
@@ -34,6 +36,7 @@ type Changes = Omit<UpdateCalendarBlockBody, 'scope' | 'occurrenceDate'>
 
 const blockNotFound = () => notFound('Calendar block not found', 'CALENDAR_BLOCK_NOT_FOUND')
 const doctorNotFound = () => validationError('Doctor not found', { field: 'doctorId' })
+const doctorInactive = () => validationError('This doctor is inactive', { field: 'doctorId' })
 
 const toWrite = (block: CalendarBlock): CalendarBlockWrite => ({
   kind: block.kind,
@@ -119,13 +122,24 @@ const occursBefore = (block: CalendarBlock, day: string) =>
  */
 function shift(write: CalendarBlockWrite, days: number, sent: Changes): CalendarBlockWrite {
   if (days === 0) return write
+  // "Every work day" / "every weekend" stay what they are: only the first day moves. Any other
+  // set of days turns with the moved occurrence (Mon + Wed moved a day → Tue + Thu).
+  const turns =
+    write.repeat === 'WEEKLY' &&
+    sent.weekDays === undefined &&
+    !(write.interval === 1 && isPresetWeekDays(write.weekDays))
+  if (turns && !canShiftWeekly(write, days)) {
+    throw validationError(
+      'This series can only be moved within its week: change only this one, or edit its days',
+      { field: 'date' },
+    )
+  }
   return {
     ...write,
     date: addDays(write.date, days),
-    weekDays:
-      sent.weekDays !== undefined
-        ? write.weekDays
-        : write.weekDays.map((d) => ((((d + days) % 7) + 7) % 7) as WeekDay),
+    weekDays: turns
+      ? write.weekDays.map((d) => ((((d + days) % 7) + 7) % 7) as WeekDay)
+      : write.weekDays,
     repeatUntil:
       sent.repeatUntil !== undefined || write.repeatUntil === null
         ? write.repeatUntil
@@ -148,8 +162,15 @@ export function createCalendarBlocksService(
   /** Activity engine (omitted in unit tests). Ids and scopes only. */
   activity?: ActivityLogger,
 ): CalendarBlocksService {
-  async function assertDoctor(doctorId: string | null | undefined) {
-    if (doctorId && !(await repository.doctorExists(doctorId))) throw doctorNotFound()
+  /**
+   * The chosen doctor exists and is active. An edit may keep the doctor the block already has
+   * even if they were deactivated since (`keep` is checked against the row under the lock).
+   */
+  async function doctorCheck(doctorId: string | null | undefined) {
+    if (!doctorId) return { inactive: false }
+    const state = await repository.doctorState(doctorId)
+    if (state === 'missing') throw doctorNotFound()
+    return { inactive: state === 'inactive' }
   }
 
   function found<T>(result: T | DoctorMissing | null): T {
@@ -170,7 +191,7 @@ export function createCalendarBlocksService(
     },
 
     async create(input) {
-      await assertDoctor(input.doctorId)
+      if ((await doctorCheck(input.doctorId)).inactive) throw doctorInactive()
       const write = normalize({
         kind: input.kind,
         title: input.title,
@@ -199,10 +220,11 @@ export function createCalendarBlocksService(
       if (Object.values(changes).every((v) => v === undefined)) {
         throw validationError('At least one field is required')
       }
-      await assertDoctor(changes.doctorId)
+      const doctor = await doctorCheck(changes.doctorId)
       let applied: 'all' | 'this' | 'following' = 'all'
       const result = found(
         await repository.apply(id, (current) => {
+          if (doctor.inactive && changes.doctorId !== current.doctor?.id) throw doctorInactive()
           const base = toWrite(current)
           applied = current.repeat === 'NONE' ? 'all' : scope
           // Without an occurrence, `date` is the series' new first day.

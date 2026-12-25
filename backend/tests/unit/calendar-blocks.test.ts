@@ -12,7 +12,9 @@ import {
   type BlockRecurrence,
   type CalendarBlock,
   type CalendarBlockWrite,
+  canShiftWeekly,
   occurrenceDates,
+  type WeekDay,
   weekDayOf,
 } from '../../src/modules/calendar-blocks/calendar-blocks.types.js'
 
@@ -100,10 +102,32 @@ describe('calendar block repeat rule', () => {
     const leap = rule({ date: '2024-02-29', repeat: 'YEARLY' })
     expect(occurrenceDates(leap, '2025-01-01', '2028-12-31')).toEqual(['2028-02-29'])
   })
+
+  it('every 2 weeks on the weekend gives whole weekends (weeks start on Saturday)', () => {
+    // Sat 2027-01-02: Sat + Sun together, every other week.
+    const weekend = rule({ date: '2027-01-02', repeat: 'WEEKLY', interval: 2, weekDays: [0, 6] })
+    expect(occurrenceDates(weekend, '2027-01-01', '2027-02-01')).toEqual([
+      '2027-01-02',
+      '2027-01-03',
+      '2027-01-16',
+      '2027-01-17',
+      '2027-01-30',
+      '2027-01-31',
+    ])
+  })
+
+  it('tells when a series every N weeks can move as a whole', () => {
+    // Thu + Sat every 2 weeks: +1 day keeps both in the week; +2 pushes Sat (→ Mon) into the next.
+    const series = { date: '2027-01-07', interval: 2, weekDays: [4, 6] as WeekDay[] }
+    expect(canShiftWeekly(series, 1)).toBe(true)
+    expect(canShiftWeekly(series, 2)).toBe(false)
+    expect(canShiftWeekly(series, 7)).toBe(true)
+    expect(canShiftWeekly({ ...series, interval: 1 }, 2)).toBe(true)
+  })
 })
 
 /** In-memory repository: `apply` runs the plan like the real one (minus the lock). */
-function fakeRepository(doctors = ['d1']) {
+function fakeRepository(doctors = ['d1'], inactiveDoctors = ['d2']) {
   const rows = new Map<string, CalendarBlock>()
   let seq = 0
   const toBlock = (id: string, write: CalendarBlockWrite): CalendarBlock => ({
@@ -140,7 +164,8 @@ function fakeRepository(doctors = ['d1']) {
       const created = steps.create ? insert(steps.create) : null
       return { current, updated, created }
     },
-    doctorExists: async (id) => doctors.includes(id),
+    doctorState: async (id) =>
+      doctors.includes(id) ? 'active' : inactiveDoctors.includes(id) ? 'inactive' : 'missing',
   }
   return { repository, rows }
 }
@@ -184,6 +209,7 @@ describe('calendar blocks service', () => {
     expect(await code(service.create({ ...base, repeat: 'WEEKLY', weekDays: [] }))).toBe(400)
     expect(await code(service.create({ ...base, repeatUntil: '2025-12-31' }))).toBe(400)
     expect(await code(service.create({ ...base, doctorId: 'nobody' }))).toBe(400)
+    expect(await code(service.create({ ...base, doctorId: 'd2' }))).toBe(400) // inactive
     expect(await code(service.create({ ...base, startTime: '14:00', endTime: '13:00' }))).toBe(400)
   })
 
@@ -267,6 +293,33 @@ describe('calendar blocks service', () => {
       skipDates: ['2026-01-08'],
       startTime: '10:00',
     })
+  })
+
+  it('moving all of a work-days series keeps its days; an every-2-weeks one only within a week', async () => {
+    const workDays = await setup({ repeat: 'WEEKLY', weekDays: [1, 2, 3, 4, 5] })
+    await workDays.service.update(workDays.block.id, {
+      scope: 'all',
+      occurrenceDate: '2026-01-05',
+      date: '2026-01-06',
+    })
+    expect(workDays.rows.get(workDays.block.id)).toMatchObject({
+      date: '2026-01-02',
+      weekDays: [1, 2, 3, 4, 5],
+    })
+
+    // Thu 1 Jan + Sat every 2 weeks: Sat 3 → Mon 5 would put it in the next week.
+    const biweekly = await setup({ repeat: 'WEEKLY', interval: 2, weekDays: [4, 6] })
+    const across = biweekly.service.update(biweekly.block.id, {
+      scope: 'all',
+      occurrenceDate: '2026-01-03',
+      date: '2026-01-05',
+    })
+    expect(await code(across)).toBe(400)
+  })
+
+  it('refuses choosing an inactive doctor on an edit', async () => {
+    const { service, block } = await setup()
+    expect(await code(service.update(block.id, { scope: 'all', doctorId: 'd2' }))).toBe(400)
   })
 
   it('moving one of this and following splits the series where it moves', async () => {

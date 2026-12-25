@@ -40,7 +40,10 @@ type DesktopBridge = {
   updates?: {
     status: () => Promise<DesktopUpdateStatus | null>
     check: () => Promise<DesktopUpdateStatus | null>
-    /** False when there is nothing downloaded to install. On true the app closes soon. */
+    /**
+     * False when there is nothing downloaded to install, or the user chose to go back and save
+     * an unsaved form first. On true the app closes soon.
+     */
     install: () => Promise<boolean>
   }
 }

@@ -87,8 +87,14 @@ export function startUpdater({ log, getWindow, beforeInstall }: UpdaterOptions):
   let lastAskedAt = 0
   let asking = false
   let installing = false
-  /** The current check came from the button: its download is offered on the page, not a dialog. */
+  /** The current check came from the button. */
   let manualCheck = false
+  /**
+   * The waiting download was found (or asked for again) by the button: it is offered on the
+   * Settings page, not by a dialog. Set when the update is found, so an automatic check running
+   * during the download doesn't turn it back into a dialog (and the other way round).
+   */
+  let offeredOnPage = false
 
   // Did the update tried last time land? (Power cut, installer failure… → still old version.)
   const pendingFile = path.join(app.getPath('userData'), 'pending-update.json')
@@ -220,7 +226,10 @@ export function startUpdater({ log, getWindow, beforeInstall }: UpdaterOptions):
     tracker.failed(error.message)
   })
   autoUpdater.on('checking-for-update', () => tracker.checking(manualCheck, new Date()))
-  autoUpdater.on('update-available', (info) => tracker.available(info.version))
+  autoUpdater.on('update-available', (info) => {
+    offeredOnPage = offeredOnPage || manualCheck
+    tracker.available(info.version)
+  })
   autoUpdater.on('update-not-available', () => tracker.notAvailable())
   autoUpdater.on('download-progress', (progress) => tracker.progress(progress.percent))
 
@@ -230,7 +239,7 @@ export function startUpdater({ log, getWindow, beforeInstall }: UpdaterOptions):
     tracker.downloaded(info.version)
     // Found by the button: the Settings page offers "Install" (the dialog comes back after
     // the usual 4 h if it isn't used). Found automatically: offered right away.
-    lastAskedAt = manualCheck ? Date.now() : 0
+    lastAskedAt = offeredOnPage ? Date.now() : 0
     maybeAsk()
   })
 
@@ -274,6 +283,20 @@ export function startUpdater({ log, getWindow, beforeInstall }: UpdaterOptions):
     },
     installNow: async () => {
       if (installing || asking || !ready) return false
+      const window = getWindow()
+      // The same question as "Restart now": typed changes on the screen would be lost.
+      if (window && !window.isDestroyed()) {
+        asking = true
+        try {
+          if (!(await confirmUnsaved(window))) {
+            log(`updates: ${ready} install from Settings postponed (unsaved form)`)
+            return false
+          }
+        } finally {
+          asking = false
+        }
+      }
+      if (installing || !ready) return false
       log(`updates: install of ${ready} requested from Settings`)
       // Not awaited: the app quits during it, so the page would never get an answer.
       install(ready).catch((error: Error) => log(`updates: install failed: ${error.message}`))

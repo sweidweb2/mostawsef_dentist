@@ -316,6 +316,24 @@ export function TimeBlockDialog({
         return t(`calendarBlocks.repeats.${choice}`)
     }
   }
+  // A monthly repeat on the 29th–31st skips the months without that day; 29 February, the
+  // years that aren't leap years. Said under the choice, so it is no surprise.
+  const unit =
+    form.repeat === 'monthly'
+      ? 'MONTHLY'
+      : form.repeat === 'yearly'
+        ? 'YEARLY'
+        : form.repeat === 'custom'
+          ? form.customUnit
+          : null
+  const skipNote =
+    !day || repeatLocked
+      ? null
+      : unit === 'MONTHLY' && day.getDate() > 28
+        ? t('calendarBlocks.skipMonthsNote', { day: String(day.getDate()) })
+        : unit === 'YEARLY' && day.getMonth() === 1 && day.getDate() === 29
+          ? t('calendarBlocks.leapYearsNote')
+          : null
   const repeatItems = Object.fromEntries(REPEAT_CHOICES.map((c) => [c, repeatLabel(c)]))
   const unitItems = Object.fromEntries(
     REPEAT_UNITS.map((u) => [u, t(`calendarBlocks.units.${u}`)]),
@@ -482,6 +500,8 @@ export function TimeBlockDialog({
               <FieldDescription id="block-repeat-locked">
                 {t('calendarBlocks.scopeThisNote')}
               </FieldDescription>
+            ) : skipNote ? (
+              <FieldDescription>{skipNote}</FieldDescription>
             ) : null}
           </Field>
 

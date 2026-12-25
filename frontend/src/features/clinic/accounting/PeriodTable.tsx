@@ -102,9 +102,11 @@ export function PeriodTable({
                     >
                       {row.work.patient.fullName}
                     </Link>
-                    <bdi dir="ltr" className="font-mono text-xs text-muted-foreground">
-                      {row.work.patient.fileNumber}
-                    </bdi>
+                    {row.work.patient.fileNumber ? (
+                      <bdi dir="ltr" className="font-mono text-xs text-muted-foreground">
+                        {row.work.patient.fileNumber}
+                      </bdi>
+                    ) : null}
                   </TableCell>
                   <TableCell className="text-end tabular-nums">{money(row.work.total)}</TableCell>
                   <TableCell

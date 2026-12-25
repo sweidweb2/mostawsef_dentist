@@ -10,7 +10,7 @@ import {
   createAppointmentsModule,
 } from '../modules/appointments/index.js'
 import { createAuthModule } from '../modules/auth/index.js'
-import { createBackupsModule } from '../modules/backups/index.js'
+import { createBackupsModule, isRestoreRunning } from '../modules/backups/index.js'
 import { createCalendarBlocksModule } from '../modules/calendar-blocks/index.js'
 import { createDoctorsModule } from '../modules/doctors/index.js'
 import { createErrorLogsModule } from '../modules/error-logs/index.js'
@@ -43,8 +43,10 @@ export function createV1Router(deps: V1Deps = {}): Router {
   router.use('/appointments/:id/visits', createVisitsModule())
   router.use('/appointments', createAppointmentsModule())
   router.use('/calendar-blocks', createCalendarBlocksModule())
-  router.use('/doctors', createDoctorsModule(completePastAppointments))
-  router.use('/patients', createPatientsModule(completePastAppointments))
+  // Reads of these lists complete past visits first — not while a restore replaces the data.
+  const completePast = () => (isRestoreRunning() ? Promise.resolve(0) : completePastAppointments())
+  router.use('/doctors', createDoctorsModule(completePast))
+  router.use('/patients', createPatientsModule(completePast))
   router.use('/work-categories', createWorkCategoriesModule())
   router.use('/works', createWorksModule())
   router.use('/accounting', createAccountingModule())

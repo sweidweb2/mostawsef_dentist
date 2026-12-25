@@ -29,12 +29,20 @@ export const listCalendarBlocksQuerySchema = z
     path: ['to'],
   })
 
+/**
+ * A block's days stay within sensible years: the repeat rule walks the days of a series, so a
+ * year like 9999 would make every edit slow.
+ */
+const blockDateSchema = isoDateSchema.refine((d) => d >= '2000-01-01' && d <= '2100-12-31', {
+  message: 'Date must be between 2000 and 2100',
+})
+
 const fields = {
   kind: z.enum(CALENDAR_BLOCK_KINDS),
   title: optionalText(120),
   /** null / absent = the whole clinic. */
   doctorId: idSchema.nullish(),
-  date: isoDateSchema,
+  date: blockDateSchema,
   startTime: timeSchema,
   endTime: timeSchema,
   repeat: z.enum(CALENDAR_BLOCK_REPEATS),
@@ -42,7 +50,7 @@ const fields = {
   interval: z.number().int().min(1).max(MAX_REPEAT_INTERVAL),
   weekDays: weekDaysSchema,
   /** Last day (inclusive); null = forever. */
-  repeatUntil: isoDateSchema.nullable(),
+  repeatUntil: blockDateSchema.nullable(),
 }
 
 const endAfterStart = (v: { startTime?: string; endTime?: string }) =>
@@ -79,7 +87,7 @@ export const updateCalendarBlockBodySchema = z
     weekDays: fields.weekDays.optional(),
     repeatUntil: fields.repeatUntil.optional(),
     scope: z.enum(CALENDAR_BLOCK_SCOPES).default('all'),
-    occurrenceDate: isoDateSchema.optional(),
+    occurrenceDate: blockDateSchema.optional(),
   })
   .refine((v) => v.scope === 'all' || v.occurrenceDate !== undefined, {
     message: 'occurrenceDate is required for this scope',

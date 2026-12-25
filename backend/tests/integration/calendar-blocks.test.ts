@@ -106,12 +106,22 @@ describe.skipIf(!hasDb)('calendar blocks API (integration)', () => {
     expect((await bad({ repeat: 'WEEKLY', weekDays: [] })).status).toBe(400)
     expect((await bad({ weekDays: [7] })).status).toBe(400)
     expect((await bad({ doctorId: 'missing' })).status).toBe(400)
+    expect((await bad({ date: '9999-12-31' })).status).toBe(400)
+    expect((await bad({ repeat: 'DAILY', repeatUntil: '2200-01-01' })).status).toBe(400)
     expect(
       (await request(app).get('/api/v1/calendar-blocks?from=2027-01-01&to=2027-06-01')).status,
     ).toBe(400)
     expect((await request(app).delete('/api/v1/calendar-blocks/x?scope=this')).status).toBe(400)
 
     await bad({ doctorId }).expect(201)
+    // An inactive doctor's blocks are hidden, and they can't be chosen for a new one.
+    const shown = async () => daysOf(await list('2027-02-01', '2027-02-02'))
+    expect(await shown()).toEqual(['2027-02-01'])
+    await getPrisma().doctor.update({ where: { id: doctorId }, data: { isActive: false } })
+    expect(await shown()).toEqual([])
+    expect((await bad({ doctorId })).status).toBe(400)
+    await getPrisma().doctor.update({ where: { id: doctorId }, data: { isActive: true } })
+    expect(await shown()).toEqual(['2027-02-01'])
     await request(app).delete(`/api/v1/doctors/${doctorId}`).expect(204)
     expect(await getPrisma().calendarBlock.count()).toBe(0)
   })

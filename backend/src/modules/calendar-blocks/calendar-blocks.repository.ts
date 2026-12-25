@@ -83,7 +83,7 @@ export type CalendarBlocksRepository = {
     id: string,
     plan: (current: CalendarBlock) => BlockPlan,
   ) => Promise<BlockPlanResult | DoctorMissing | null>
-  doctorExists: (id: string) => Promise<boolean>
+  doctorState: (id: string) => Promise<'active' | 'inactive' | 'missing'>
 }
 
 export function createCalendarBlocksRepository(): CalendarBlocksRepository {
@@ -92,6 +92,8 @@ export function createCalendarBlocksRepository(): CalendarBlocksRepository {
       const rows = await prisma.calendarBlock.findMany({
         where: {
           date: { lt: toDbDate(to) },
+          // A deactivated doctor's blocks are hidden (and back if they are made active again).
+          AND: [{ OR: [{ doctorId: null }, { doctor: { isActive: true } }] }],
           OR: [
             { repeat: 'NONE', date: { gte: toDbDate(from) } },
             { repeat: { not: 'NONE' }, repeatUntil: null },
@@ -145,8 +147,10 @@ export function createCalendarBlocksRepository(): CalendarBlocksRepository {
       }
     },
 
-    async doctorExists(id) {
-      return (await prisma.doctor.count({ where: { id } })) > 0
+    async doctorState(id) {
+      const doctor = await prisma.doctor.findUnique({ where: { id }, select: { isActive: true } })
+      if (!doctor) return 'missing'
+      return doctor.isActive ? 'active' : 'inactive'
     },
   }
 }

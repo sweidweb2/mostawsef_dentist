@@ -146,9 +146,10 @@ function AppUpdatesPanel({ updates }: { updates: Updates }) {
 
   const install = useMutation({
     mutationFn: () => updates.install(),
-    onSuccess: (started) => {
+    onSuccess: async (started) => {
       setConfirmVersion(null)
-      if (!started) {
+      // Not started while the update is still ready: the user chose "Go back" to save a form.
+      if (!started && (await updates.status())?.state.kind !== 'ready') {
         toast.error('Nothing to install', { description: 'Check for updates first.' })
       }
       void queryClient.invalidateQueries({ queryKey: key })

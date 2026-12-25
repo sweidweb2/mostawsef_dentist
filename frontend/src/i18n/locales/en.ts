@@ -705,6 +705,8 @@ export const en = {
     moveTitle: 'Move repeating time',
     moveDescription: 'This time repeats. Which events should move?',
     scopeThisNote: 'Repeat settings apply to the following or all events.',
+    skipMonthsNote: 'Months without a day {day} are skipped.',
+    leapYearsNote: 'Repeats in leap years only (29 February).',
     errors: {
       chooseDays: 'Choose at least one day',
       endBeforeStart: 'The end date must be on or after the date',

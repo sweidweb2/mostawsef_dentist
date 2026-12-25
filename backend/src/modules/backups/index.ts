@@ -44,6 +44,15 @@ export function runAutomaticBackup(
   return getService(config).runAutomatic(trigger)
 }
 
+/**
+ * Whether a restore is replacing the clinic data right now (one API process). Writers outside
+ * HTTP — the appointment sweep, which also runs on some reads — wait for the next run then: a
+ * change made meanwhile would be in neither the safety backup nor the restored data.
+ */
+export function isRestoreRunning(): boolean {
+  return shared?.service.isRestoring() ?? false
+}
+
 /** Start-up: a backup left "Running" by an app that stopped is marked failed right away. */
 export function recoverInterruptedBackups(config: AppConfig): Promise<number> {
   return getService(config).failInterrupted()

@@ -1,5 +1,6 @@
 import { getLogger } from '../logging/index.js'
 import { completePastAppointments } from '../modules/appointments/index.js'
+import { isRestoreRunning } from '../modules/backups/index.js'
 import { reportError } from '../modules/error-logs/index.js'
 
 export const APPOINTMENT_SWEEP_INTERVAL_MS = 30 * 60 * 1000
@@ -10,6 +11,8 @@ export const APPOINTMENT_SWEEP_FIRST_RUN_MS = 10_000
 export async function runAppointmentSweep(
   complete: () => Promise<number> = completePastAppointments,
 ): Promise<void> {
+  // A restore is replacing the data: its result would be lost. The next run catches up.
+  if (isRestoreRunning()) return
   try {
     const completed = await complete()
     if (completed > 0) {

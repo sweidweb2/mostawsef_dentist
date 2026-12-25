@@ -35,6 +35,19 @@ export const WORK_DAYS: readonly WeekDay[] = ([0, 1, 2, 3, 4, 5, 6] as const).fi
   (d) => !WEEKEND_DAYS.includes(d),
 )
 
+/**
+ * The first day of the clinic's week: Saturday, as the Arabic calendar shows it. "Every N weeks"
+ * counts these weeks, so a Saturday + Sunday weekend is always one week (a Sunday start would
+ * split it: every 2 weeks would never give a whole weekend).
+ */
+export const WEEK_START: WeekDay = 6
+
+/** Whether `days` is exactly one of the presets (work days / weekend), in any order. */
+export const isPresetWeekDays = (days: readonly WeekDay[]) =>
+  [WORK_DAYS, WEEKEND_DAYS].some(
+    (preset) => preset.length === days.length && preset.every((d) => days.includes(d)),
+  )
+
 /** "Every N days / weeks / months / years": N from 1 to this. */
 export const MAX_REPEAT_INTERVAL = 99
 
@@ -52,7 +65,8 @@ export type CalendarBlock = {
   repeat: CalendarBlockRepeat
   /**
    * Every `interval` days / weeks / months / years (1 = every one), counted from `date`. Weeks
-   * run Sunday to Saturday: every 2 weeks = the week of `date`, then every other week.
+   * run Saturday to Friday (`WEEK_START`): every 2 weeks = the week of `date`, then every other
+   * week.
    */
   interval: number
   /** For WEEKLY: the days it repeats on, sorted. Empty otherwise. */
@@ -113,6 +127,27 @@ export function occurrenceDates(rule: BlockRecurrence, from: string, to: string)
   return days
 }
 
+/** Week number of a day (weeks start on `WEEK_START`), to compare two days' weeks. */
+function weekIndex(key: string): number {
+  const n = toDayNumber(key)
+  return Math.floor((n - ((weekDayOf(key) - WEEK_START + 7) % 7)) / 7)
+}
+
+/**
+ * Whether every occurrence of a weekly series moved by `days` can still be told by one rule:
+ * with "every N weeks" (N > 1), the first day and each week day must cross into the same number
+ * of later / earlier weeks (else some days would land in the wrong week). Every week: always.
+ */
+export function canShiftWeekly(
+  rule: Pick<BlockRecurrence, 'date' | 'interval' | 'weekDays'>,
+  days: number,
+): boolean {
+  if (rule.interval <= 1 || days === 0) return true
+  const carry = (day: WeekDay) => Math.floor((((day - WEEK_START + 7) % 7) + days) / 7)
+  const dateCarry = carry(weekDayOf(rule.date))
+  return rule.weekDays.every((d) => (carry(d) - dateCarry) % rule.interval === 0)
+}
+
 const partsOf = (key: string) => key.split('-').map(Number) as [number, number, number]
 
 /** Whether the series falls on `key` (a day on or after its first day). */
@@ -126,12 +161,11 @@ function occursOn(rule: BlockRecurrence, key: string): boolean {
       return key === rule.date
     case 'DAILY':
       return (toDayNumber(key) - toDayNumber(rule.date)) % every === 0
-    case 'WEEKLY': {
-      // Weeks since the Sunday that starts the first day's week.
-      const weekStart = toDayNumber(rule.date) - weekDayOf(rule.date)
-      const week = Math.floor((toDayNumber(key) - weekStart) / 7)
-      return week % every === 0 && rule.weekDays.includes(weekDayOf(key))
-    }
+    case 'WEEKLY':
+      return (
+        (weekIndex(key) - weekIndex(rule.date)) % every === 0 &&
+        rule.weekDays.includes(weekDayOf(key))
+      )
     case 'MONTHLY':
       return d === d0 && ((y - y0) * 12 + (m - m0)) % every === 0
     case 'YEARLY':

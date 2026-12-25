@@ -331,7 +331,8 @@ export function createBackupsRepository(): BackupsRepository {
           for await (const entry of entries) {
             if (!restorable.has(entry.table)) continue
             const keys = await tx.$queryRawUnsafe<{ key: string }[]>(
-              'SELECT json_object_keys($1::json -> 0) AS key',
+              // Every row's keys, not only the first's (a row may lack a key another has).
+              'SELECT DISTINCT json_object_keys(row) AS key FROM json_array_elements($1::json) AS row',
               entry.rows,
             )
             const inBackup = new Set(keys.map((row) => row.key))

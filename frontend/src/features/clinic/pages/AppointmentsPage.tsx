@@ -44,8 +44,13 @@ const AppointmentDialog = lazy(() => loadDialog().then((m) => ({ default: m.Appo
 const loadBlockDialog = () => import('../calendar-blocks/TimeBlockDialog')
 const TimeBlockDialog = lazy(() => loadBlockDialog().then((m) => ({ default: m.TimeBlockDialog })))
 
-/** Minimal shape of FullCalendar's event in drop / resize callbacks. */
-type MovedEvent = { id: string; start: Date | null; end: Date | null }
+/** Minimal shape of FullCalendar's event in click / drop / resize callbacks. */
+type CalendarEvent = { extendedProps: Record<string, unknown> }
+type MovedEvent = CalendarEvent & { id: string; start: Date | null; end: Date | null }
+
+/** The block day a calendar event draws (undefined for an appointment). */
+const occurrenceOf = (event: CalendarEvent) =>
+  event.extendedProps.occurrence as CalendarBlockOccurrence | undefined
 
 function toEvent(a: CalendarAppointment): EventInput {
   return {
@@ -61,10 +66,6 @@ function toEvent(a: CalendarAppointment): EventInput {
   }
 }
 
-/** Calendar event ids of block days: `block:<id>:<date>` (an appointment id never has `:`). */
-const BLOCK_PREFIX = 'block:'
-const blockEventId = (o: CalendarBlockOccurrence) => `${BLOCK_PREFIX}${o.block.id}:${o.date}`
-
 /** Free time is green-tinted, unavailable time grey; both quieter than appointments. */
 const BLOCK_COLORS = {
   FREE: { backgroundColor: 'rgb(13 148 136 / 0.16)', borderColor: '#0d9488' },
@@ -75,14 +76,15 @@ function toBlockEvent(o: CalendarBlockOccurrence, kindLabel: string): EventInput
   const { block } = o
   const name = block.title ?? kindLabel
   return {
-    id: blockEventId(o),
+    // Unique per day; never equal to an appointment id (those have no `:`).
+    id: `block:${block.id}:${o.date}`,
     title: block.doctor ? `${name} · ${block.doctor.name}` : name,
     start: `${o.date}T${block.startTime}`,
     end: `${o.date}T${block.endTime}`,
     ...BLOCK_COLORS[block.kind],
     textColor: 'var(--foreground)',
     classNames: ['calendar-block', 'border-dashed'],
-    extendedProps: { kind: block.kind },
+    extendedProps: { occurrence: o },
   }
 }
 
@@ -109,15 +111,11 @@ const pickPatient = (p: { id: string; fullName: string; fileNumber: string | nul
 export function AppointmentsPage() {
   const { t } = useI18n()
   useDocumentTitle(t('appointments.title'))
-  const { items, status, showRange, create, update, remove } = useAppointments()
-  const [range, setRange] = useState<{ from: string; to: string } | null>(null)
+  const { items, status, range, showRange, create, update, remove } = useAppointments()
   const blocks = useCalendarBlocks(range)
   const [blockDialog, setBlockDialog] = useState<TimeBlockDialogState>(null)
-  /** The date / times typed in the open "new" form (which one: `from`), kept when switching. */
-  const typedSlot = useRef<{
-    from: object
-    slot: { date: string; startTime: string; endTime: string }
-  } | null>(null)
+  /** The date / times typed in the open "new" window, kept when switching its form. */
+  const typedSlot = useRef<{ date: string; startTime: string; endTime: string } | null>(null)
   // A repeating block dragged / resized: asks which of its events move (Cancel puts it back).
   const [pendingMove, setPendingMove] = useState<{
     occurrence: CalendarBlockOccurrence
@@ -142,10 +140,6 @@ export function AppointmentsPage() {
     }
   }, [location, navigate])
 
-  const occurrenceById = useMemo(
-    () => new Map(blocks.occurrences.map((o) => [blockEventId(o), o])),
-    [blocks.occurrences],
-  )
   const events = useMemo(
     () => [
       ...blocks.occurrences.map((o) => toBlockEvent(o, t(`calendarBlocks.kinds.${o.block.kind}`))),
@@ -175,7 +169,7 @@ export function AppointmentsPage() {
   const onMove = useCallback(
     (event: MovedEvent, revert: () => void) => {
       if (!event.start || !event.end) return
-      const occurrence = occurrenceById.get(event.id)
+      const occurrence = occurrenceOf(event)
       if (occurrence) {
         const slot = slotOf(event.start, event.end)
         if (occurrence.block.repeat === 'NONE')
@@ -185,7 +179,7 @@ export function AppointmentsPage() {
       }
       void update(event.id, slotOf(event.start, event.end))
     },
-    [update, updateBlock, occurrenceById],
+    [update, updateBlock],
   )
 
   function onSelect(info: DateSelectInfo) {
@@ -196,7 +190,7 @@ export function AppointmentsPage() {
   }
 
   function onEventClick(info: EventClickInfo) {
-    const occurrence = occurrenceById.get(info.event.id)
+    const occurrence = occurrenceOf(info.event)
     if (occurrence) {
       setBlockDialog({ mode: 'edit', occurrence })
       return
@@ -269,6 +263,10 @@ export function AppointmentsPage() {
   }
 
   const isCreating = dialog?.mode === 'create' || blockDialog?.mode === 'create'
+  // A closed "new" window forgets its typed times; the next one starts from its own slot.
+  useEffect(() => {
+    if (!isCreating) typedSlot.current = null
+  }, [isCreating])
   function closeCreate() {
     setDialog(null)
     setBlockDialog(null)
@@ -278,8 +276,7 @@ export function AppointmentsPage() {
     const current =
       dialog?.mode === 'create' ? dialog : blockDialog?.mode === 'create' ? blockDialog : null
     if (!current) return
-    const typed = typedSlot.current?.from === current ? typedSlot.current.slot : null
-    const slot = typed ?? {
+    const slot = typedSlot.current ?? {
       date: current.date,
       startTime: current.startTime,
       endTime: current.endTime,
@@ -321,11 +318,7 @@ export function AppointmentsPage() {
           dayMaxEvents
           eventAllow={eventAllow}
           selectAllow={selectAllow}
-          datesSet={(info) => {
-            const visible = { from: toDateKey(info.start), to: toDateKey(info.end) }
-            showRange(visible)
-            setRange(visible)
-          }}
+          datesSet={(info) => showRange({ from: toDateKey(info.start), to: toDateKey(info.end) })}
           select={onSelect}
           eventClick={onEventClick}
           eventDrop={(info) => onMove(info.event, info.revert)}
@@ -350,14 +343,14 @@ export function AppointmentsPage() {
                   {...appointmentProps}
                   state={dialog}
                   embedded
-                  onSlotChange={(slot) => (typedSlot.current = { from: dialog, slot })}
+                  onSlotChange={(slot) => (typedSlot.current = slot)}
                 />
               ) : blockDialog?.mode === 'create' ? (
                 <TimeBlockDialog
                   {...blockProps}
                   state={blockDialog}
                   embedded
-                  onSlotChange={(slot) => (typedSlot.current = { from: blockDialog, slot })}
+                  onSlotChange={(slot) => (typedSlot.current = slot)}
                 />
               ) : null}
             </Suspense>
@@ -373,7 +366,11 @@ export function AppointmentsPage() {
 
       {blockDialog?.mode === 'edit' ? (
         <Suspense fallback={null}>
-          <TimeBlockDialog {...blockProps} state={blockDialog} />
+          <TimeBlockDialog
+            {...blockProps}
+            key={`${blockDialog.occurrence.block.id}:${blockDialog.occurrence.date}`}
+            state={blockDialog}
+          />
         </Suspense>
       ) : null}
 

@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from 'react'
+import { type FormEvent, useState } from 'react'
 import {
   CALENDAR_BLOCK_KINDS,
   CALENDAR_BLOCK_SCOPES,
@@ -171,7 +171,7 @@ function initialState(state: NonNullable<TimeBlockDialogState>): FormState {
 }
 
 type TimeBlockDialogProps = {
-  state: TimeBlockDialogState
+  state: NonNullable<TimeBlockDialogState>
   doctors: DoctorOption[]
   onClose: () => void
   onCreate: (input: CalendarBlockInput) => void
@@ -195,18 +195,12 @@ export function TimeBlockDialog({
   onSlotChange,
 }: TimeBlockDialogProps) {
   const { t, intl, locale, formatDate } = useI18n()
-  const [form, setForm] = useState<FormState | null>(null)
+  // Mounted per opening (the page renders it only while open, keyed by what it edits).
+  const [form, setForm] = useState<FormState>(() => initialState(state))
   const [errors, setErrors] = useState<FieldErrors<FormField>>({})
 
-  useEffect(() => {
-    setForm(state ? initialState(state) : null)
-    setErrors({})
-  }, [state])
-
-  if (!state || !form) return embedded ? null : <Dialog open={false} />
-
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
-    setForm((prev) => (prev ? { ...prev, [key]: value } : prev))
+    setForm((prev) => ({ ...prev, [key]: value }))
     if (key === 'date' || key === 'startTime' || key === 'endTime') {
       onSlotChange?.({
         date: form.date,
@@ -231,7 +225,6 @@ export function TimeBlockDialog({
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (!form) return
     const parsed = parseForm(formSchema(t), form)
     if (!parsed.success) {
       setErrors(parsed.fieldErrors)

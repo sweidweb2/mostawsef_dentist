@@ -327,5 +327,5 @@ export function useAppointments() {
     [commit, toastError],
   )
 
-  return { items, status, showRange, reload, create, update, remove }
+  return { items, status, range, showRange, reload, create, update, remove }
 }

@@ -32,7 +32,7 @@ const orNull = (v: string) => (v.trim() ? v.trim() : null)
 export function toPatientInput(value: PatientFieldsState): NewPatientInput {
   return {
     fullName: value.fullName.trim(),
-    fileNumber: value.fileNumber.trim(),
+    fileNumber: orNull(value.fileNumber),
     phone: orNull(value.phone),
     motherName: orNull(value.motherName),
     dateOfBirth: value.dateOfBirth || null,

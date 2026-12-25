@@ -40,7 +40,7 @@ export type Work = {
   paymentCount: number
   patientId: string
   doctorId: string
-  patient: { id: string; fullName: string; fileNumber: string }
+  patient: { id: string; fullName: string; fileNumber: string | null }
   doctor: { id: string; name: string }
   /** At least one; each category at most once. In the order they were added. */
   items: WorkItem[]

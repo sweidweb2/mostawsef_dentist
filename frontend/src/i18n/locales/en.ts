@@ -426,7 +426,6 @@ export const en = {
       choosePatient: 'Choose a patient',
       chooseDoctor: 'Choose a doctor',
       fullNameRequired: 'Full name is required',
-      fileNumberRequired: 'File number is required',
       birthDateFuture: 'Date of birth cannot be in the future',
       endAfterStart: 'End time must be after start time',
       phoneTooLong: 'Phone is too long',

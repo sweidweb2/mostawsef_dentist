@@ -245,6 +245,21 @@ describe.skipIf(!hasDb)('appointments API (integration)', () => {
     expect(dup.status).toBe(409)
     expect(dup.body.code).toBe('PATIENT_FILE_NUMBER_TAKEN')
 
+    // No file number is fine, for as many new patients as needed.
+    for (const [i, fullName] of ['Nour', 'Sami'].entries()) {
+      const res = await request(app)
+        .post('/api/v1/appointments')
+        .send({
+          doctorId,
+          date: tomorrow,
+          startTime: `1${4 + i}:00`,
+          endTime: `1${4 + i}:30`,
+          newPatient: { fullName, fileNumber: '' },
+        })
+      expect(res.status).toBe(201)
+      expect(res.body.patient.fileNumber).toBeNull()
+    }
+
     const future = await request(app)
       .post('/api/v1/appointments')
       .send({

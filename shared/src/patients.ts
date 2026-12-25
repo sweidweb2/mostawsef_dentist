@@ -9,7 +9,7 @@ export type PatientSort = (typeof PATIENT_SORTS)[number]
 export type Patient = {
   id: string
   fullName: string
-  fileNumber: string
+  fileNumber: string | null
   phone: string | null
   motherName: string | null
   dateOfBirth: string | null
@@ -64,7 +64,8 @@ export type PatientVisitsPage = Page<PatientVisit>
 
 /**
  * A patient's own fields as written (from the appointment form, or corrected on the details
- * page). The file number is unique whatever its letter case; the birth date is today at latest.
+ * page). The file number is optional and, when given, unique whatever its letter case; the birth
+ * date is today at latest.
  */
 export type PatientInput = Pick<
   Patient,

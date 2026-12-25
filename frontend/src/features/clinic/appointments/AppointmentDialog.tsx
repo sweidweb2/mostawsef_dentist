@@ -122,10 +122,6 @@ const formSchema = (t: Translate) =>
       message: t('appointments.errors.fullNameRequired'),
       path: ['newFullName'],
     })
-    .refine((v) => v.patientMode === 'existing' || v.newPatient.fileNumber.trim() !== '', {
-      message: t('appointments.errors.fileNumberRequired'),
-      path: ['newFileNumber'],
-    })
     .refine((v) => v.patientMode === 'existing' || isBirthDateValid(v.newPatient.dateOfBirth), {
       message: t('appointments.errors.birthDateFuture'),
       path: ['newDateOfBirth'],

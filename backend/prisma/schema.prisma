@@ -175,7 +175,7 @@ model Patient {
   id           String        @id @default(cuid())
   fullName     String
   phone        String?
-  fileNumber   String        @unique // the clinic's paper/file code
+  fileNumber   String?       @unique // the clinic's paper/file code; optional
   motherName   String?
   dateOfBirth  DateTime?     @db.Date
   bloodType    BloodType?

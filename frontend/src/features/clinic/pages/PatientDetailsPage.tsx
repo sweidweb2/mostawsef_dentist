@@ -99,9 +99,11 @@ export function PatientDetailsPage() {
           details ? (
             <span className="flex flex-wrap items-center gap-2">
               {details.fullName}
-              <Badge variant="outline" className="font-mono">
-                <bdi dir="ltr">{details.fileNumber}</bdi>
-              </Badge>
+              {details.fileNumber && (
+                <Badge variant="outline" className="font-mono">
+                  <bdi dir="ltr">{details.fileNumber}</bdi>
+                </Badge>
+              )}
             </span>
           ) : (
             t('patients.patient')
@@ -221,7 +223,7 @@ function PatientInfo({ patient }: { patient: PatientDetails }) {
               { label: t('patients.fullName'), value: patient.fullName },
               {
                 label: t('patients.fileNumber'),
-                value: <bdi dir="ltr">{patient.fileNumber}</bdi>,
+                value: patient.fileNumber ? <bdi dir="ltr">{patient.fileNumber}</bdi> : null,
                 mono: true,
               },
               {

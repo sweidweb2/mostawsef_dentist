@@ -44,7 +44,8 @@ const birthDateSchema = isoDateSchema.refine((day) => day <= toDateKey(new Date(
 /** A patient's own fields, as written from the appointment form or the details page. */
 export const patientFieldsSchema = z.object({
   fullName: z.string().trim().min(1, 'Full name is required').max(120),
-  fileNumber: z.string().trim().min(1, 'File number is required').max(40),
+  /** Optional: blank = the patient has no file number. */
+  fileNumber: optionalText(40),
   phone: optionalText(40),
   motherName: optionalText(120),
   dateOfBirth: birthDateSchema.nullish().transform((v) => v ?? null),

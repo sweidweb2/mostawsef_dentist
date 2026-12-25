@@ -420,7 +420,6 @@ export const ar: Messages = {
       choosePatient: 'اختر مريضًا',
       chooseDoctor: 'اختر طبيبًا',
       fullNameRequired: 'الاسم الكامل مطلوب',
-      fileNumberRequired: 'رقم الملف مطلوب',
       birthDateFuture: 'تاريخ الميلاد لا يمكن أن يكون في المستقبل',
       endAfterStart: 'يجب أن يكون وقت النهاية بعد وقت البداية',
       phoneTooLong: 'رقم الهاتف طويل جدًا',

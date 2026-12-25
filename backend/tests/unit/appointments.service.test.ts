@@ -26,7 +26,7 @@ function fakeRepository() {
     updatedAt: NOW.toISOString(),
   })
   const settled: Array<{ date: string; time: string }> = []
-  const created: Array<{ id: string; fullName: string; fileNumber: string }> = []
+  const created: Array<{ id: string; fullName: string; fileNumber: string | null }> = []
   /** Linked works per appointment id. */
   const visits = new Map<string, number>()
   /** Doctors deactivated after the service's own check, seen only under the write's lock. */

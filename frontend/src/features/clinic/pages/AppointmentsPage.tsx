@@ -61,7 +61,7 @@ type Span = { start: Date; end: Date; allDay: boolean }
 const eventAllow = (span: Span) => sameDay(span.start, span.end)
 const selectAllow = (span: Span) => span.allDay || sameDay(span.start, span.end)
 
-const pickPatient = (p: { id: string; fullName: string; fileNumber: string }) => ({
+const pickPatient = (p: { id: string; fullName: string; fileNumber: string | null }) => ({
   id: p.id,
   fullName: p.fullName,
   fileNumber: p.fileNumber,

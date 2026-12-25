@@ -175,6 +175,20 @@ describe.skipIf(!hasDb)('patients API (integration)', () => {
       expect(first.body.data.map((p: { fileNumber: string }) => p.fileNumber)).toEqual(['9', '10'])
     })
 
+    it('a file number is optional: blank clears it, several patients can have none, sorted last', async () => {
+      for (const id of [ids.ali, ids.maya]) {
+        const res = await request(app)
+          .patch(`/api/v1/patients/${id}`)
+          .send({ fileNumber: '  ' })
+          .expect(200)
+        expect(res.body.fileNumber).toBeNull()
+      }
+      const byFile = await list('sort=fileNumber')
+      const files = byFile.body.data.map((p: { fileNumber: string | null }) => p.fileNumber)
+      expect(files.slice(-2)).toEqual([null, null])
+      expect(files.slice(0, -2)).not.toContain(null)
+    })
+
     it('refuses a bad birth date or sort', async () => {
       expect((await list('dateOfBirth=1990-13-01')).status).toBe(400)
       expect((await list('sort=age')).status).toBe(400)

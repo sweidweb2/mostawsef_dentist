@@ -124,9 +124,11 @@ function WorkSheetBody({ workId, onEdit }: { workId: string; onEdit: (work: Work
               >
                 <User className="size-4 text-muted-foreground" aria-hidden />
                 {data.patient.fullName}
-                <bdi dir="ltr" className="text-xs text-muted-foreground">
-                  #{data.patient.fileNumber}
-                </bdi>
+                {data.patient.fileNumber && (
+                  <bdi dir="ltr" className="text-xs text-muted-foreground">
+                    #{data.patient.fileNumber}
+                  </bdi>
+                )}
               </Link>
               <p className="flex items-center gap-2 text-muted-foreground">
                 <Stethoscope className="size-4" aria-hidden />

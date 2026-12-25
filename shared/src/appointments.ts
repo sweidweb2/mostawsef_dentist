@@ -22,7 +22,7 @@ export type Appointment = {
   notes: string | null
   patientId: string
   doctorId: string
-  patient: { id: string; fullName: string; fileNumber: string }
+  patient: { id: string; fullName: string; fileNumber: string | null }
   doctor: { id: string; name: string }
   createdAt: string
   updatedAt: string
@@ -32,7 +32,7 @@ export type Appointment = {
 export type PatientOption = {
   id: string
   fullName: string
-  fileNumber: string
+  fileNumber: string | null
   phone: string | null
 }
 export type DoctorOption = { id: string; name: string }

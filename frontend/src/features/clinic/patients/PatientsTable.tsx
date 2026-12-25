@@ -79,7 +79,7 @@ export function PatientsTable({
                 onClick={() => onOpen(patient)}
               >
                 <TableCell className="font-mono text-xs">
-                  <bdi dir="ltr">{patient.fileNumber}</bdi>
+                  {patient.fileNumber ? <bdi dir="ltr">{patient.fileNumber}</bdi> : '—'}
                 </TableCell>
                 <TableCell className="max-w-80 truncate font-medium">
                   <Link

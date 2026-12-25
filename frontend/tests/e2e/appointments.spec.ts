@@ -326,7 +326,7 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
     })
   })
 
-  test('the new-patient form requires a name and file number', async ({ page }) => {
+  test('the new-patient form requires a name; the file number is optional', async ({ page }) => {
     const api = await mockAppointmentsApi(page, [])
     await openCalendar(page)
 
@@ -336,7 +336,7 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
     await dialog.getByRole('button', { name: 'Create' }).click()
 
     await expect(dialog.getByText('Full name is required')).toBeVisible()
-    await expect(dialog.getByText('File number is required')).toBeVisible()
+    await expect(dialog.getByText('File number is required')).toHaveCount(0)
     expect(api.rows.size).toBe(0)
 
     // Switching back to search shows the patient list again.

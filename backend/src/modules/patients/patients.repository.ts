@@ -72,11 +72,13 @@ async function idsByFileNumber(
   query: { page: number; limit: number },
 ): Promise<string[]> {
   const rows = await prisma.patient.findMany({ where, select: { id: true, fileNumber: true } })
+  // Patients without a file number come last, by id like the ties.
+  const byFile = (a: string | null, b: string | null) =>
+    a === null || b === null
+      ? Number(a === null) - Number(b === null)
+      : fileNumberOrder.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0)
   rows.sort(
-    (a, b) =>
-      fileNumberOrder.compare(a.fileNumber, b.fileNumber) ||
-      (a.fileNumber < b.fileNumber ? -1 : a.fileNumber > b.fileNumber ? 1 : 0) ||
-      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    (a, b) => byFile(a.fileNumber, b.fileNumber) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   )
   const { skip, take } = pageArgs(query)
   return rows.slice(skip, skip + take).map((row) => row.id)

@@ -28,7 +28,7 @@ const formSchema = (t: Translate) =>
       .trim()
       .min(1, t('appointments.errors.fullNameRequired'))
       .max(120, t('appointments.errors.nameTooLong')),
-    fileNumber: z.string().trim().min(1, t('appointments.errors.fileNumberRequired')).max(40),
+    fileNumber: z.string().trim().max(40),
     phone: z.string().max(40, t('appointments.errors.phoneTooLong')),
     motherName: z.string().max(120, t('appointments.errors.nameTooLong')),
     dateOfBirth: z
@@ -41,7 +41,7 @@ type FormField = 'fullName' | 'fileNumber' | 'dateOfBirth'
 
 const toState = (patient: Patient): PatientFieldsState => ({
   fullName: patient.fullName,
-  fileNumber: patient.fileNumber,
+  fileNumber: patient.fileNumber ?? '',
   phone: patient.phone ?? '',
   motherName: patient.motherName ?? '',
   dateOfBirth: patient.dateOfBirth ?? '',

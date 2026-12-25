@@ -201,7 +201,8 @@ export function createAppointmentsRepository(): AppointmentsRepository {
     async createWithNewPatient(patient, input, guard) {
       try {
         return await prisma.$transaction(async (tx) => {
-          if (await fileNumberTaken(tx, patient.fileNumber)) return 'file-number-taken' as const
+          if (patient.fileNumber && (await fileNumberTaken(tx, patient.fileNumber)))
+            return 'file-number-taken' as const
           // A new patient has no other appointment: only the doctor can be busy.
           const refused = await guardTx(tx, guard, input, { doctorId: input.doctorId })
           if (refused) return refused

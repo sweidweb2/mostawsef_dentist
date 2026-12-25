@@ -38,9 +38,11 @@ export function PatientPicker({ id, value, onChange, invalid }: PatientPickerPro
       <div className="flex h-8 items-center justify-between gap-2 rounded-lg border border-input px-2.5 text-sm">
         <span className="truncate">
           {value.fullName}{' '}
-          <span className="text-muted-foreground">
-            · <bdi dir="ltr">#{value.fileNumber}</bdi>
-          </span>
+          {value.fileNumber && (
+            <span className="text-muted-foreground">
+              · <bdi dir="ltr">#{value.fileNumber}</bdi>
+            </span>
+          )}
         </span>
         <button
           type="button"
@@ -85,9 +87,11 @@ export function PatientPicker({ id, value, onChange, invalid }: PatientPickerPro
               className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-start outline-none hover:bg-muted focus-visible:bg-muted"
             >
               <span className="truncate">{p.fullName}</span>
-              <bdi dir="ltr" className="shrink-0 text-xs text-muted-foreground">
-                #{p.fileNumber}
-              </bdi>
+              {p.fileNumber && (
+                <bdi dir="ltr" className="shrink-0 text-xs text-muted-foreground">
+                  #{p.fileNumber}
+                </bdi>
+              )}
             </button>
           </li>
         ))}

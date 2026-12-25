@@ -2,6 +2,7 @@ import { expect, type Locator, type Page, type Route, test } from '@playwright/t
 
 import { resolveStatus } from '../../src/features/clinic/appointments/status'
 import type { Appointment, AppointmentStatus } from '../../src/services/appointments'
+import { birthDatePicker, pickBirthDate } from './helpers/birthDate'
 
 /**
  * Appointments calendar (clinic, public): create / edit / drag / resize / delete, all optimistic.
@@ -303,7 +304,16 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
     await dialog.getByLabel('File no.').fill('F-0042')
     await dialog.getByLabel('Phone').fill('+961 71 000 000')
     await dialog.getByLabel("Mother's name").fill('Hala')
-    await dialog.getByLabel('Date of birth').fill('1990-05-17')
+    // The birth-date picker starts on the years most patients are born in.
+    await dialog.getByLabel('Date of birth').click()
+    const years = birthDatePicker(page).getByRole('group', { name: 'Year' }).getByRole('button')
+    await expect(years.first()).toHaveText('1991')
+    await expect(years.last()).toHaveText('2010')
+    await page.keyboard.press('Escape')
+    await expect(birthDatePicker(page)).toBeHidden()
+    await expect(dialog).toBeVisible()
+    await pickBirthDate(page, dialog.getByLabel('Date of birth'), '1990-05-17')
+    await expect(dialog.getByLabel('Date of birth')).toContainText('May 17th, 1990')
     await dialog.locator('#new-patient-blood').click()
     await page.getByRole('option', { name: 'O+' }).click()
     await dialog.locator('#appointment-doctor').click()

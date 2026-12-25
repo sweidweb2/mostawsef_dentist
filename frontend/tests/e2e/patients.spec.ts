@@ -9,6 +9,7 @@ import type {
   PatientVisitsPage,
 } from '../../src/services/patients'
 import type { Work } from '../../src/services/works'
+import { birthDatePicker, pickBirthDate } from './helpers/birthDate'
 
 /**
  * Clinic patients (public): paginated/filterable table → patient details with visits.
@@ -287,7 +288,7 @@ test.describe('clinic: patients', () => {
     await lookup.getByRole('searchbox', { name: 'Phone' }).fill('234')
     await expect(rows(page)).toHaveCount(2) // patients 01 and 03
 
-    await lookup.getByLabel('Date of birth').fill('1990-04-02')
+    await pickBirthDate(page, lookup.getByLabel('Date of birth'), '1990-04-02')
     await expect(page).toHaveURL(/dateOfBirth=1990-04-02/)
     await expect(rows(page)).toHaveCount(1)
     await expect(rows(page).first()).toContainText('Patient 01')
@@ -302,7 +303,7 @@ test.describe('clinic: patients', () => {
     await expect(page).toHaveURL(/\/clinic\/patients$/)
     await expect(rows(page)).toHaveCount(20)
     await expect(lookup.getByRole('searchbox', { name: 'Full name' })).toHaveValue('')
-    await expect(lookup.getByLabel('Date of birth')).toHaveValue('')
+    await expect(lookup.getByLabel('Date of birth')).toContainText('Select date')
 
     await lookup.getByRole('searchbox', { name: 'Phone' }).fill('555')
     await expect(page.getByText('No patients match these filters.')).toBeVisible()
@@ -369,13 +370,22 @@ test.describe('clinic: patients', () => {
 
     const dialog = page.getByRole('dialog', { name: 'Edit patient' })
     await expect(dialog.getByLabel('Full name')).toHaveValue('Patient 01')
-    // A birth date in the future is refused before anything is sent.
-    await dialog.getByLabel('Date of birth').fill('2027-01-01')
-    await dialog.getByRole('button', { name: 'Save' }).click()
-    await expect(dialog.getByText('Date of birth cannot be in the future')).toBeVisible()
-    expect(api.patches).toHaveLength(0)
+    // A filled birth date opens on its month; future years can't be picked.
+    await expect(dialog.getByLabel('Date of birth')).toContainText('April 2nd, 1990')
+    await dialog.getByLabel('Date of birth').click()
+    const picker = birthDatePicker(page)
+    await expect(picker.getByRole('grid', { name: 'April 1990' })).toBeVisible()
+    await picker.getByRole('list', { name: 'Steps' }).getByRole('button', { name: '1990' }).click()
+    await picker.getByRole('button', { name: 'Later years' }).click()
+    await picker.getByRole('button', { name: 'Later years' }).click()
+    const years = picker.getByRole('group', { name: 'Year' })
+    await expect(years.getByRole('button', { name: '2026', exact: true })).toBeEnabled()
+    await expect(years.getByRole('button', { name: '2027', exact: true })).toBeDisabled()
+    await expect(picker.getByRole('button', { name: 'Later years' })).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await expect(picker).toBeHidden()
 
-    await dialog.getByLabel('Date of birth').fill('1990-04-03')
+    await pickBirthDate(page, dialog.getByLabel('Date of birth'), '1990-04-03')
     await dialog.getByLabel('File no.').fill('f-002')
     await dialog.getByRole('button', { name: 'Save' }).click()
     await expect(page.getByText('A patient with this file number already exists')).toBeVisible()

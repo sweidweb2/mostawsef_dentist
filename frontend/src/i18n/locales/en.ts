@@ -43,6 +43,20 @@ export const en = {
     search: 'Search',
     searchPlaceholder: 'Search…',
   },
+  birthDatePicker: {
+    title: 'Date of birth',
+    placeholder: 'Select date',
+    steps: 'Steps',
+    year: 'Year',
+    month: 'Month',
+    day: 'Day',
+    earlierYears: 'Earlier years',
+    laterYears: 'Later years',
+    previousYear: 'Previous year',
+    nextYear: 'Next year',
+    previousMonth: 'Previous month',
+    nextMonth: 'Next month',
+  },
   clinic: {
     nav: {
       label: 'Clinic',

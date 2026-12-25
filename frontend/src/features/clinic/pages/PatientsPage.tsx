@@ -11,16 +11,15 @@ import {
 } from '@/components/data-table'
 import { AsyncState } from '@/components/feedback'
 import { PageContainer, PageHeader } from '@/components/layout'
+import { BirthDatePicker } from '@/components/ui/birth-date-picker'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { useListSearchParams } from '@/hooks/useListSearchParams'
 import { type Translate, useI18n } from '@/i18n'
 import { queryKeys } from '@/lib/query'
 import { listPatients, type PatientListItem, type PatientSort } from '@/services/patients'
 
-import { toDateKey } from '../appointments/status'
 import { CLINIC_PATHS, patientPath, type ScheduleForState } from '../paths'
 import { PatientsTable } from '../patients/PatientsTable'
 import { dateSortOptions } from '../sortOptions'
@@ -124,12 +123,10 @@ export function PatientsPage() {
               />
             </LookupField>
             <LookupField label={t('patients.dateOfBirth')}>
-              <Input
-                type="date"
+              <BirthDatePicker
                 aria-label={t('patients.dateOfBirth')}
-                max={toDateKey(new Date())}
                 value={dateOfBirth ?? ''}
-                onChange={(event) => update({ dateOfBirth: event.target.value })}
+                onChange={(value) => update({ dateOfBirth: value })}
               />
             </LookupField>
           </div>

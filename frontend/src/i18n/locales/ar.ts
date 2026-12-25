@@ -42,6 +42,20 @@ export const ar: Messages = {
     search: 'بحث',
     searchPlaceholder: 'بحث…',
   },
+  birthDatePicker: {
+    title: 'تاريخ الميلاد',
+    placeholder: 'اختر التاريخ',
+    steps: 'الخطوات',
+    year: 'السنة',
+    month: 'الشهر',
+    day: 'اليوم',
+    earlierYears: 'سنوات أقدم',
+    laterYears: 'سنوات أحدث',
+    previousYear: 'السنة السابقة',
+    nextYear: 'السنة التالية',
+    previousMonth: 'الشهر السابق',
+    nextMonth: 'الشهر التالي',
+  },
   clinic: {
     nav: {
       label: 'العيادة',

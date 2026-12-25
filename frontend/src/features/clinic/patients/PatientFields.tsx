@@ -1,4 +1,5 @@
 import { Field, FieldError, FieldLabel } from '@/components/forms'
+import { BirthDatePicker } from '@/components/ui/birth-date-picker'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -11,7 +12,6 @@ import { useI18n } from '@/i18n'
 import type { BloodType } from '@/services/appointments'
 
 import { BLOOD_TYPE_LABELS } from '../appointments/bloodTypes'
-import { toDateKey } from '../appointments/status'
 import type { PatientFieldErrors, PatientFieldsState } from './patientForm'
 
 type PatientFieldsProps = {
@@ -81,12 +81,10 @@ export function PatientFields({
       </Field>
       <Field data-invalid={Boolean(errors.dateOfBirth) || undefined}>
         <FieldLabel htmlFor={id('dob')}>{t('appointments.dateOfBirth')}</FieldLabel>
-        <Input
+        <BirthDatePicker
           id={id('dob')}
-          type="date"
-          max={toDateKey(new Date())}
           value={value.dateOfBirth}
-          onChange={(e) => onChange('dateOfBirth', e.target.value)}
+          onChange={(v) => onChange('dateOfBirth', v)}
           aria-invalid={Boolean(errors.dateOfBirth) || undefined}
         />
         <FieldError>{errors.dateOfBirth}</FieldError>

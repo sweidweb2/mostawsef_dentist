@@ -72,5 +72,5 @@ function DatePicker({
   )
 }
 
-export { DatePicker }
+export { DATE_FNS_LOCALES, DatePicker }
 export type { DatePickerProps }

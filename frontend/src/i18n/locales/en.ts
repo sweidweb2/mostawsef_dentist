@@ -200,7 +200,15 @@ export const en = {
   },
   analytics: {
     title: 'Analytics',
-    description: "Each doctor's appointments per day, month by month.",
+    doctor: 'Doctor',
+    description: "A doctor's appointments and works, month by month.",
+    works: {
+      title: 'Works by category',
+      description: 'How many of each work category the doctor did this month.',
+      total: 'Total: {count}',
+      worksCount: 'Works: {count}',
+      empty: 'No works by this doctor this month.',
+    },
   },
   accounting: {
     title: 'Accounting',
@@ -561,7 +569,6 @@ export const en = {
     previousMonth: 'Previous month',
     nextMonth: 'Next month',
     thisMonth: 'This month',
-    perDoctor: 'Appointments per doctor',
     legend: 'Legend',
     chartLabel: '{name}: appointments per day. Use the arrow keys to read each day.',
     newDoctor: 'New doctor',

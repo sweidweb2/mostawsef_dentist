@@ -5,6 +5,7 @@ import type { DoctorsRepository } from '../../src/modules/doctors/doctors.reposi
 import {
   buildMonthStats,
   createDoctorsService,
+  monthInstants,
   monthRange,
 } from '../../src/modules/doctors/doctors.service.js'
 import type { AppointmentCountRow } from '../../src/modules/doctors/doctors.types.js'
@@ -24,6 +25,7 @@ function fakeRepository(overrides: Partial<DoctorsRepository> = {}): DoctorsRepo
     deactivate: async () => null,
     delete: async () => 'deleted',
     countAppointments: async () => [],
+    countWorkItems: async () => [],
     ...overrides,
   }
 }
@@ -166,5 +168,43 @@ describe('doctors service', () => {
       data: [],
     })
     expect(calls).toEqual([['2026-01-01', '2026-02-01']])
+  })
+})
+
+describe('monthInstants', () => {
+  it('spans the local month, rolling December over', () => {
+    expect(monthInstants('2026-12')).toEqual({
+      from: new Date(2026, 11, 1),
+      to: new Date(2027, 0, 1),
+    })
+  })
+})
+
+describe('workStats', () => {
+  it('returns the categories of the month for the doctor', async () => {
+    const calls: unknown[][] = []
+    const data = [{ workCategoryId: 'c1', name: 'Filling', quantity: 5, works: 3 }]
+    const service = createDoctorsService(
+      fakeRepository({
+        countWorkItems: async (...args) => {
+          calls.push(args)
+          return data
+        },
+      }),
+    )
+    await expect(service.workStats('d1', { month: '2026-02' })).resolves.toEqual({
+      doctorId: 'd1',
+      month: '2026-02',
+      data,
+    })
+    expect(calls).toEqual([['d1', new Date(2026, 1, 1), new Date(2026, 2, 1)]])
+  })
+
+  it('404s an unknown doctor', async () => {
+    const service = createDoctorsService(fakeRepository({ countWorkItems: async () => null }))
+    expect(await statusOf(service.workStats('nope', { month: '2026-02' }))).toEqual([
+      404,
+      'DOCTOR_NOT_FOUND',
+    ])
   })
 })

@@ -1,4 +1,10 @@
-import type { Doctor, DoctorInput, DoctorsMonthStats, DoctorsPage } from '@shared/doctors'
+import type {
+  Doctor,
+  DoctorInput,
+  DoctorsMonthStats,
+  DoctorsPage,
+  DoctorWorkStats,
+} from '@shared/doctors'
 
 import { apiRequest } from './api'
 import { fetchAllPages } from './pages'
@@ -10,6 +16,8 @@ export type {
   DoctorMonthStats,
   DoctorsMonthStats,
   DoctorsPage,
+  DoctorWorkCategoryStat,
+  DoctorWorkStats,
 } from '@shared/doctors'
 
 const BASE = '/doctors'
@@ -67,4 +75,14 @@ export function getDoctorsMonthStats(
 ): Promise<DoctorsMonthStats> {
   const query = new URLSearchParams({ month }).toString()
   return apiRequest<DoctorsMonthStats>(`${BASE}/stats?${query}`, { signal })
+}
+
+/** One doctor's works of a calendar month (`YYYY-MM`), per work category. */
+export function getDoctorWorkStats(
+  id: string,
+  month: string,
+  signal?: AbortSignal,
+): Promise<DoctorWorkStats> {
+  const query = new URLSearchParams({ month }).toString()
+  return apiRequest<DoctorWorkStats>(`${withId(BASE, id)}/work-stats?${query}`, { signal })
 }

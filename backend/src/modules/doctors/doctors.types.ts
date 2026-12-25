@@ -7,6 +7,8 @@ export type {
   DoctorMonthStats,
   DoctorsMonthStats,
   DoctorsPage,
+  DoctorWorkCategoryStat,
+  DoctorWorkStats,
   DoctorInput as DoctorWrite,
 } from '../../../../shared/src/doctors.js'
 

@@ -148,6 +148,58 @@ describe.skipIf(!hasDb)('doctors and price list API (integration)', () => {
       expect(feb.body).toMatchObject({ daysInMonth: 28, data: [] })
       expect((await request(app).get('/api/v1/doctors/stats?month=2025-13')).status).toBe(400)
     })
+
+    it("counts a doctor's work categories of one month", async () => {
+      const rami = await newDoctor('Dr. Rami')
+      const lina = await newDoctor('Dr. Lina')
+      const filling = await newCategory('Filling', 50)
+      const cleaning = await newCategory('Cleaning', 30)
+      const addWork = (
+        doctorId: string,
+        createdAt: Date,
+        items: { workCategoryId: string; quantity: number }[],
+      ) =>
+        getPrisma().work.create({
+          data: {
+            patientId,
+            doctorId,
+            total: 0,
+            remaining: 0,
+            createdAt,
+            items: { create: items.map((i) => ({ ...i, price: 0 })) },
+          },
+        })
+      await addWork(rami.id, new Date(2025, 2, 1, 9), [
+        { workCategoryId: filling.id, quantity: 3 },
+        { workCategoryId: cleaning.id, quantity: 1 },
+      ])
+      await addWork(rami.id, new Date(2025, 2, 31, 18), [
+        { workCategoryId: filling.id, quantity: 2 },
+      ])
+      // Another month and another doctor are left out.
+      await addWork(rami.id, new Date(2025, 3, 1, 0, 5), [
+        { workCategoryId: cleaning.id, quantity: 9 },
+      ])
+      await addWork(lina.id, new Date(2025, 2, 10), [{ workCategoryId: cleaning.id, quantity: 9 }])
+
+      const res = await request(app).get(`/api/v1/doctors/${rami.id}/work-stats?month=2025-03`)
+      expect(res.status).toBe(200)
+      expect(res.body).toEqual({
+        doctorId: rami.id,
+        month: '2025-03',
+        data: [
+          { workCategoryId: filling.id, name: 'Filling', quantity: 5, works: 2 },
+          { workCategoryId: cleaning.id, name: 'Cleaning', quantity: 1, works: 1 },
+        ],
+      })
+
+      const feb = await request(app).get(`/api/v1/doctors/${rami.id}/work-stats?month=2025-02`)
+      expect(feb.body.data).toEqual([])
+      const unknown = await request(app).get('/api/v1/doctors/nope/work-stats?month=2025-03')
+      expect(unknown.status).toBe(404)
+      const bad = await request(app).get(`/api/v1/doctors/${rami.id}/work-stats?month=2025-3`)
+      expect(bad.status).toBe(400)
+    })
   })
 
   describe('price list (work categories)', () => {

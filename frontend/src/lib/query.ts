@@ -56,6 +56,9 @@ export const queryKeys = {
     list: (params: object) => ['works', 'list', params] as const,
     detail: (id: string) => ['works', 'detail', id] as const,
     payments: (id: string, params: object) => ['works', 'payments', id, params] as const,
+    /** One doctor's works of a month per category (`/doctors/:id/work-stats`). */
+    doctorStats: (doctorId: string, month: string) =>
+      ['works', 'doctor-stats', doctorId, month] as const,
   },
   /** Money by payment date: a year's days/months, and one day or month in detail. */
   accounting: {

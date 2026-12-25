@@ -196,7 +196,15 @@ export const ar: Messages = {
   },
   analytics: {
     title: 'الإحصائيات',
-    description: 'مواعيد كل طبيب في كل يوم، شهرًا بشهر.',
+    doctor: 'الطبيب',
+    description: 'مواعيد الطبيب وأعماله، شهرًا بشهر.',
+    works: {
+      title: 'الأعمال حسب الفئة',
+      description: 'كم مرة أنجز الطبيب كل فئة عمل في هذا الشهر.',
+      total: 'المجموع: {count}',
+      worksCount: 'الأعمال: {count}',
+      empty: 'لا أعمال لهذا الطبيب في هذا الشهر.',
+    },
   },
   accounting: {
     title: 'المحاسبة',
@@ -555,7 +563,6 @@ export const ar: Messages = {
     previousMonth: 'الشهر السابق',
     nextMonth: 'الشهر التالي',
     thisMonth: 'هذا الشهر',
-    perDoctor: 'المواعيد لكل طبيب',
     legend: 'مفتاح الرسم',
     chartLabel: '{name}: المواعيد في كل يوم. استخدم مفاتيح الأسهم لقراءة كل يوم.',
     newDoctor: 'طبيب جديد',

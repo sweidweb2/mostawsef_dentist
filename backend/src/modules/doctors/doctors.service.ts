@@ -15,6 +15,7 @@ import {
   type DoctorMonthStats,
   type DoctorsMonthStats,
   type DoctorsPage,
+  type DoctorWorkStats,
   emptyStatusCounts,
   localClock,
   shiftMonth,
@@ -28,6 +29,8 @@ export type DoctorsService = {
   /** How many appointments of the doctor haven't started yet (deactivating deletes them). */
   upcoming: (id: string) => Promise<{ count: number }>
   monthStats: (query: DoctorStatsQuery) => Promise<DoctorsMonthStats>
+  /** The doctor's works of the month per category (by the work's creation date). */
+  workStats: (id: string, query: DoctorStatsQuery) => Promise<DoctorWorkStats>
 }
 
 const doctorNotFound = () => notFound('Doctor not found', 'DOCTOR_NOT_FOUND')
@@ -35,6 +38,12 @@ const doctorNotFound = () => notFound('Doctor not found', 'DOCTOR_NOT_FOUND')
 /** `YYYY-MM` → first day of the month, first day of the next one, and its length. */
 export function monthRange(month: string): { from: string; to: string; daysInMonth: number } {
   return { from: `${month}-01`, to: `${shiftMonth(month, 1)}-01`, daysInMonth: daysOf(month) }
+}
+
+/** `YYYY-MM` → the month's first instant and the next month's, in the clinic's local time. */
+export function monthInstants(month: string): { from: Date; to: Date } {
+  const [year, m] = month.split('-').map(Number) as [number, number]
+  return { from: new Date(year, m - 1, 1), to: new Date(year, m, 1) }
 }
 
 /** Folds `(doctor, day, status)` buckets into one zero-filled series per status per doctor. */
@@ -147,6 +156,13 @@ export function createDoctorsService(
       await settle()
       const rows = await repository.countAppointments(from, to)
       return { month, daysInMonth, data: buildMonthStats(rows, daysInMonth) }
+    },
+
+    async workStats(id, { month }) {
+      const { from, to } = monthInstants(month)
+      const data = await repository.countWorkItems(id, from, to)
+      if (!data) throw doctorNotFound()
+      return { doctorId: id, month, data }
     },
   }
 }

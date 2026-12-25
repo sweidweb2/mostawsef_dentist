@@ -8,7 +8,12 @@ import {
   toDbTime,
 } from '../../database/index.js'
 import type { Prisma } from '../../generated/prisma/client.js'
-import type { AppointmentCountRow, Doctor, DoctorWrite } from './doctors.types.js'
+import type {
+  AppointmentCountRow,
+  Doctor,
+  DoctorWorkCategoryStat,
+  DoctorWrite,
+} from './doctors.types.js'
 
 const select = {
   id: true,
@@ -66,6 +71,11 @@ export type DoctorsRepository = {
   delete: (id: string) => Promise<'deleted' | 'not-found' | 'in-use'>
   /** Appointment counts per doctor / day / status for `from <= date < to`. */
   countAppointments: (from: string, to: string) => Promise<AppointmentCountRow[]>
+  /**
+   * The doctor's work items per category for works created in `from <= createdAt < to`, most done
+   * first; null when there is no such doctor.
+   */
+  countWorkItems: (id: string, from: Date, to: Date) => Promise<DoctorWorkCategoryStat[] | null>
 }
 
 export function createDoctorsRepository(): DoctorsRepository {
@@ -154,6 +164,32 @@ export function createDoctorsRepository(): DoctorsRepository {
         status: g.status,
         count: g._count._all,
       }))
+    },
+    async countWorkItems(id, from, to) {
+      const [doctor, groups] = await Promise.all([
+        prisma.doctor.count({ where: { id } }),
+        prisma.workItem.groupBy({
+          by: ['workCategoryId'],
+          where: { work: { doctorId: id, createdAt: { gte: from, lt: to } } },
+          _sum: { quantity: true },
+          _count: { _all: true },
+        }),
+      ])
+      if (doctor === 0) return null
+      const categories = await prisma.workCategory.findMany({
+        where: { id: { in: groups.map((g) => g.workCategoryId) } },
+        select: { id: true, name: true },
+      })
+      const names = new Map(categories.map((c) => [c.id, c.name]))
+      return groups
+        .map((g) => ({
+          workCategoryId: g.workCategoryId,
+          name: names.get(g.workCategoryId) ?? '',
+          quantity: g._sum.quantity ?? 0,
+          // A category appears at most once per work, so items = works.
+          works: g._count._all,
+        }))
+        .sort((a, b) => b.quantity - a.quantity || a.name.localeCompare(b.name))
     },
   }
 }

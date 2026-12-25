@@ -29,3 +29,22 @@ export type DoctorsMonthStats = {
   /** Every doctor that has at least one appointment in the month. */
   data: DoctorMonthStats[]
 }
+
+/** One work category the doctor did in the month. */
+export type DoctorWorkCategoryStat = {
+  workCategoryId: string
+  name: string
+  /** Sum of the items' quantities (e.g. teeth filled). */
+  quantity: number
+  /** Works that include the category. */
+  works: number
+}
+
+/** A doctor's works of one month (by the work's creation date), per category. */
+export type DoctorWorkStats = {
+  doctorId: string
+  /** `YYYY-MM` */
+  month: string
+  /** Only categories used in the month; most done first. */
+  data: DoctorWorkCategoryStat[]
+}

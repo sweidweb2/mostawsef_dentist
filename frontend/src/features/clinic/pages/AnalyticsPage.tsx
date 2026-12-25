@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
 import { ChevronLeft, ChevronRight, Stethoscope } from 'lucide-react'
 
+import { FilterSelect } from '@/components/data-table'
 import { AsyncState } from '@/components/feedback'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Button } from '@/components/ui/button'
@@ -16,10 +17,14 @@ import { getDoctorsMonthStats } from '@/services/doctors'
 
 import { emptyStatusCounts } from '../appointments/status'
 import { DoctorStatsChart } from '../doctors/DoctorStatsChart'
+import { DoctorWorkStats } from '../doctors/DoctorWorkStats'
 import { formatMonth } from '../doctors/month'
 import { useDoctors } from '../doctors/useDoctors'
 
-/** Clinic · Analytics (public) — each doctor's appointments per day, for one month at a time. */
+/**
+ * Clinic · Analytics (public) — one doctor, one month at a time: appointments per day, and works
+ * per work category.
+ */
 export function AnalyticsPage() {
   const { t, intl } = useI18n()
   useDocumentTitle(t('analytics.title'))
@@ -32,11 +37,16 @@ export function AnalyticsPage() {
     queryFn: ({ signal }) => getDoctorsMonthStats(month, signal),
   })
 
-  const countsByDoctor = useMemo(
-    () => new Map(stats.data?.data.map((s) => [s.doctorId, s.counts])),
-    [stats.data],
+  // The chosen doctor, or the first one (also when the chosen doctor is no longer listed).
+  const [doctorId, setDoctorId] = useState<string>()
+  const doctor = doctors.find((d) => d.id === doctorId) ?? doctors[0]
+  const doctorOptions = useMemo(
+    () => doctors.map((d) => ({ value: d.id, label: d.name })),
+    [doctors],
   )
+
   const zeros = useMemo(() => emptyStatusCounts(daysInMonth(month)), [month])
+  const counts = stats.data?.data.find((s) => s.doctorId === doctor?.id)?.counts ?? zeros
   const isCurrentMonth = month === toMonthKey(new Date())
 
   return (
@@ -49,7 +59,7 @@ export function AnalyticsPage() {
         onRetry={reload}
         loadingFallback={<AnalyticsSkeleton label={t('common.loading')} />}
       >
-        {doctors.length === 0 ? (
+        {!doctor ? (
           <Card>
             <CardContent className="flex flex-col items-center gap-3 py-10 text-center">
               <Stethoscope className="size-8 text-muted-foreground" aria-hidden />
@@ -59,7 +69,7 @@ export function AnalyticsPage() {
           </Card>
         ) : (
           <div className="flex flex-col gap-6">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="outline"
                 size="icon"
@@ -84,6 +94,14 @@ export function AnalyticsPage() {
                   {t('doctors.thisMonth')}
                 </Button>
               ) : null}
+              <FilterSelect
+                label={t('analytics.doctor')}
+                value={doctor.id}
+                options={doctorOptions}
+                onChange={(id) => id && setDoctorId(id)}
+                allLabel={null}
+                className="w-full sm:ms-auto sm:w-56"
+              />
             </div>
 
             {stats.isError ? (
@@ -91,32 +109,20 @@ export function AnalyticsPage() {
                 {null}
               </AsyncState>
             ) : (
-              <ul
-                aria-label={t('doctors.perDoctor')}
+              <Card
                 aria-busy={stats.isFetching}
-                className={cn(
-                  'flex flex-col gap-4 transition-opacity',
-                  stats.isFetching && 'opacity-50',
-                )}
+                className={cn('transition-opacity', stats.isFetching && 'opacity-50')}
               >
-                {doctors.map((doctor) => (
-                  <li key={doctor.id}>
-                    <Card>
-                      <CardHeader>
-                        <CardTitle>{doctor.name}</CardTitle>
-                      </CardHeader>
-                      <CardContent>
-                        <DoctorStatsChart
-                          month={month}
-                          label={doctor.name}
-                          counts={countsByDoctor.get(doctor.id) ?? zeros}
-                        />
-                      </CardContent>
-                    </Card>
-                  </li>
-                ))}
-              </ul>
+                <CardHeader>
+                  <CardTitle>{doctor.name}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <DoctorStatsChart month={month} label={doctor.name} counts={counts} />
+                </CardContent>
+              </Card>
             )}
+
+            <DoctorWorkStats doctorId={doctor.id} month={month} />
           </div>
         )}
       </AsyncState>
@@ -124,18 +130,17 @@ export function AnalyticsPage() {
   )
 }
 
-/** Month switcher + doctor chart cards at their real height, so the page doesn't jump on load. */
+/** Month switcher, doctor picker and the chart card at their real size, so the page doesn't jump. */
 function AnalyticsSkeleton({ label }: { label: string }) {
   return (
     <div role="status" aria-busy="true" aria-label={label} className="flex flex-col gap-6">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Skeleton className="size-8" />
         <Skeleton className="h-5 w-36" />
         <Skeleton className="size-8" />
+        <Skeleton className="h-8 w-full sm:ms-auto sm:w-56" />
       </div>
-      {Array.from({ length: 2 }, (_, i) => (
-        <Skeleton key={i} className="h-80 w-full rounded-xl" />
-      ))}
+      <Skeleton className="h-80 w-full rounded-xl" />
     </div>
   )
 }

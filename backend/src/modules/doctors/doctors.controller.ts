@@ -32,6 +32,9 @@ export function createDoctorsController(service: DoctorsService) {
     async monthStats(req: Req<{ query: DoctorStatsQuery }>, res: Response) {
       res.status(200).json(await service.monthStats(req.query))
     },
+    async workStats(req: Req<{ params: IdParams; query: DoctorStatsQuery }>, res: Response) {
+      res.status(200).json(await service.workStats(req.params.id, req.query))
+    },
   }
 }
 

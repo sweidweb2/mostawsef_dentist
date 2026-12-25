@@ -26,7 +26,7 @@ import { formatPrice } from '../settings/price'
 const THREE_COLUMNS =
   'grid grid-cols-1 items-center justify-items-center gap-3 md:grid-cols-[1fr_auto_1fr] md:justify-items-stretch'
 
-/** Badge colours of the year's totals: net (indigo), received (green), refunded (blue) — theme tokens. */
+/** Badge colours of the year's totals: net (accent-flag), received (green), refunded (blue) — theme tokens. */
 const TOTAL_TONE = {
   net: 'border-accent-flag/20 bg-accent-flag/10 text-accent-flag',
   received: 'border-action-success/20 bg-action-success-bg text-action-success',

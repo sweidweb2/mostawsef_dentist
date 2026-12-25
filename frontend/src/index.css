@@ -68,6 +68,8 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* Each theme follows 60-30-10: 60% base (page), 30% surface (cards, bars), 10% accent (electric
+   indigo: primary buttons, the active nav item, focus rings, links, switches). */
 :root,
 [data-theme='soft-dark'] {
   /* 1. Soft dark slate (default): low glare for long days at the screen. */
@@ -79,11 +81,11 @@
   --text-primary: #e2e4e9;
   --text-secondary: #9ca3af;
   --text-muted: #6b7280;
-  --accent-primary: #38bdf8;
-  --accent-hover: #7dd3fc;
-  --accent-flag: #818cf8;
+  --accent-primary: #818cf8; /* electric indigo — the 10% accent */
+  --accent-hover: #a5b4fc;
+  --accent-flag: #38bdf8; /* secondary hue (charts, net totals) */
   --accent-string: #34d399;
-  --accent-contrast: #0b1a24; /* text on an accent-primary fill */
+  --accent-contrast: #181a1f; /* text on an accent-primary fill */
   --action-success: #10b981;
   --action-success-bg: rgba(16, 185, 129, 0.12);
   --action-warning: #f59e0b;
@@ -104,9 +106,9 @@
   --text-primary: #1e2024;
   --text-secondary: #525866;
   --text-muted: #868c98;
-  --accent-primary: #0284c7;
-  --accent-hover: #0369a1;
-  --accent-flag: #4f46e5;
+  --accent-primary: #4f46e5; /* indigo, deepened: #818cf8 is too pale on off-white */
+  --accent-hover: #4338ca;
+  --accent-flag: #0284c7;
   --accent-string: #059669;
   --accent-contrast: #ffffff;
   --action-success: #15803d;
@@ -129,9 +131,9 @@
   --text-primary: #f5f5f5;
   --text-secondary: #a3a3a3;
   --text-muted: #737373;
-  --accent-primary: #22d3ee;
-  --accent-hover: #67e8f9;
-  --accent-flag: #a78bfa;
+  --accent-primary: #818cf8; /* electric indigo */
+  --accent-hover: #a5b4fc;
+  --accent-flag: #22d3ee;
   --accent-string: #4ade80;
   --accent-contrast: #000000;
   --action-success: #22c55e;

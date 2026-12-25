@@ -130,7 +130,7 @@ describe.skipIf(!hasBinaries)('LocalPostgres + applyMigrations', () => {
       expect(log).toContain('database system is shut down')
     })
 
-    it('creates a least-privilege app role: data access only, no DDL', async () => {
+    it('creates a least-privilege app role: data access only, no DDL, migrations read-only', async () => {
       await server.ensureDatabase()
       await query(
         'app',
@@ -156,7 +156,12 @@ describe.skipIf(!hasBinaries)('LocalPostgres + applyMigrations', () => {
           /permission denied/,
         )
         await expect(client.query('DROP TABLE app_data')).rejects.toThrow(/must be owner/)
-        await expect(client.query('SELECT * FROM "_prisma_migrations"')).rejects.toThrow(
+        // Migration bookkeeping: readable (backups record the schema version), never writable.
+        await client.query('SELECT * FROM "_prisma_migrations"')
+        await expect(
+          client.query(`INSERT INTO "_prisma_migrations" (id) VALUES ('x')`),
+        ).rejects.toThrow(/permission denied/)
+        await expect(client.query('DELETE FROM "_prisma_migrations"')).rejects.toThrow(
           /permission denied/,
         )
         await expect(client.query("COPY app_data FROM PROGRAM 'echo 1'")).rejects.toThrow(

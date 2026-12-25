@@ -107,11 +107,14 @@ export class LocalPostgres {
           GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${r};
         ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${r};
       `)
-      // Migration bookkeeping is the shell's business, not the API's.
+      // Migration bookkeeping is the shell's business: the API may only read it (backups stamp
+      // the schema version they were taken at, and a restore checks it), never change it.
+      const quoted = r.replaceAll("'", "''")
       await app.query(`
         DO $$ BEGIN
           IF to_regclass('public."_prisma_migrations"') IS NOT NULL THEN
-            EXECUTE 'REVOKE ALL ON "_prisma_migrations" FROM ${r.replaceAll("'", "''")}';
+            EXECUTE 'REVOKE ALL ON "_prisma_migrations" FROM ${quoted}';
+            EXECUTE 'GRANT SELECT ON "_prisma_migrations" TO ${quoted}';
           END IF;
         END $$;
       `)

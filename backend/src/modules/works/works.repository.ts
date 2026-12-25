@@ -283,9 +283,7 @@ export async function writePaymentTx(
     if (!previous) return { status: 'payment-not-found' }
   }
   const nextAmount =
-    write.kind === 'delete'
-      ? 0
-      : (write.input.amount ?? (previous ? previous.cents / 100 : 0))
+    write.kind === 'delete' ? 0 : (write.input.amount ?? (previous ? previous.cents / 100 : 0))
   const reason = refuse({
     total: work.total.toNumber(),
     paid: work.paid.toNumber(),

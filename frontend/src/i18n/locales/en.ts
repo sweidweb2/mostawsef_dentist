@@ -124,7 +124,8 @@ export const en = {
     },
     accounting: {
       title: 'Accounting',
-      description: 'How a settled day is split after the lab. Each settlement keeps the split it was saved with.',
+      description:
+        'How a settled day is split after the lab. Each settlement keeps the split it was saved with.',
       doctorPercent: 'Doctor share (%)',
       centerPercent: 'Center share (%)',
       saved: 'Accounting settings saved',
@@ -345,7 +346,8 @@ export const en = {
     },
     settlement: {
       title: 'Settle the day',
-      description: 'The total is locked to this doctor’s net for the day. Take off the lab, then split the rest.',
+      description:
+        'The total is locked to this doctor’s net for the day. Take off the lab, then split the rest.',
       settledTitle: 'Day settled',
       pickDoctor: 'Pick a doctor above to settle their day.',
       nothingToSettle: 'This doctor has no money to settle on this day.',
@@ -364,7 +366,8 @@ export const en = {
       viewSnapshot: 'View snapshot',
       void: 'Void',
       changed: 'Changed since settled',
-      changedHint: 'A payment of this day was added, changed or deleted after saving. The saved numbers did not move — void it and settle again to update.',
+      changedHint:
+        'A payment of this day was added, changed or deleted after saving. The saved numbers did not move — void it and settle again to update.',
       voided: 'Voided',
       active: 'Active',
       voidedHistory: 'Voided settlements',

@@ -67,9 +67,7 @@ export function ThemeSection() {
                 onClick={() => setTheme(option)}
                 className={cn(
                   'flex flex-col gap-2 rounded-lg border p-2 text-start transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
-                  isActive
-                    ? 'border-primary ring-1 ring-primary'
-                    : 'border-border hover:bg-accent',
+                  isActive ? 'border-primary ring-1 ring-primary' : 'border-border hover:bg-accent',
                 )}
               >
                 <ThemePreview theme={option} />

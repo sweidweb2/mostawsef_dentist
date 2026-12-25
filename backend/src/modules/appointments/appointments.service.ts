@@ -177,8 +177,7 @@ export function createAppointmentsService(
       const movesSlot =
         input.date !== undefined || input.startTime !== undefined || input.endTime !== undefined
       const inactiveDoctor =
-        movesSlot &&
-        (sentDoctor ?? (await repository.doctorState(before.doctorId))) === 'inactive'
+        movesSlot && (sentDoctor ?? (await repository.doctorState(before.doctorId))) === 'inactive'
 
       // Decided from the row as it is under the lock (not from `before`), so a parallel edit of
       // the same appointment is built on instead of silently overwritten.

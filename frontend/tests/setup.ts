@@ -1,7 +1,11 @@
 import '@testing-library/jest-dom/vitest'
 
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { afterEach, vi } from 'vitest'
+
+// Pages are lazy routes: their first import under jsdom can take over the default 1 s when the
+// whole suite runs in parallel (CI), which made `findBy*` fail at random. Wait up to 5 s.
+configure({ asyncUtilTimeout: 5_000 })
 
 // Vitest runs without globals, so Testing Library can't register its auto-cleanup:
 // unmount rendered trees between tests ourselves.

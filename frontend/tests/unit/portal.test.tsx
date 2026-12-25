@@ -190,12 +190,15 @@ describe('clinic (public)', () => {
     ])
   })
 
-  it('switches pages from the bottom navbar', async () => {
+  // The Analytics page is a lazy route whose first load under jsdom takes several seconds.
+  it('switches pages from the bottom navbar', { timeout: 30_000 }, async () => {
     const router = renderApp('/clinic/appointments')
     const user = userEvent.setup()
 
     await user.click(await screen.findByRole('link', { name: 'Analytics' }))
-    expect(await screen.findByRole('heading', { name: 'Analytics' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'Analytics' }, { timeout: 20_000 }),
+    ).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/clinic/analytics')
 
     await user.click(screen.getByRole('link', { name: 'Settings' }))

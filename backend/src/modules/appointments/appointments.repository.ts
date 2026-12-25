@@ -11,6 +11,7 @@ import {
 import type { Prisma } from '../../generated/prisma/client.js'
 import { lockActiveDoctor } from '../doctors/index.js'
 import { fileNumberTaken, newPatientData } from '../patients/index.js'
+import { lockAppointment } from './appointments.lock.js'
 import type { NewPatientBody } from './appointments.schema.js'
 import type {
   Appointment,
@@ -120,13 +121,6 @@ export type AppointmentsRepository = {
   doctorState: (id: string) => Promise<'missing' | 'inactive' | 'active'>
 }
 
-/** Locks the appointment's row until the transaction ends (links lock it too). */
-async function lockAppointment(tx: Prisma.TransactionClient, id: string): Promise<boolean> {
-  const rows = await tx.$queryRaw<{ id: string }[]>`
-    SELECT "id" FROM "appointments" WHERE "id" = ${id} FOR UPDATE`
-  return rows.length > 0
-}
-
 /**
  * Who is already busy during the slot: the patient (another appointment of theirs overlaps it),
  * else the doctor, else null. Cancelled and missed appointments don't hold their slot.
@@ -162,16 +156,23 @@ async function slotBusyTx(
     : 'doctor-busy'
 }
 
-/** Applies `guard` inside the write's transaction: the refusal, or null to go on writing. */
+/**
+ * Applies `guard` inside the write's transaction: the refusal, or null to go on writing.
+ * `lockedDoctors` = doctors already share-locked in this transaction and whether they are active
+ * (their state can't change while the lock is held, so they aren't read again).
+ */
 async function guardTx(
   tx: Prisma.TransactionClient,
   guard: WriteGuard | undefined,
   slot: { date: string; startTime: string; endTime: string },
   people: { patientId?: string; doctorId: string },
   excludeId?: string,
+  lockedDoctors?: ReadonlyMap<string, boolean>,
 ): Promise<WriteRefusal | null> {
-  if (guard?.activeDoctor && !(await lockActiveDoctor(tx, people.doctorId))) {
-    return 'doctor-inactive'
+  if (guard?.activeDoctor) {
+    const isActive =
+      lockedDoctors?.get(people.doctorId) ?? (await lockActiveDoctor(tx, people.doctorId))
+    if (!isActive) return 'doctor-inactive'
   }
   return guard?.checkSlot ? slotBusyTx(tx, slot, people, excludeId) : null
 }
@@ -223,8 +224,9 @@ export function createAppointmentsRepository(): AppointmentsRepository {
     },
     async update(id, plan, lockDoctorIds = []) {
       return prisma.$transaction(async (tx) => {
+        const lockedDoctors = new Map<string, boolean>()
         for (const doctorId of [...new Set(lockDoctorIds)].sort()) {
-          await lockActiveDoctor(tx, doctorId)
+          lockedDoctors.set(doctorId, await lockActiveDoctor(tx, doctorId))
         }
         if (!(await lockAppointment(tx, id))) return null
         const current = toAppointment(
@@ -234,7 +236,7 @@ export function createAppointmentsRepository(): AppointmentsRepository {
         if (guard?.noVisits && (await tx.visit.count({ where: { appointmentId: id } })) > 0) {
           return { current, result: 'has-visits' as const }
         }
-        const refused = await guardTx(tx, guard, write, write, id)
+        const refused = await guardTx(tx, guard, write, write, id, lockedDoctors)
         if (refused) return { current, result: refused }
         const row = await tx.appointment.update({ where: { id }, data: toData(write), include })
         return { current, result: toAppointment(row) }

@@ -1,10 +1,13 @@
 import {
+  centsOf,
+  type DbMoney,
   fromDbDate,
   hasPrismaCode,
   pageArgs,
   prisma,
   PrismaErrorCodes,
   toDbDate,
+  toDbMoney,
 } from '../../database/index.js'
 import type { Prisma } from '../../generated/prisma/client.js'
 import { toPayment, toWork, workInclude } from '../works/index.js'
@@ -136,8 +139,6 @@ type Db = Prisma.TransactionClient
 /** Allowed time for a report snapshot (it only reads one period). */
 const SNAPSHOT_TIMEOUT_MS = 15_000
 
-const cents = (value: { toNumber: () => number }) => toCents(value.toNumber())
-
 const inRange = (from: string, to: string) => ({ gte: toDbDate(from), lt: toDbDate(to) })
 
 /** The report reads on `db`: the client, or a snapshot transaction. */
@@ -153,7 +154,7 @@ function readsOn(db: Db): AccountingReads {
       return rows.map((row) => ({
         day: fromDbDate(row.paidAt),
         type: row.type,
-        cents: row._sum.amount ? cents(row._sum.amount) : 0,
+        cents: row._sum.amount ? centsOf(row._sum.amount) : 0,
         count: row._count._all,
       }))
     },
@@ -223,12 +224,12 @@ function toSettlementRow(row: SettlementRecord): SettlementRow {
     day: fromDbDate(row.day),
     doctorId: row.doctorId,
     doctorName: row.doctor.name,
-    totalCents: cents(row.total),
-    labCents: cents(row.lab),
+    totalCents: centsOf(row.total),
+    labCents: centsOf(row.lab),
     doctorPercent: row.doctorPercent.toNumber(),
     centerPercent: row.centerPercent.toNumber(),
-    doctorAmountCents: cents(row.doctorAmount),
-    centerAmountCents: cents(row.centerAmount),
+    doctorAmountCents: centsOf(row.doctorAmount),
+    centerAmountCents: centsOf(row.centerAmount),
     paymentsKey: row.paymentsKey,
     createdAt: row.createdAt.toISOString(),
     voidedAt: row.voidedAt?.toISOString() ?? null,
@@ -236,8 +237,18 @@ function toSettlementRow(row: SettlementRecord): SettlementRow {
   }
 }
 
-/** Money as an exact 2-decimal string for a `Decimal(12, 2)` column. */
-const money = (value: number) => (value / 100).toFixed(2)
+/** The payments of `rows` per day and type, as `sumByDay` answers them for the same payments. */
+export function daySumsOf(rows: readonly WorkMoney[]): DaySum[] {
+  const sums = new Map<string, DaySum>()
+  for (const payment of rows.flatMap((row) => row.payments)) {
+    const key = `${payment.paidAt}|${payment.type}`
+    const sum = sums.get(key) ?? { day: payment.paidAt, type: payment.type, cents: 0, count: 0 }
+    sum.cents += toCents(payment.amount)
+    sum.count += 1
+    sums.set(key, sum)
+  }
+  return [...sums.values()]
+}
 
 /** A day's works are few; this only bounds a pathological day. */
 const MAX_DAY_WORKS = 5_000
@@ -276,28 +287,32 @@ export function createAccountingRepository(): AccountingRepository {
               select: { id: true },
             })
             if (active) return 'exists' as const
-            const reads = readsOn(tx)
             const doctor = await tx.doctor.findUnique({
               where: { id: doctorId },
               select: { id: true, name: true },
             })
+            // Every work of the day with its payments of the day: the sums and the works count
+            // are taken from these same rows (no second read of the same payments).
+            const rows = doctor
+              ? await readsOn(tx).findWorks(day, to, 1, MAX_DAY_WORKS, doctorId)
+              : []
             const current: DoctorDay = {
               doctor,
-              sums: await reads.sumByDay(day, to, doctorId),
-              works: await reads.countWorks(day, to, doctorId),
-              rows: doctor ? await reads.findWorks(day, to, 1, MAX_DAY_WORKS, doctorId) : [],
+              sums: daySumsOf(rows),
+              works: rows.length,
+              rows,
             }
             const data = decide(current)
             const row = await tx.doctorSettlement.create({
               data: {
                 doctorId,
                 day: toDbDate(day),
-                total: money(data.totalCents),
-                lab: money(data.labCents),
+                total: toDbMoney(data.totalCents),
+                lab: toDbMoney(data.labCents),
                 doctorPercent: data.doctorPercent.toFixed(2),
                 centerPercent: data.centerPercent.toFixed(2),
-                doctorAmount: money(data.doctorAmountCents),
-                centerAmount: money(data.centerAmountCents),
+                doctorAmount: toDbMoney(data.doctorAmountCents),
+                centerAmount: toDbMoney(data.centerAmountCents),
                 snapshot: data.snapshot as unknown as Prisma.InputJsonValue,
                 paymentsKey: data.paymentsKey,
               },
@@ -336,7 +351,7 @@ export function createAccountingRepository(): AccountingRepository {
           _sum: { total: true, lab: true, doctorAmount: true, centerAmount: true },
         }),
       ])
-      const sum = (v: { toNumber: () => number } | null) => (v ? cents(v) : 0)
+      const sum = (v: DbMoney | null) => (v ? centsOf(v) : 0)
       return {
         rows: rows.map(toSettlementRow),
         total,
@@ -379,21 +394,24 @@ export function createAccountingRepository(): AccountingRepository {
         day: fromDbDate(row.paidAt),
         id: row.id,
         type: row.type,
-        cents: cents(row.amount),
+        cents: centsOf(row.amount),
       }))
     },
 
     async voidSettlement(id, reason) {
-      const { count } = await prisma.doctorSettlement.updateMany({
-        where: { id, voidedAt: null },
-        data: { voidedAt: new Date(), voidReason: reason },
-      })
-      const row = await prisma.doctorSettlement.findUnique({
-        where: { id },
-        select: settlementSelect,
-      })
-      if (!row) return 'missing'
-      return count === 0 ? 'already' : { status: 'voided', row: toSettlementRow(row) }
+      // One statement when it is voided (the usual case): only an active row matches.
+      try {
+        const row = await prisma.doctorSettlement.update({
+          where: { id, voidedAt: null },
+          data: { voidedAt: new Date(), voidReason: reason },
+          select: settlementSelect,
+        })
+        return { status: 'voided', row: toSettlementRow(row) }
+      } catch (error) {
+        if (!hasPrismaCode(error, PrismaErrorCodes.NOT_FOUND)) throw error
+      }
+      // Nothing matched: voided before, or no such settlement.
+      return (await prisma.doctorSettlement.count({ where: { id } })) > 0 ? 'already' : 'missing'
     },
 
     snapshot(read) {

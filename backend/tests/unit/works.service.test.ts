@@ -77,7 +77,7 @@ function fakeRepository(overrides: Partial<WorksRepository> = {}): WorksReposito
     create: async () => work,
     update: async (id) => (id === 'w1' ? work : 'not-found'),
     delete: async () => ({ unlinkedAppointmentIds: [] }),
-    findPaymentsPage: async () => ({ items: [], total: 0 }),
+    findPaymentsPage: async (workId) => (workId === 'w1' ? { items: [], total: 0 } : null),
     findToothHistory: async () => ({ items: [], total: 0 }),
     findPatientTeeth: async (patientId) => ({ patientId, teeth: [] }),
     writePayment: ruleWrite({ total: 100, paid: 40 }),

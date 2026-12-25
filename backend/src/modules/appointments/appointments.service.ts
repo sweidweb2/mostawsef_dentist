@@ -53,10 +53,16 @@ export function createAppointmentsService(
   clock: () => Date = () => new Date(),
   /** Activity engine (omitted in unit tests). Ids and statuses only, never patient data. */
   activity?: ActivityLogger,
+  /**
+   * Settles past pending visits before a list is read. Defaults to this service's own
+   * `completePast`; the module passes the shared one, so parallel reads send one UPDATE.
+   */
+  settle?: () => Promise<number>,
 ): AppointmentsService {
   /**
    * The patient and doctor exist, and a newly chosen doctor is active. An appointment that keeps
    * its (since deactivated) doctor can still be edited — `currentDoctorId` is that doctor.
+   * Answers the sent doctor's state (null when no doctor was sent), so callers don't read it again.
    */
   async function assertRefs(
     input: { patientId?: string; doctorId?: string },
@@ -64,13 +70,14 @@ export function createAppointmentsService(
   ) {
     const [patientOk, doctor] = await Promise.all([
       input.patientId ? repository.patientExists(input.patientId) : true,
-      input.doctorId ? repository.doctorState(input.doctorId) : 'active',
+      input.doctorId ? repository.doctorState(input.doctorId) : null,
     ])
     if (!patientOk) throw validationError('Patient not found', { field: 'patientId' })
     if (doctor === 'missing') throw validationError('Doctor not found', { field: 'doctorId' })
     if (doctor === 'inactive' && input.doctorId !== currentDoctorId) {
       throw validationError(INACTIVE_DOCTOR, { field: 'doctorId' })
     }
+    return doctor
   }
 
   function finalStatus(args: Parameters<typeof resolveStatus>[0]) {
@@ -109,7 +116,7 @@ export function createAppointmentsService(
     async list(query) {
       // Settle pending visits whose time has passed before reading (the scheduled sweep in
       // jobs/appointment-sweep.ts keeps the table current between reads).
-      await completePast()
+      await (settle ?? completePast)()
       return repository.findInRange(query.from, query.to)
     },
 
@@ -164,14 +171,14 @@ export function createAppointmentsService(
     async update(id, input) {
       const before = await repository.findById(id)
       if (!before) throw appointmentNotFound()
-      await assertRefs(input, before.doctorId)
+      const sentDoctor = await assertRefs(input, before.doctorId)
       // An inactive doctor keeps the appointments that have started (to record what was done),
       // but none can be moved to a time that hasn't started yet.
       const movesSlot =
         input.date !== undefined || input.startTime !== undefined || input.endTime !== undefined
       const inactiveDoctor =
         movesSlot &&
-        (await repository.doctorState(input.doctorId ?? before.doctorId)) === 'inactive'
+        (sentDoctor ?? (await repository.doctorState(before.doctorId))) === 'inactive'
 
       // Decided from the row as it is under the lock (not from `before`), so a parallel edit of
       // the same appointment is built on instead of silently overwritten.

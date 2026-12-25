@@ -43,6 +43,8 @@ export type ActivityLogRecord = Prisma.ActivityLogGetPayload<{ select: typeof ac
 
 export type ActivityLogsRepository = {
   create: (row: CreateActivityRow) => Promise<void>
+  /** Several rows in one INSERT. */
+  createMany: (rows: CreateActivityRow[]) => Promise<void>
   findPage: (query: ListActivityQuery) => Promise<{ items: ActivityLogListRecord[]; total: number }>
   findById: (id: string) => Promise<ActivityLogRecord | null>
   countStats: (since: Date) => Promise<{
@@ -89,6 +91,12 @@ export function createActivityLogsRepository(): ActivityLogsRepository {
       // sanitizeMeta output is plain JSON (primitives, arrays, objects).
       await prisma.activityLog.create({
         data: { ...row, meta: row.meta as Prisma.InputJsonObject | undefined },
+      })
+    },
+
+    async createMany(rows) {
+      await prisma.activityLog.createMany({
+        data: rows.map((row) => ({ ...row, meta: row.meta as Prisma.InputJsonObject | undefined })),
       })
     },
 

@@ -5,6 +5,7 @@ import {
   type ActivityAction,
   ActivityActions,
   type ActivityLogger,
+  recordAll,
 } from '../activity-logs/index.js'
 import type {
   PaymentWrite,
@@ -249,14 +250,15 @@ export function createWorksService(
         throw conflict('This work has payments. Delete its payments first.', 'WORK_HAS_PAYMENTS')
       }
       // Each removed link is logged like an unlink from the appointment (visits module).
-      for (const appointmentId of result.unlinkedAppointmentIds) {
-        await activity?.record({
+      await recordAll(
+        activity,
+        result.unlinkedAppointmentIds.map((appointmentId) => ({
           action: ActivityActions.VISIT_DELETE,
           entity: 'appointment',
           entityId: appointmentId,
           meta: { workId: id, reason: 'work-deleted' },
-        })
-      }
+        })),
+      )
       await audit(ActivityActions.WORK_DELETE, 'work', id)
     },
 
@@ -277,9 +279,10 @@ export function createWorksService(
     },
 
     async listPayments(workId, query) {
-      if (!(await repository.findById(workId))) throw workNotFound()
-      const { items, total } = await repository.findPaymentsPage(workId, query.page, query.limit)
-      return toPage(items, total, query)
+      // The existence check runs alongside the page read (a missing work just reads empty).
+      const found = await repository.findPaymentsPage(workId, query.page, query.limit)
+      if (!found) throw workNotFound()
+      return toPage(found.items, found.total, query)
     },
 
     async createPayment(workId, input) {

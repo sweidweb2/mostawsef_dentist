@@ -16,6 +16,9 @@ function fakeRepository(overrides: Partial<ActivityLogsRepository> = {}) {
     create: async (row) => {
       rows.push(row)
     },
+    createMany: async (many) => {
+      rows.push(...many)
+    },
     findPage: async () => ({ items: [], total: 0 }),
     findById: async () => null,
     countStats: async () => ({

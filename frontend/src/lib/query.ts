@@ -77,6 +77,11 @@ export const queryKeys = {
     all: ['calendar-blocks'] as const,
     range: (from: string, to: string) => ['calendar-blocks', from, to] as const,
   },
+  /** The calendar's appointments per visible range (see `appointments/rangeCache.ts`). */
+  appointments: {
+    all: ['appointments'] as const,
+    range: (from: string, to: string) => ['appointments', 'range', from, to] as const,
+  },
   /** Works linked to an appointment (`/appointments/:id/visits`). */
   visits: {
     all: ['visits'] as const,

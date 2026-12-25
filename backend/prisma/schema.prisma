@@ -3,8 +3,11 @@
 // Generator output: src/generated/prisma (imported from src/database only)
 
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  // Loads `include` / `select` relations with joins in one SQL statement (the default once
+  // enabled) instead of one extra query per relation level.
+  previewFeatures = ["relationJoins"]
 }
 
 datasource db {

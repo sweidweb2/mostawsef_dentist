@@ -103,4 +103,19 @@ export type ActivityEvent = {
 /** The activity engine — the only way to write `activity_logs`. Never throws. */
 export type ActivityLogger = {
   record: (event: ActivityEvent) => Promise<void>
+  /** Several events in one write (optional: a logger without it gets one `record` per event). */
+  recordMany?: (events: ActivityEvent[]) => Promise<void>
+}
+
+/** Records `events` in one write when the logger can, else one by one (same rows either way). */
+export async function recordAll(
+  activity: ActivityLogger | undefined,
+  events: ActivityEvent[],
+): Promise<void> {
+  if (!activity || events.length === 0) return
+  if (activity.recordMany) {
+    await activity.recordMany(events)
+    return
+  }
+  for (const event of events) await activity.record(event)
 }

@@ -1,4 +1,12 @@
-import { containsText, fromDbDate, pageArgs, prisma, toDbDate } from '../../database/index.js'
+import {
+  centsOf,
+  containsText,
+  fromDbDate,
+  pageArgs,
+  prisma,
+  toDbDate,
+  toDbMoney,
+} from '../../database/index.js'
 import type { Payment as PaymentRow, Prisma } from '../../generated/prisma/client.js'
 import { lockActiveDoctor } from '../doctors/index.js'
 import type { ListWorksQuery } from './works.schema.js'
@@ -21,7 +29,6 @@ import {
   type WorkItemInput,
 } from './works.types.js'
 
-type Money = { toNumber: () => number }
 export type Tx = Prisma.TransactionClient
 
 export const workInclude = {
@@ -61,7 +68,7 @@ export const toWork = (row: WorkRow): Work => {
       workCategory: item.workCategory,
       price: item.price.toNumber(),
       quantity: item.quantity,
-      amount: (cents(item.price) * item.quantity) / 100,
+      amount: (centsOf(item.price) * item.quantity) / 100,
       chartType: item.chartType,
       teeth: item.teeth.map((tooth) => tooth.toothCode),
     })),
@@ -80,11 +87,6 @@ export const toPayment = (row: PaymentRow): Payment => ({
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 })
-
-/** Money as an exact 2-decimal string for a `Decimal(12, 2)` column. */
-const money = (cents: number) => (cents / 100).toFixed(2)
-const cents = (value: Money | number) =>
-  toCents(typeof value === 'number' ? value : value.toNumber())
 
 const BALANCE_WHERE: Record<WorkBalance, Prisma.WorkWhereInput> = {
   due: { remaining: { gt: 0 } },
@@ -115,26 +117,12 @@ export async function lockWork(tx: Tx, workId: string): Promise<boolean> {
   return rows.length > 0
 }
 
-/**
- * Recomputes the cached `paid` / `remaining` from the payments (inside the lock):
- * paid = money received − money refunded.
- */
-async function syncTotals(tx: Tx, workId: string): Promise<WorkRow> {
-  const [work, sums] = await Promise.all([
-    tx.work.findUniqueOrThrow({ where: { id: workId }, select: { total: true } }),
-    tx.payment.groupBy({ by: ['type'], where: { workId }, _sum: { amount: true } }),
-  ])
-  const sumOf = (type: PaymentType) => {
-    const amount = sums.find((s) => s.type === type)?._sum.amount
-    return amount ? cents(amount) : 0
-  }
-  const paidCents = sumOf('PAYMENT') - sumOf('REFUND')
-  return tx.work.update({
-    where: { id: workId },
-    data: { paid: money(paidCents), remaining: money(cents(work.total) - paidCents) },
-    include: workInclude,
-  })
-}
+/** A payment/refund row of a work, as the money rules need it (amount in whole cents). */
+type StoredPayment = { id: string; type: PaymentType; cents: number; day: string }
+
+/** Sum of one payment type, in whole cents. */
+const sumOf = (payments: readonly StoredPayment[], type: PaymentType) =>
+  payments.reduce((sum, p) => (p.type === type ? sum + p.cents : sum), 0)
 
 export type WorkRefs = {
   patientId: string
@@ -160,11 +148,11 @@ export type WorkWrite = Omit<WorkInput, 'items'> & { items: StoredItem[] }
 
 /** Total of the items in whole cents. */
 const itemsCents = (items: readonly WorkItemInput[]) =>
-  items.reduce((sum, item) => sum + cents(item.price) * item.quantity, 0)
+  items.reduce((sum, item) => sum + toCents(item.price) * item.quantity, 0)
 
 const itemRow = (item: StoredItem) => ({
   workCategoryId: item.workCategoryId,
-  price: money(cents(item.price)),
+  price: toDbMoney(toCents(item.price)),
   quantity: item.quantity,
   chartType: item.teeth.length > 0 ? item.chartType : null,
 })
@@ -200,9 +188,9 @@ export async function createWorkTx(tx: Tx, input: WorkWrite): Promise<Work> {
     data: {
       patientId: input.patientId,
       doctorId: input.doctorId,
-      total: money(total),
-      paid: money(0),
-      remaining: money(total),
+      total: toDbMoney(total),
+      paid: toDbMoney(0),
+      remaining: toDbMoney(total),
     },
     select: { id: true },
   })
@@ -214,31 +202,26 @@ export async function createWorkTx(tx: Tx, input: WorkWrite): Promise<Work> {
  * Whether the write would leave a refund dated before the work's first payment. Only the writes
  * that can make that happen are looked at: a refund's date, or a payment moved later or deleted.
  */
-async function refundBeforePayment(
-  tx: Tx,
-  workId: string,
+function refundBeforePayment(
   write: PaymentWrite,
-  previous: PaymentRow | null,
-): Promise<boolean> {
+  payments: readonly StoredPayment[],
+  previous: StoredPayment | null,
+): boolean {
   const type = write.kind === 'create' ? write.input.type : previous!.type
   const newDate = write.kind === 'delete' ? undefined : write.input.paidAt
   const moves =
     type === 'REFUND' ? newDate !== undefined : write.kind === 'delete' || newDate !== undefined
   if (!moves) return false
 
-  const rows = await tx.payment.findMany({
-    where: { workId },
-    select: { id: true, type: true, paidAt: true },
-  })
-  const after = rows
+  const after = payments
     .filter((row) => !(write.kind === 'delete' && row.id === previous?.id))
     .map((row) =>
       write.kind === 'update' && row.id === previous?.id && newDate
         ? { type: row.type, day: newDate }
-        : { type: row.type, day: fromDbDate(row.paidAt) },
+        : { type: row.type, day: row.day },
     )
   if (write.kind === 'create') after.push({ type, day: write.input.paidAt })
-  const first = (t: PaymentRow['type']) =>
+  const first = (t: PaymentType) =>
     after
       .filter((row) => row.type === t)
       .map((row) => row.day)
@@ -248,10 +231,30 @@ async function refundBeforePayment(
   return firstRefund !== undefined && (firstPayment === undefined || firstRefund < firstPayment)
 }
 
+/** The work's payment rows once `write` is applied (amounts in whole cents). */
+function paymentsAfter(
+  write: PaymentWrite,
+  payments: readonly StoredPayment[],
+  written: PaymentRow | null,
+): StoredPayment[] {
+  if (write.kind === 'delete') return payments.filter((p) => p.id !== write.paymentId)
+  const row: StoredPayment = {
+    id: written!.id,
+    type: written!.type,
+    cents: centsOf(written!.amount),
+    day: fromDbDate(written!.paidAt),
+  }
+  return write.kind === 'create'
+    ? [...payments, row]
+    : payments.map((p) => (p.id === row.id ? row : p))
+}
+
 /**
  * One payment/refund write inside the caller's transaction: takes the work's row lock, lets
  * `refuse` (the money rule) see the change, writes it and refreshes the work's totals.
  * A refused write changes nothing; the caller decides whether to roll back its own writes.
+ * The work's payments are read once, under the lock: the money rule, the refund dates check and
+ * the new totals (paid = money received − money refunded) all come from that read.
  */
 export async function writePaymentTx(
   tx: Tx,
@@ -260,30 +263,39 @@ export async function writePaymentTx(
   refuse: (change: PaymentChange) => PaymentRefusal | null,
 ): Promise<PaymentWriteResult> {
   if (!(await lockWork(tx, workId))) return { status: 'work-not-found' }
-  const [work, refunds] = await Promise.all([
+  const [work, rows] = await Promise.all([
     tx.work.findUniqueOrThrow({ where: { id: workId }, select: { total: true, paid: true } }),
-    tx.payment.aggregate({ where: { workId, type: 'REFUND' }, _sum: { amount: true } }),
+    tx.payment.findMany({
+      where: { workId },
+      select: { id: true, type: true, amount: true, paidAt: true },
+    }),
   ])
+  const payments: StoredPayment[] = rows.map((row) => ({
+    id: row.id,
+    type: row.type,
+    cents: centsOf(row.amount),
+    day: fromDbDate(row.paidAt),
+  }))
 
-  let previous: PaymentRow | null = null
+  let previous: StoredPayment | null = null
   if (write.kind !== 'create') {
-    previous = await tx.payment.findFirst({ where: { id: write.paymentId, workId } })
+    previous = payments.find((p) => p.id === write.paymentId) ?? null
     if (!previous) return { status: 'payment-not-found' }
   }
   const nextAmount =
     write.kind === 'delete'
       ? 0
-      : (write.input.amount ?? (previous ? previous.amount.toNumber() : 0))
+      : (write.input.amount ?? (previous ? previous.cents / 100 : 0))
   const reason = refuse({
     total: work.total.toNumber(),
     paid: work.paid.toNumber(),
     type: write.kind === 'create' ? write.input.type : (previous?.type ?? 'PAYMENT'),
-    previousAmount: previous ? previous.amount.toNumber() : 0,
+    previousAmount: previous ? previous.cents / 100 : 0,
     nextAmount,
-    refunded: refunds._sum.amount?.toNumber() ?? 0,
+    refunded: sumOf(payments, 'REFUND') / 100,
   })
   if (reason) return { status: 'refused', reason }
-  if (await refundBeforePayment(tx, workId, write, previous)) {
+  if (refundBeforePayment(write, payments, previous)) {
     return { status: 'refused', reason: 'refund-before-payment' }
   }
 
@@ -293,7 +305,7 @@ export async function writePaymentTx(
       data: {
         workId,
         type: write.input.type,
-        amount: money(cents(write.input.amount)),
+        amount: toDbMoney(toCents(write.input.amount)),
         paidAt: toDbDate(write.input.paidAt),
         notes: write.input.notes,
       },
@@ -303,7 +315,7 @@ export async function writePaymentTx(
     payment = await tx.payment.update({
       where: { id: write.paymentId },
       data: {
-        amount: amount === undefined ? undefined : money(cents(amount)),
+        amount: amount === undefined ? undefined : toDbMoney(toCents(amount)),
         paidAt: paidAt === undefined ? undefined : toDbDate(paidAt),
         notes,
       },
@@ -312,7 +324,14 @@ export async function writePaymentTx(
     await tx.payment.delete({ where: { id: write.paymentId } })
   }
 
-  const updated = await syncTotals(tx, workId)
+  // The cached `paid` / `remaining`, recomputed from every payment row (as they are now).
+  const after = paymentsAfter(write, payments, payment)
+  const paidCents = sumOf(after, 'PAYMENT') - sumOf(after, 'REFUND')
+  const updated = await tx.work.update({
+    where: { id: workId },
+    data: { paid: toDbMoney(paidCents), remaining: toDbMoney(centsOf(work.total) - paidCents) },
+    include: workInclude,
+  })
   return { status: 'ok', payment: payment ? toPayment(payment) : null, work: toWork(updated) }
 }
 
@@ -351,11 +370,12 @@ export type WorksRepository = {
   ) => Promise<{ items: ToothHistoryEntry[]; total: number }>
   /** The patient's teeth with any item on them; null when the patient doesn't exist. */
   findPatientTeeth: (patientId: string) => Promise<PatientTeeth | null>
+  /** A page of the work's payments; null when the work doesn't exist. */
   findPaymentsPage: (
     workId: string,
     page: number,
     limit: number,
-  ) => Promise<{ items: Payment[]; total: number }>
+  ) => Promise<{ items: Payment[]; total: number } | null>
   /**
    * Writes one payment/refund under the work's row lock and refreshes the work's totals in the
    * same transaction. `refuse` is the business rule: it sees the change and may refuse it.
@@ -438,13 +458,15 @@ export function createWorksRepository(): WorksRepository {
         const movesPeople =
           (input.patientId !== undefined && input.patientId !== current.patientId) ||
           (input.doctorId !== undefined && input.doctorId !== current.doctorId)
-        if (movesPeople && (await tx.visit.count({ where: { workId: id } })) > 0) {
-          return 'has-visits' as const
-        }
-        // Payments are money from this patient, earned by this doctor (accounting counts them
-        // per doctor): they can't follow the work to someone else.
-        if (movesPeople && (await tx.payment.count({ where: { workId: id } })) > 0) {
-          return 'has-payments' as const
+        if (movesPeople) {
+          const [visits, payments] = await Promise.all([
+            tx.visit.count({ where: { workId: id } }),
+            tx.payment.count({ where: { workId: id } }),
+          ])
+          if (visits > 0) return 'has-visits' as const
+          // Payments are money from this patient, earned by this doctor (accounting counts them
+          // per doctor): they can't follow the work to someone else.
+          if (payments > 0) return 'has-payments' as const
         }
         const newDoctor = input.doctorId !== undefined && input.doctorId !== current.doctorId
         if (newDoctor && !(await lockActiveDoctor(tx, input.doctorId!))) {
@@ -460,8 +482,8 @@ export function createWorksRepository(): WorksRepository {
           await tx.workItem.deleteMany({ where: { workId: id } })
           await createItemsTx(tx, id, input.items)
           const total = itemsCents(input.items)
-          data.total = money(total)
-          data.remaining = money(total - cents(current.paid))
+          data.total = toDbMoney(total)
+          data.remaining = toDbMoney(total - centsOf(current.paid))
         }
         return toWork(await tx.work.update({ where: { id }, data, include: workInclude }))
       })
@@ -539,7 +561,8 @@ export function createWorksRepository(): WorksRepository {
 
     async findPaymentsPage(workId, page, limit) {
       const where = { workId }
-      const [rows, total] = await Promise.all([
+      const [exists, rows, total] = await Promise.all([
+        prisma.work.count({ where: { id: workId } }),
         prisma.payment.findMany({
           where,
           orderBy: [{ paidAt: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
@@ -547,7 +570,7 @@ export function createWorksRepository(): WorksRepository {
         }),
         prisma.payment.count({ where }),
       ])
-      return { items: rows.map(toPayment), total }
+      return exists > 0 ? { items: rows.map(toPayment), total } : null
     },
 
     async writePayment(workId, write, refuse) {

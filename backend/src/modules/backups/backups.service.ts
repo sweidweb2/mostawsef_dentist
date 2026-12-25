@@ -1,8 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto'
-import { once } from 'node:events'
-import { Readable, Transform, type Writable } from 'node:stream'
-import { pipeline } from 'node:stream/promises'
-import { createGzip } from 'node:zlib'
+import { randomBytes } from 'node:crypto'
+import type { Readable, Writable } from 'node:stream'
 
 import { toPage } from '../../../../shared/src/page.js'
 import {
@@ -15,9 +12,16 @@ import {
 import { describeError } from '../../errors/error-sanitize.js'
 import { getLogger } from '../../logging/index.js'
 import { ActivityActions, type ActivityLogger } from '../activity-logs/index.js'
-import { type RenderCounts, renderJson, renderSql, type SnapshotReader } from './backups.format.js'
+import { createDownloadLinks } from './backups.download-links.js'
+import {
+  buildFileName,
+  closeStream,
+  CONTENT_TYPES,
+  discardFile,
+  writeBackupFile,
+} from './backups.file.js'
 import { decideAutoBackup } from './backups.policy.js'
-import type { BackupRecord, BackupResult, BackupsRepository } from './backups.repository.js'
+import type { BackupRecord, BackupsRepository } from './backups.repository.js'
 import { readBackupEntries } from './backups.restore-reader.js'
 import {
   type BackupSettingsBody,
@@ -27,7 +31,6 @@ import {
 import type { BackupStorage } from './backups.storage.js'
 import {
   type AutoBackupTrigger,
-  BACKUP_FILE_EXTENSIONS,
   type BackupDownloadLink,
   type BackupDto,
   type BackupFormat,
@@ -98,11 +101,8 @@ export type BackupsServiceDeps = {
   now?: () => Date
 }
 
-const CONTENT_TYPES: Record<BackupFormat, string> = {
-  JSON: 'application/json',
-  SQL: 'application/sql',
-  DUMP: 'application/gzip',
-}
+export { DOWNLOAD_LINK_TTL_MS } from './backups.download-links.js'
+export { buildFileName } from './backups.file.js'
 
 /**
  * Tables a restore leaves as they are: the schema history, the backup history and settings
@@ -124,8 +124,6 @@ export const RESTORE_KEEPS_TABLES: ReadonlySet<string> = new Set([
 const SAFETY_FORMAT: BackupFormat = 'DUMP'
 
 const INTERRUPTED = 'Interrupted: the app stopped before the backup finished'
-/** How long a download link stays valid. */
-export const DOWNLOAD_LINK_TTL_MS = 60_000
 const MAX_REASON_LENGTH = 300
 
 const backupNotFound = () => notFound('Backup not found', 'BACKUP_NOT_FOUND')
@@ -142,48 +140,10 @@ const fileMissing = () =>
     'BACKUP_FILE_MISSING',
   )
 
-/** `backup-20261223-101500-1a2b3c.sql.gz` — sortable, unique, no user input. */
-export function buildFileName(format: BackupFormat, at: Date, suffix: string): string {
-  const stamp = at
-    .toISOString()
-    .replace(/\.\d+Z$/, '')
-    .replace(/[-:]/g, '')
-    .replace('T', '-')
-  return `backup-${stamp}-${suffix}${BACKUP_FILE_EXTENSIONS[format]}`
-}
-
 function failureReason(error: unknown): string {
   const safe = describeError(error)
   const reason = error instanceof AppError ? safe.message : `${safe.name}: ${safe.message}`
   return reason.slice(0, MAX_REASON_LENGTH)
-}
-
-/** Renders the snapshot in `format`, gzips DUMP, and hashes/counts the bytes written. */
-async function writeBackupFile(
-  reader: SnapshotReader,
-  format: BackupFormat,
-  output: Writable,
-  meta: { createdAt: Date; appName: string },
-): Promise<Omit<BackupResult, 'schemaVersion'>> {
-  const counts: RenderCounts = { tableCount: 0, rowCount: 0 }
-  const render = format === 'JSON' ? renderJson : renderSql
-  const hash = createHash('sha256')
-  let sizeBytes = 0
-  const measure = new Transform({
-    transform(chunk: Buffer, _encoding, callback) {
-      hash.update(chunk)
-      sizeBytes += chunk.length
-      callback(null, chunk)
-    },
-  })
-
-  const source = Readable.from(render(reader, meta, counts))
-  if (format === 'DUMP') {
-    await pipeline(source, createGzip(), measure, output)
-  } else {
-    await pipeline(source, measure, output)
-  }
-  return { ...counts, sizeBytes, checksum: hash.digest('hex') }
 }
 
 export function createBackupsService(deps: BackupsServiceDeps): BackupsService {
@@ -193,8 +153,7 @@ export function createBackupsService(deps: BackupsServiceDeps): BackupsService {
   let busy = false
   /** A restore is replacing the data (safety backup included). */
   let restoring = false
-  /** Single-use download links: token → backup id + expiry (memory only: one process). */
-  const downloadLinks = new Map<string, { id: string; expiresAt: number }>()
+  const downloadLinks = createDownloadLinks(now)
 
   const dirOf = (row: Pick<BackupRecord, 'directory'>) => row.directory ?? storage?.defaultDir ?? ''
 
@@ -493,13 +452,7 @@ export function createBackupsService(deps: BackupsServiceDeps): BackupsService {
         throw conflict('This backup has no file to download', 'BACKUP_NOT_READY')
       }
       if (!(await storage.exists(dirOf(row), row.fileName))) throw fileMissing()
-      const at = now().getTime()
-      for (const [token, link] of downloadLinks) {
-        if (link.expiresAt <= at) downloadLinks.delete(token)
-      }
-      const token = randomBytes(24).toString('hex')
-      const expiresAt = at + DOWNLOAD_LINK_TTL_MS
-      downloadLinks.set(token, { id: row.id, expiresAt })
+      const { token, expiresAt } = downloadLinks.issue(row.id)
       return {
         path: `/backups/${encodeURIComponent(row.id)}/file?token=${token}`,
         expiresAt: new Date(expiresAt).toISOString(),
@@ -507,9 +460,7 @@ export function createBackupsService(deps: BackupsServiceDeps): BackupsService {
     },
 
     async openDownloadByToken(id, token) {
-      const link = downloadLinks.get(token)
-      downloadLinks.delete(token)
-      if (!link || link.id !== id || link.expiresAt <= now().getTime()) {
+      if (!downloadLinks.redeem(id, token)) {
         throw forbidden('This download link has expired. Download again.', 'DOWNLOAD_LINK_EXPIRED')
       }
       return openFile(id)
@@ -617,25 +568,5 @@ export function createBackupsService(deps: BackupsServiceDeps): BackupsService {
       },
     })
     return { backupId: row.id, safetyBackup, ...result }
-  }
-}
-
-/** Closes a file left open when the snapshot failed before writing (Windows can't delete it). */
-async function closeStream(stream: Writable | undefined): Promise<void> {
-  if (!stream || stream.closed) return
-  const closed = once(stream, 'close')
-  stream.destroy()
-  await closed
-}
-
-/** Removes a half-written file. Its own failure is logged: the backup error matters more. */
-async function discardFile(storage: BackupStorage, dir: string, fileName: string): Promise<void> {
-  try {
-    await storage.remove(dir, fileName)
-  } catch (error) {
-    getLogger().warn(
-      { err: describeError(error), fileName },
-      'could not remove a failed backup file',
-    )
   }
 }

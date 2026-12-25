@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest'
 
 import { AppError } from '../../src/errors/app-error.js'
 import type { DoctorsRepository } from '../../src/modules/doctors/doctors.repository.js'
+import { createDoctorsService } from '../../src/modules/doctors/doctors.service.js'
 import {
   buildMonthStats,
-  createDoctorsService,
   monthInstants,
   monthRange,
-} from '../../src/modules/doctors/doctors.service.js'
+} from '../../src/modules/doctors/doctors.stats.js'
 import type { AppointmentCountRow } from '../../src/modules/doctors/doctors.types.js'
 
 function fakeRepository(overrides: Partial<DoctorsRepository> = {}): DoctorsRepository {

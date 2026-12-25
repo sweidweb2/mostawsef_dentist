@@ -137,20 +137,17 @@ export type VisitStats = {
 async function balancesOf(patientIds: string[]): Promise<Map<string, PatientBalance>> {
   const balances = new Map<string, PatientBalance>()
   if (patientIds.length === 0) return balances
-  const sumBy = (remaining: Prisma.DecimalFilter<'Work'>) =>
-    prisma.work.groupBy({
-      by: ['patientId'],
-      where: { patientId: { in: patientIds }, remaining },
-      _sum: { remaining: true },
-    })
-  const [due, refund] = await Promise.all([sumBy({ gt: 0 }), sumBy({ lt: 0 })])
-  const entry = (id: string) => {
-    const current = balances.get(id) ?? { due: 0, refund: 0 }
-    balances.set(id, current)
-    return current
+  // One aggregate for both sides; sums as text so they keep their exact 2 decimals.
+  const rows = await prisma.$queryRaw<{ patientId: string; due: string; refund: string }[]>`
+    SELECT "patientId",
+           SUM(GREATEST("remaining", 0))::text AS "due",
+           SUM(GREATEST(-"remaining", 0))::text AS "refund"
+    FROM "works"
+    WHERE "patientId" = ANY(${patientIds}) AND "remaining" <> 0
+    GROUP BY "patientId"`
+  for (const row of rows) {
+    balances.set(row.patientId, { due: Number(row.due), refund: Number(row.refund) })
   }
-  for (const g of due) entry(g.patientId).due = g._sum.remaining?.toNumber() ?? 0
-  for (const g of refund) entry(g.patientId).refund = -(g._sum.remaining?.toNumber() ?? 0)
   return balances
 }
 

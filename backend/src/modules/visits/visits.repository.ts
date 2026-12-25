@@ -1,4 +1,5 @@
 import { hasPrismaCode, prisma, PrismaErrorCodes } from '../../database/index.js'
+import { lockAppointment } from '../appointments/index.js'
 import {
   createWorkTx,
   lockWork,
@@ -70,15 +71,6 @@ export type VisitsRepository = {
 /** Thrown inside the transaction to roll back what it already wrote; caught right outside. */
 class Rollback {
   constructor(readonly result: LinkResult) {}
-}
-
-async function lockAppointment(tx: Tx, id: string) {
-  const rows = await tx.$queryRaw<
-    { patientId: string; doctorId: string; status: AppointmentStatus }[]
-  >`
-    SELECT "patientId", "doctorId", "status"::text AS "status"
-    FROM "appointments" WHERE "id" = ${id} FOR UPDATE`
-  return rows[0] ?? null
 }
 
 async function linkTx(

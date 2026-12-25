@@ -1,14 +1,16 @@
 /**
- * The route loader prefetches the calendar's first week; the hook takes it once, only for the
- * same range and while it is fresh.
+ * The route loader prefetches the calendar's first week into the range cache; the calendar's own
+ * load of that range shares it instead of asking again.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { currentWeekRange, prefetchCurrentWeek } from '@/features/clinic/appointments/prefetch'
 import {
-  currentWeekRange,
-  prefetchCurrentWeek,
-  takePrefetched,
-} from '@/features/clinic/appointments/prefetch'
+  cachedRange,
+  clearAppointmentsCache,
+  fetchRange,
+  RANGE_FRESH_MS,
+} from '@/features/clinic/appointments/rangeCache'
 import * as api from '@/services/appointments'
 
 vi.mock('@/services/appointments', async (importOriginal) => ({
@@ -18,6 +20,7 @@ vi.mock('@/services/appointments', async (importOriginal) => ({
 
 // Tuesday 22 December 2026.
 const NOW = new Date(2026, 11, 22, 10, 0)
+const WEEK = { from: '2026-12-20', to: '2026-12-27' }
 
 describe('appointments prefetch', () => {
   beforeEach(() => {
@@ -26,7 +29,7 @@ describe('appointments prefetch', () => {
     vi.mocked(api.listAppointments).mockResolvedValue([])
   })
   afterEach(() => {
-    takePrefetched({ from: '', to: '' })
+    clearAppointmentsCache()
     vi.useRealTimers()
     vi.clearAllMocks()
   })
@@ -36,21 +39,41 @@ describe('appointments prefetch', () => {
     expect(currentWeekRange('ar')).toEqual({ from: '2026-12-19', to: '2026-12-26' })
   })
 
-  it('hands the prefetched load to the matching range once', async () => {
+  it('the calendar shares the prefetched load of its range (one request)', async () => {
     prefetchCurrentWeek()
-    expect(api.listAppointments).toHaveBeenCalledWith({ from: '2026-12-20', to: '2026-12-27' })
+    expect(api.listAppointments).toHaveBeenCalledWith(WEEK)
 
-    const range = { from: '2026-12-20', to: '2026-12-27' }
-    await expect(takePrefetched(range)).resolves.toEqual([])
-    expect(takePrefetched(range)).toBeNull()
+    await expect(fetchRange(WEEK)).resolves.toEqual([])
+    expect(api.listAppointments).toHaveBeenCalledTimes(1)
+    expect(cachedRange(WEEK)).toEqual({ data: [], isFresh: true })
   })
 
-  it('ignores a prefetch for another range or one that went stale', () => {
+  it('another range loads on its own', async () => {
     prefetchCurrentWeek()
-    expect(takePrefetched({ from: '2026-12-01', to: '2027-01-01' })).toBeNull()
+    await fetchRange({ from: '2026-12-01', to: '2027-01-01' })
+    expect(api.listAppointments).toHaveBeenCalledTimes(2)
+  })
 
+  it('a week cached seconds ago is not prefetched again; an older one is', async () => {
+    await fetchRange(WEEK)
     prefetchCurrentWeek()
-    vi.setSystemTime(new Date(NOW.getTime() + 60_000))
-    expect(takePrefetched({ from: '2026-12-20', to: '2026-12-27' })).toBeNull()
+    expect(api.listAppointments).toHaveBeenCalledTimes(1)
+
+    vi.setSystemTime(new Date(NOW.getTime() + RANGE_FRESH_MS + 1))
+    prefetchCurrentWeek()
+    expect(api.listAppointments).toHaveBeenCalledTimes(2)
+  })
+
+  it('a change during a load: its answer is shown but not remembered, the next load asks again', async () => {
+    let resolve!: (rows: []) => void
+    vi.mocked(api.listAppointments).mockReturnValueOnce(new Promise((r) => (resolve = r)))
+    const first = fetchRange(WEEK)
+    clearAppointmentsCache()
+    resolve([])
+    await expect(first).resolves.toEqual([])
+    expect(cachedRange(WEEK)).toBeNull()
+
+    await fetchRange(WEEK)
+    expect(api.listAppointments).toHaveBeenCalledTimes(2)
   })
 })

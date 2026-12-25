@@ -13,7 +13,7 @@ import {
   toMonthKey,
   toTimeKey,
 } from '../../../shared/src/dates.js'
-import { monthRange } from '../../src/modules/doctors/doctors.service.js'
+import { monthRange } from '../../src/modules/doctors/doctors.stats.js'
 
 const NOW = new Date(2026, 0, 5, 9, 7) // local 2026-01-05 09:07
 

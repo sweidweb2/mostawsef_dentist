@@ -40,4 +40,4 @@ export function createActivityLogsModule(config: AppConfig) {
 }
 
 export type { ActivityAction, ActivityEvent, ActivityLogger } from './activity-logs.types.js'
-export { ActivityActions } from './activity-logs.types.js'
+export { ActivityActions, recordAll } from './activity-logs.types.js'

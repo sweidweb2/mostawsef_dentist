@@ -39,6 +39,9 @@ import {
 /** Visible above each input when narrow; in the wide layout the column headers say it. */
 const rowLabel = 'text-xs font-normal text-muted-foreground @lg/items:sr-only'
 
+/** How long a loaded patient is reused for its birth date (changes mark it stale at once). */
+const PATIENT_REUSE_MS = 5 * 60 * 1000
+
 type WorkItemsFieldProps = {
   /** Prefix of the inputs' ids (one field per form). */
   id: string
@@ -68,11 +71,14 @@ export function WorkItemsField({
   const categoryOf = (categoryId: string) => categories.find((c) => c.id === categoryId)
   const nameOf = (categoryId: string) => categoryOf(categoryId)?.name
 
-  // The patient's birth date picks a new item's chart (child / mixed / adult).
+  // The patient's birth date picks a new item's chart (child / mixed / adult). Only the birth date
+  // is used, so a patient already loaded (e.g. by the details page) is reused instead of fetched
+  // again on every open; an edit of the patient or a work write marks it stale, which reloads it.
   const patient = useQuery({
     queryKey: queryKeys.patients.detail(patientId ?? ''),
     queryFn: ({ signal }) => getPatient(patientId!, signal),
     enabled: Boolean(patientId),
+    staleTime: PATIENT_REUSE_MS,
   })
   const defaultChart = chartTypeForAge(patient.data?.dateOfBirth, toDateKey(new Date()))
 

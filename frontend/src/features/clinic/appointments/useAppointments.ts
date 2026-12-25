@@ -7,19 +7,17 @@ import {
   createAppointment,
   type CreateAppointmentInput,
   deleteAppointment,
-  listAppointments,
   updateAppointment,
   type UpdateAppointmentInput,
 } from '@/services/appointments'
-import { useAuthStore } from '@/stores/authStore'
 
-import { takePrefetched } from './prefetch'
+import { cachedRange, clearAppointmentsCache, type DateRange, fetchRange } from './rangeCache'
 import { mergeSlot, resolveStatus } from './status'
+
+export { clearAppointmentsCache, type DateRange, RANGE_FRESH_MS } from './rangeCache'
 
 /** An appointment on screen; `optimistic` while the server hasn't confirmed the latest change. */
 export type CalendarAppointment = Appointment & { optimistic?: boolean }
-
-export type DateRange = { from: string; to: string }
 
 /** Names shown optimistically when the patient / doctor changes (the server echoes the real ones). */
 export type AppointmentDisplay = {
@@ -37,41 +35,8 @@ const TEMP_PREFIX = 'tmp-'
 export const isTempId = (id: string) => id.startsWith(TEMP_PREFIX)
 
 /**
- * The last server answer per visible range, kept across visits to the calendar: going back to a
- * week (or to the page) shows it at once, then reloads it in the background unless it is only
- * seconds old. Any change made from the calendar clears it, so a cached week never hides an edit.
- */
-const rangeCache = new Map<string, { data: Appointment[]; at: number }>()
-/** Ranges kept (oldest dropped first) — a few weeks of back-and-forth. */
-const RANGE_CACHE_LIMIT = 12
-/** A cached range younger than this is shown without reloading. */
-export const RANGE_FRESH_MS = 30_000
-/** Bumped by every clear, so a load started before a change doesn't cache pre-change data. */
-let cacheEpoch = 0
-
-const cacheKey = (range: DateRange) => `${range.from}/${range.to}`
-
-function rememberRange(range: DateRange, data: Appointment[]) {
-  const key = cacheKey(range)
-  rangeCache.delete(key)
-  rangeCache.set(key, { data, at: Date.now() })
-  if (rangeCache.size > RANGE_CACHE_LIMIT) rangeCache.delete(rangeCache.keys().next().value!)
-}
-
-/** Drops every cached range (after a change; tests reset it between cases). */
-export function clearAppointmentsCache() {
-  rangeCache.clear()
-  cacheEpoch++
-}
-
-// Signing out drops every cached API response (the query cache) so none of it reaches the next
-// user; this cache lives outside it, so it goes too.
-useAuthStore.subscribe((state, previous) => {
-  if (previous.user && !state.user) clearAppointmentsCache()
-})
-
-/**
- * Appointments of the visible range + optimistic create / update / delete.
+ * Appointments of the visible range + optimistic create / update / delete. Ranges are loaded and
+ * remembered through `rangeCache` (the app's query cache); this hook owns what is on screen.
  *
  * Every mutation changes the screen first (status included, via the same rule as the server),
  * then calls the API: success swaps in the server's copy, failure rolls back only that
@@ -104,21 +69,25 @@ export function useAppointments() {
     setItems(itemsRef.current)
   }, [])
 
-  const begin = (id: string) => {
+  // Refs only (and the stable `commit`): these never change between renders.
+  const begin = useCallback((id: string) => {
     const op = ++seq.current
     latestOp.current.set(id, op)
     inFlight.current.set(id, (inFlight.current.get(id) ?? 0) + 1)
     return op
-  }
-  const end = (id: string) => {
+  }, [])
+  const end = useCallback((id: string) => {
     const left = (inFlight.current.get(id) ?? 1) - 1
     if (left > 0) inFlight.current.set(id, left)
     else inFlight.current.delete(id)
-  }
-  const isLatest = (id: string, op: number) => latestOp.current.get(id) === op
+  }, [])
+  const isLatest = useCallback((id: string, op: number) => latestOp.current.get(id) === op, [])
 
-  const replaceItem = (id: string, next: CalendarAppointment) =>
-    commit((list) => list.map((a) => (a.id === id ? next : a)))
+  const replaceItem = useCallback(
+    (id: string, next: CalendarAppointment) =>
+      commit((list) => list.map((a) => (a.id === id ? next : a))),
+    [commit],
+  )
 
   /** Puts a server answer for the range on screen, keeping local changes still in flight. */
   const show = useCallback(
@@ -151,12 +120,12 @@ export function useAppointments() {
       const ticket = ++loadTicket.current
 
       // A range seen before shows at once; a fresh one needs no request at all.
-      const cached = force ? undefined : rangeCache.get(cacheKey(target))
-      const fromCache = cached !== undefined
+      const cached = force ? null : cachedRange(target)
+      const fromCache = cached !== null
       if (cached) {
         show(cached.data)
         setStatus('ready')
-        if (Date.now() - cached.at < RANGE_FRESH_MS) {
+        if (cached.isFresh) {
           loading.current = false
           return
         }
@@ -165,10 +134,9 @@ export function useAppointments() {
 
       loading.current = true
       if (!silent) setStatus('loading')
-      const epoch = cacheEpoch
       try {
-        const data = await (takePrefetched(target) ?? listAppointments(target))
-        if (epoch === cacheEpoch) rememberRange(target, data)
+        // Shares the route loader's prefetch of this range when it is still on its way.
+        const data = await fetchRange(target)
         if (ticket !== loadTicket.current) return
         show(data)
         setStatus('ready')
@@ -245,8 +213,7 @@ export function useAppointments() {
         toastError(error, 'appointments.toast.createFailed')
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- refs + stable commit
-    [commit, toastError],
+    [commit, replaceItem, toastError],
   )
 
   const update = useCallback(
@@ -291,8 +258,7 @@ export function useAppointments() {
         end(id)
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- refs + stable commit
-    [commit, toastError],
+    [begin, end, isLatest, replaceItem, toastError],
   )
 
   const remove = useCallback(
@@ -324,7 +290,7 @@ export function useAppointments() {
       }
     },
 
-    [commit, toastError],
+    [begin, commit, end, isLatest, toastError],
   )
 
   return { items, status, range, showRange, reload, create, update, remove }

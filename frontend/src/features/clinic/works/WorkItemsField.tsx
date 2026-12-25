@@ -36,6 +36,9 @@ import {
   savedTeethOf,
 } from './workItems'
 
+/** Visible above each input when narrow; in the wide layout the column headers say it. */
+const rowLabel = 'text-xs font-normal text-muted-foreground @lg/items:sr-only'
+
 type WorkItemsFieldProps = {
   /** Prefix of the inputs' ids (one field per form). */
   id: string
@@ -127,11 +130,15 @@ export function WorkItemsField({
       : null
 
   return (
-    <fieldset className="@container/items flex flex-col gap-2" aria-invalid={Boolean(error) || undefined}>
+    <fieldset
+      className="@container/items flex flex-col gap-2"
+      aria-invalid={Boolean(error) || undefined}
+    >
       <legend className="mb-2 text-sm font-medium">{t('works.items.label')}</legend>
       <div className="hidden grid-cols-[minmax(0,1fr)_2.25rem_4.5rem_6.5rem_2rem] gap-2 text-xs text-muted-foreground @lg/items:grid">
         <span>{t('works.category')}</span>
-        <span className="sr-only">{t('teeth.title')}</span>
+        {/* The teeth column: no header (the tooth button names itself); keeps the column. */}
+        <span aria-hidden />
         <span>{t('works.items.quantity')}</span>
         <span>{t('works.items.unitPrice')}</span>
       </div>
@@ -151,14 +158,35 @@ export function WorkItemsField({
           // Hidden for categories without teeth, unless an old item kept some.
           const takesTeeth =
             category !== undefined && (category.toothSelection !== 'NONE' || draft.teeth.length > 0)
+          const hasTeethButton = takesTeeth && name !== undefined
           const isMissingTeeth = needsTeeth(draft, category)
           const quantityFromTeeth = isQuantityFromTeeth(draft, category)
           return (
-            <li key={draft.key} className="flex flex-col gap-1">
-              {/* Narrow (phones, the appointment panel): the category on its own line, then teeth · quantity · price · remove. */}
-              <div className="grid grid-cols-[2.25rem_minmax(0,1fr)_minmax(0,1.4fr)_2rem] items-start gap-2 @lg/items:grid-cols-[minmax(0,1fr)_2.25rem_4.5rem_6.5rem_2rem]">
-                <div className="col-span-4 min-w-0 @lg/items:col-span-1">
-                  <FieldLabel htmlFor={`${rowId}-category`} className="sr-only">
+            <li
+              key={draft.key}
+              className="flex flex-col gap-2 rounded-lg border bg-muted/20 p-3 @lg/items:gap-1 @lg/items:border-0 @lg/items:bg-transparent @lg/items:p-0"
+            >
+              {/*
+               * Narrow (phones, the appointment panel): a card — the work and its remove button,
+               * then teeth · quantity · price, each with its label. Wide: one line under the
+               * column headers. The remove button is placed explicitly so both orders hold.
+               */}
+              <div
+                className={cn(
+                  'grid items-end gap-x-2 gap-y-3 @lg/items:grid-cols-[minmax(0,1fr)_2.25rem_4.5rem_6.5rem_2rem] @lg/items:gap-y-2',
+                  // Without a tooth button, quantity starts under the work (no empty column).
+                  hasTeethButton
+                    ? 'grid-cols-[auto_minmax(0,1fr)_minmax(0,1.4fr)_2rem]'
+                    : 'grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_2rem]',
+                )}
+              >
+                <div
+                  className={cn(
+                    'flex min-w-0 flex-col gap-1 @lg/items:col-span-1',
+                    hasTeethButton ? 'col-span-3' : 'col-span-2',
+                  )}
+                >
+                  <FieldLabel htmlFor={`${rowId}-category`} className={rowLabel}>
                     {t('works.category')}
                   </FieldLabel>
                   <Select
@@ -182,32 +210,38 @@ export function WorkItemsField({
                     </SelectContent>
                   </Select>
                 </div>
-                {takesTeeth && name ? (
-                  <Button
-                    type="button"
-                    variant={draft.teeth.length > 0 ? 'secondary' : 'outline'}
-                    size="icon"
-                    className={cn(
-                      'relative',
-                      isMissingTeeth && 'border-destructive text-destructive',
-                    )}
-                    aria-label={t('teeth.open', { name })}
-                    title={t('teeth.open', { name })}
-                    data-testid={`${rowId}-teeth`}
-                    onClick={() => setTeethFor(draft.key)}
-                  >
-                    <ToothIcon aria-hidden />
-                    {draft.teeth.length > 0 ? (
-                      <span className="absolute -end-1.5 -top-1.5 rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground tabular-nums">
-                        {draft.teeth.length}
-                      </span>
-                    ) : null}
-                  </Button>
+                {hasTeethButton ? (
+                  <div className="flex flex-col gap-1">
+                    <span aria-hidden className={rowLabel}>
+                      {t('teeth.teethLabel')}
+                    </span>
+                    <Button
+                      type="button"
+                      variant={draft.teeth.length > 0 ? 'secondary' : 'outline'}
+                      size="icon"
+                      className={cn(
+                        'relative',
+                        isMissingTeeth && 'border-destructive text-destructive',
+                      )}
+                      aria-label={t('teeth.open', { name })}
+                      title={t('teeth.open', { name })}
+                      data-testid={`${rowId}-teeth`}
+                      onClick={() => setTeethFor(draft.key)}
+                    >
+                      <ToothIcon aria-hidden />
+                      {draft.teeth.length > 0 ? (
+                        <span className="absolute -end-1.5 -top-1.5 rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground tabular-nums">
+                          {draft.teeth.length}
+                        </span>
+                      ) : null}
+                    </Button>
+                  </div>
                 ) : (
-                  <span />
+                  // Keeps the wide layout's teeth column; takes no cell when narrow.
+                  <span className="hidden @lg/items:block" />
                 )}
-                <div>
-                  <FieldLabel htmlFor={`${rowId}-quantity`} className="sr-only">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <FieldLabel htmlFor={`${rowId}-quantity`} className={rowLabel}>
                     {t('works.items.quantity')}
                   </FieldLabel>
                   <Input
@@ -223,8 +257,8 @@ export function WorkItemsField({
                     onChange={(e) => update(draft.key, { quantity: e.target.value })}
                   />
                 </div>
-                <div>
-                  <FieldLabel htmlFor={`${rowId}-price`} className="sr-only">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <FieldLabel htmlFor={`${rowId}-price`} className={rowLabel}>
                     {t('works.items.unitPrice')}
                   </FieldLabel>
                   <Input
@@ -240,6 +274,10 @@ export function WorkItemsField({
                   type="button"
                   variant="ghost"
                   size="icon"
+                  className={cn(
+                    'row-start-1 text-muted-foreground hover:text-destructive @lg/items:col-start-5',
+                    hasTeethButton ? 'col-start-4' : 'col-start-3',
+                  )}
                   aria-label={
                     name ? t('works.items.remove', { name }) : t('works.items.removeEmpty')
                   }
@@ -279,7 +317,7 @@ export function WorkItemsField({
         </Button>
         <p className="text-sm">
           <span className="text-muted-foreground">{t('works.items.total')}: </span>
-          <span className="font-medium" data-testid={`${id}-total`}>
+          <span className="text-base font-semibold tabular-nums" data-testid={`${id}-total`}>
             {money(draftsTotal(value))}
           </span>
         </p>

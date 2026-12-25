@@ -1,8 +1,10 @@
 import type {
+  PatientTeeth,
   PaymentInput,
   PaymentResult,
   PaymentsPage,
   PaymentUpdate,
+  ToothHistoryPage,
   Work,
   WorkBalance,
   WorkInput,
@@ -13,13 +15,16 @@ import type {
 import { apiRequest } from './api'
 import { toQueryString, withId } from './url'
 
+export type { ToothHistoryEntry } from '@shared/teeth'
 export type {
+  PatientTeeth,
   Payment,
   PaymentInput,
   PaymentResult,
   PaymentsPage,
   PaymentType,
   PaymentUpdate,
+  ToothHistoryPage,
   Work,
   WorkBalance,
   WorkInput,
@@ -73,6 +78,21 @@ export function updateWork(id: string, input: Partial<WorkInput>) {
 
 export function deleteWork(id: string) {
   return apiRequest<void>(workUrl(id), { method: 'DELETE' })
+}
+
+/** The patient's teeth that have any treatment recorded. */
+export function getPatientTeeth(patientId: string, signal?: AbortSignal) {
+  return apiRequest<PatientTeeth>(`${BASE}/teeth?${toQueryString({ patientId })}`, { signal })
+}
+
+/** Every treatment of one tooth of the patient, newest first. */
+export function listToothHistory(
+  params: { patientId: string; tooth: string; page: number; limit: number },
+  signal?: AbortSignal,
+) {
+  return apiRequest<ToothHistoryPage>(`${BASE}/teeth/history?${toQueryString(params)}`, {
+    signal,
+  })
 }
 
 export function listPayments(

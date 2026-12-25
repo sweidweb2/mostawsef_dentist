@@ -22,6 +22,7 @@ import type { PatientOption } from '@/services/appointments'
 import { createWork, deleteWork, updateWork, type Work, type WorkInput } from '@/services/works'
 
 import { PatientPicker } from '../appointments/PatientPicker'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FormDialogFooter } from '../components/FormDialogFooter'
 import { useDoctors } from '../doctors/useDoctors'
 import { useDialogAction } from '../hooks/useDialogAction'
@@ -65,6 +66,8 @@ export function WorkDialog({ state, onClose, onSaved, onDeleted }: WorkDialogPro
   const [doctorId, setDoctorId] = useState('')
   const [items, setItems] = useState<ItemDraft[]>([])
   const [errors, setErrors] = useState<FieldErrors<FormField>>({})
+  /** A save that changes the total of a work with payments, waiting for confirmation. */
+  const [pending, setPending] = useState<WorkInput | null>(null)
   const { isBusy, run } = useDialogAction(onClose, state)
 
   useEffect(() => {
@@ -75,6 +78,7 @@ export function WorkDialog({ state, onClose, onSaved, onDeleted }: WorkDialogPro
     setDoctorId(work?.doctorId ?? '')
     setItems(work ? draftsOf(work) : [emptyItem()])
     setErrors({})
+    setPending(null)
   }, [state])
 
   if (!state) return <Dialog open={false} />
@@ -89,7 +93,7 @@ export function WorkDialog({ state, onClose, onSaved, onDeleted }: WorkDialogPro
   function submit(event: FormEvent) {
     event.preventDefault()
     const parsed = parseForm(formSchema(t), { patient, doctorId })
-    const parsedItems = parseItems(items, t)
+    const parsedItems = parseItems(items, t, categories)
     const itemsError = 'error' in parsedItems ? parsedItems.error : undefined
     if (!parsed.success || itemsError) {
       setErrors({ ...(parsed.success ? {} : parsed.fieldErrors), items: itemsError })
@@ -101,6 +105,16 @@ export function WorkDialog({ state, onClose, onSaved, onDeleted }: WorkDialogPro
       doctorId: parsed.data.doctorId,
       items: parsedItems.items,
     }
+    // Money already taken: show what the new total does to the balance before saving.
+    if (editing && editing.paymentCount > 0 && draftsTotal(items) !== editing.total) {
+      setPending(input)
+      return
+    }
+    save(input)
+  }
+
+  function save(input: WorkInput) {
+    setPending(null)
     void run(async () => {
       const saved = editing ? await updateWork(editing.id, input) : await createWork(input)
       syncCache(saved)
@@ -176,6 +190,7 @@ export function WorkDialog({ state, onClose, onSaved, onDeleted }: WorkDialogPro
               value={items}
               onChange={setItems}
               categories={categories}
+              patientId={patient?.id}
               error={errors.items}
             />
             {isBelowPaid ? (
@@ -197,6 +212,34 @@ export function WorkDialog({ state, onClose, onSaved, onDeleted }: WorkDialogPro
           />
         </Form>
       </DialogContent>
+
+      {editing ? (
+        <ConfirmDialog
+          open={pending !== null}
+          title={t('works.totalChange.title')}
+          description={
+            <dl className="grid grid-cols-[auto_auto] justify-start gap-x-4 gap-y-1 tabular-nums">
+              <dt>{t('works.totalChange.oldTotal')}</dt>
+              <dd>{formatPrice(editing.total, intl)}</dd>
+              <dt>{t('works.totalChange.newTotal')}</dt>
+              <dd className="font-medium text-foreground">
+                {formatPrice(draftsTotal(items), intl)}
+              </dd>
+              <dt>{t('works.paid')}</dt>
+              <dd>{formatPrice(editing.paid, intl)}</dd>
+              <dt>
+                {draftsTotal(items) < editing.paid ? t('works.refundDue') : t('works.leftToPay')}
+              </dt>
+              <dd className="font-medium text-foreground">
+                {formatPrice(Math.abs(draftsTotal(items) - editing.paid), intl)}
+              </dd>
+            </dl>
+          }
+          confirmLabel={t('works.totalChange.confirm')}
+          onConfirm={() => pending && save(pending)}
+          onCancel={() => setPending(null)}
+        />
+      ) : null}
     </Dialog>
   )
 }

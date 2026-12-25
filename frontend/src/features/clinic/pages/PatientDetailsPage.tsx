@@ -43,6 +43,7 @@ import { PatientVisitsTable } from '../patients/PatientVisitsTable'
 import { useDoctorOptions } from '../patients/useDoctorOptions'
 import { formatPrice } from '../settings/price'
 import { dateSortOptions } from '../sortOptions'
+import { PatientTeeth } from '../teeth/PatientTeeth'
 import { BALANCE_TONE, patientBalanceOf } from '../works/balance'
 import { PatientBalanceBadges } from '../works/PatientBalanceBadges'
 import { PatientWorks } from '../works/PatientWorks'
@@ -137,6 +138,7 @@ export function PatientDetailsPage() {
         {patient.isError ? null : (
           <>
             <PatientWorks patientId={patientId} patient={details} />
+            <PatientTeeth patientId={patientId} patient={details} />
             <PatientVisits patientId={patientId} />
           </>
         )}

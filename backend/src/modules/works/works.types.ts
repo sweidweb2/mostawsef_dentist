@@ -1,5 +1,18 @@
 export { MAX_MONEY } from '../../../../shared/src/money.js'
 export type {
+  ChartType,
+  ItemTeethRefusal,
+  SavedItemTeeth,
+  ToothHistoryEntry,
+  ToothSettings,
+} from '../../../../shared/src/teeth.js'
+export {
+  CHART_TYPES,
+  MAX_ITEM_TEETH,
+  resolveItemTeeth,
+  TOOTH_CODE_PATTERN,
+} from '../../../../shared/src/teeth.js'
+export type {
   Payment,
   PaymentChange,
   PaymentInput,
@@ -16,6 +29,7 @@ export type {
   WorkSort,
   WorksPage,
 } from '../../../../shared/src/works.js'
+export type { PatientTeeth, ToothHistoryPage } from '../../../../shared/src/works.js'
 export {
   balanceOf,
   itemsTotal,

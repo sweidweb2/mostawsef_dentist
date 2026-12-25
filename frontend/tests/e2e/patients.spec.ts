@@ -62,7 +62,9 @@ const works: Work[] = [
       {
         id: 'i-c1',
         workCategoryId: 'c1',
-        workCategory: { id: 'c1', name: 'Filling' },
+        workCategory: { id: 'c1', name: 'Filling', chartColor: null },
+        chartType: null,
+        teeth: [],
         price: 100,
         quantity: 1,
         amount: 100,
@@ -86,7 +88,9 @@ const works: Work[] = [
       {
         id: 'i-c2',
         workCategoryId: 'c2',
-        workCategory: { id: 'c2', name: 'Cleaning' },
+        workCategory: { id: 'c2', name: 'Cleaning', chartColor: null },
+        chartType: null,
+        teeth: [],
         price: 50,
         quantity: 1,
         amount: 50,
@@ -134,6 +138,11 @@ async function mockPatientsApi(page: Page) {
     }),
   )
 
+  // The patient's tooth chart: nothing treated.
+  await page.route(/\/api\/v1\/works\/teeth(\?.*)?$/, (route) => {
+    const patientId = new URL(route.request().url()).searchParams.get('patientId')
+    return route.fulfill({ json: { patientId, teeth: [] } })
+  })
   await page.route(/\/api\/v1\/works(\?.*)?$/, (route) => {
     const url = new URL(route.request().url())
     const patientId = url.searchParams.get('patientId')

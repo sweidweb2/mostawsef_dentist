@@ -19,7 +19,7 @@ const baseEnvSchema = z.object({
   JWT_REFRESH_EXPIRES_IN: z.string().min(1).default('7d'),
   JSON_BODY_LIMIT: z.string().min(1).default('100kb'),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(900_000),
-  RATE_LIMIT_MAX: z.coerce.number().int().positive().default(200),
+  RATE_LIMIT_MAX: z.coerce.number().int().positive().default(3000),
   AUTH_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(900_000),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(20),
   AUTH_REFRESH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(300),

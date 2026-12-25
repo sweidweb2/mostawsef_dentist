@@ -26,20 +26,20 @@ enum UserStatus {
 }
 
 model User {
-  id             String         @id @default(cuid())
-  email          String         @unique
-  passwordHash   String
+  id               String         @id @default(cuid())
+  email            String         @unique
+  passwordHash     String
   /// bcrypt hash of the one-time password-recovery code (shown once at setup / recovery).
   recoveryCodeHash String?
-  role           Role           @default(USER)
-  status         UserStatus     @default(ACTIVE)
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
-  profile        Profile?
-  activityLogs   ActivityLog[]
-  resolvedErrors ErrorLog[]     @relation("ErrorLogResolver")
-  refreshTokens  RefreshToken[]
-  backups        Backup[]
+  role             Role           @default(USER)
+  status           UserStatus     @default(ACTIVE)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  profile          Profile?
+  activityLogs     ActivityLog[]
+  resolvedErrors   ErrorLog[]     @relation("ErrorLogResolver")
+  refreshTokens    RefreshToken[]
+  backups          Backup[]
 
   @@map("users")
 }
@@ -201,13 +201,13 @@ model Patient {
 // =============================================================================
 
 model Doctor {
-  id           String        @id @default(cuid())
-  name         String
-  phone        String?
+  id             String          @id @default(cuid())
+  name           String
+  phone          String?
   /// Inactive: kept with its history, but can't be chosen for new appointments or works.
-  isActive     Boolean       @default(true)
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  isActive       Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
   appointments   Appointment[]
   works          Work[]
   calendarBlocks CalendarBlock[]
@@ -299,21 +299,47 @@ model CalendarBlock {
 
 // =============================================================================
 // works — WorkCategory (price list) + Work (a treatment done) + Payment (money paid for a work)
+// A WorkItem may carry teeth (WorkItemTooth); a PER_TOOTH category's quantity is their count.
 // Money is Decimal(12,2), USD. `price` is the category's default; a work's `total` is its own copy.
 // `paid` / `remaining` are cached totals kept by the works service, in the same transaction as
 // every payment write: paid = SUM(PAYMENT amounts) - SUM(REFUND amounts), remaining = total - paid.
 // remaining > 0 → still due · 0 → settled · < 0 → refund due (total lowered after paying).
 // =============================================================================
 
+/// Whether a category's items take teeth on the chart.
+enum ToothSelection {
+  NONE
+  OPTIONAL
+  REQUIRED
+}
+
+/// PER_TOOTH (only with REQUIRED): an item's quantity is its number of teeth.
+enum QuantityMode {
+  MANUAL
+  PER_TOOTH
+}
+
+/// The chart an item's teeth were picked on.
+enum ChartType {
+  ADULT
+  CHILD
+  MIXED
+}
+
 model WorkCategory {
-  id        String     @id @default(cuid())
-  name      String     @unique
-  price     Decimal    @db.Decimal(12, 2)
+  id             String         @id @default(cuid())
+  name           String         @unique
+  price          Decimal        @db.Decimal(12, 2)
   /// Inactive: kept on the works that use it, but can't be chosen for new works.
-  isActive  Boolean    @default(true)
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
-  workItems WorkItem[]
+  isActive       Boolean        @default(true)
+  /// Settings apply to items saved from now on; they never change existing items.
+  toothSelection ToothSelection @default(NONE)
+  quantityMode   QuantityMode   @default(MANUAL)
+  /// `#rrggbb` on the charts; null = the app's default colour.
+  chartColor     String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  workItems      WorkItem[]
 
   @@map("work_categories")
 }
@@ -343,17 +369,32 @@ model Work {
 /// One category on a work. `price` is this work's unit price (copied from the category, then
 /// its own); quantity ≥ 1 (DB check constraints). A category appears at most once per work.
 model WorkItem {
-  id             String       @id @default(cuid())
+  id             String          @id @default(cuid())
   workId         String
   workCategoryId String
-  price          Decimal      @db.Decimal(12, 2)
+  price          Decimal         @db.Decimal(12, 2)
   quantity       Int
-  work           Work         @relation(fields: [workId], references: [id], onDelete: Cascade)
-  workCategory   WorkCategory @relation(fields: [workCategoryId], references: [id], onDelete: Restrict)
+  /// The chart its teeth were picked on; null when it has none.
+  chartType      ChartType?
+  work           Work            @relation(fields: [workId], references: [id], onDelete: Cascade)
+  workCategory   WorkCategory    @relation(fields: [workCategoryId], references: [id], onDelete: Restrict)
+  teeth          WorkItemTooth[]
 
   @@unique([workId, workCategoryId])
   @@index([workCategoryId])
   @@map("work_items")
+}
+
+/// One tooth of a work item, as an FDI code ('11'–'48' adult, '51'–'85' child).
+model WorkItemTooth {
+  id         String   @id @default(cuid())
+  workItemId String
+  toothCode  String
+  workItem   WorkItem @relation(fields: [workItemId], references: [id], onDelete: Cascade)
+
+  @@unique([workItemId, toothCode])
+  @@index([toothCode])
+  @@map("work_item_teeth")
 }
 
 /// PAYMENT = money received from the patient; REFUND = money given back (counts against `paid`).
@@ -377,6 +418,38 @@ model Payment {
   // Accounting: every payment of a day / month / year.
   @@index([paidAt])
   @@map("payments")
+}
+
+// =============================================================================
+// accounting — DoctorSettlement (one doctor's day closed out: total − lab, split doctor / center)
+// Never updated after it is saved, except to void it. At most one active (not voided) settlement
+// per doctor and day: a partial unique index in the migration (Prisma can't declare it).
+// =============================================================================
+
+model DoctorSettlement {
+  id            String    @id @default(cuid())
+  doctorId      String
+  day           DateTime  @db.Date
+  /// The doctor's net that day (received − refunded), read by the API when saving.
+  total         Decimal   @db.Decimal(12, 2)
+  lab           Decimal   @db.Decimal(12, 2)
+  doctorPercent Decimal   @db.Decimal(5, 2)
+  centerPercent Decimal   @db.Decimal(5, 2)
+  doctorAmount  Decimal   @db.Decimal(12, 2)
+  centerAmount  Decimal   @db.Decimal(12, 2)
+  /// `SettlementSnapshot`: the doctor, the day's totals, its works and payments as saved.
+  snapshot      Json
+  /// Sorted `paymentId:type:cents` of the snapshot's payments — compared with the live ones to
+  /// tell that the day changed after saving.
+  paymentsKey   String
+  createdAt     DateTime  @default(now())
+  voidedAt      DateTime?
+  voidReason    String?
+  doctor        Doctor    @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+
+  @@index([day])
+  @@index([doctorId, day])
+  @@map("doctor_settlements")
 }
 
 // =============================================================================
@@ -420,38 +493,6 @@ enum BackupTrigger {
   ON_START
   DAILY
   ON_CLOSE
-// =============================================================================
-// accounting — DoctorSettlement (one doctor's day closed out: total − lab, split doctor / center)
-// Never updated after it is saved, except to void it. At most one active (not voided) settlement
-// per doctor and day: a partial unique index in the migration (Prisma can't declare it).
-// =============================================================================
-
-model DoctorSettlement {
-  id            String    @id @default(cuid())
-  doctorId      String
-  day           DateTime  @db.Date
-  /// The doctor's net that day (received − refunded), read by the API when saving.
-  total         Decimal   @db.Decimal(12, 2)
-  lab           Decimal   @db.Decimal(12, 2)
-  doctorPercent Decimal   @db.Decimal(5, 2)
-  centerPercent Decimal   @db.Decimal(5, 2)
-  doctorAmount  Decimal   @db.Decimal(12, 2)
-  centerAmount  Decimal   @db.Decimal(12, 2)
-  /// `SettlementSnapshot`: the doctor, the day's totals, its works and payments as saved.
-  snapshot      Json
-  /// Sorted `paymentId:type:cents` of the snapshot's payments — compared with the live ones to
-  /// tell that the day changed after saving.
-  paymentsKey   String
-  createdAt     DateTime  @default(now())
-  voidedAt      DateTime?
-  voidReason    String?
-  doctor        Doctor    @relation(fields: [doctorId], references: [id], onDelete: Restrict)
-
-  @@index([day])
-  @@index([doctorId, day])
-  @@map("doctor_settlements")
-}
-
   BEFORE_RESTORE
 }
 

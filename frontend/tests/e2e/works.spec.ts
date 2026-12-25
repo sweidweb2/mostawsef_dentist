@@ -26,8 +26,28 @@ const patients = {
 }
 const doctor = { id: 'd1', name: 'Dr. Sami' }
 const categories = [
-  { id: 'c1', name: 'Filling', price: 100, isActive: true, createdAt: '', updatedAt: '' },
-  { id: 'c2', name: 'Cleaning', price: 30.5, isActive: true, createdAt: '', updatedAt: '' },
+  {
+    id: 'c1',
+    name: 'Filling',
+    price: 100,
+    isActive: true,
+    toothSelection: 'NONE' as const,
+    quantityMode: 'MANUAL' as const,
+    chartColor: null,
+    createdAt: '',
+    updatedAt: '',
+  },
+  {
+    id: 'c2',
+    name: 'Cleaning',
+    price: 30.5,
+    isActive: true,
+    toothSelection: 'NONE' as const,
+    quantityMode: 'MANUAL' as const,
+    chartColor: null,
+    createdAt: '',
+    updatedAt: '',
+  },
 ]
 
 type Store = { works: Work[]; payments: Payment[] }
@@ -84,7 +104,9 @@ function workOf(
       return {
         id: `${id}-i${i}`,
         workCategoryId: category.id,
-        workCategory: { id: category.id, name: category.name },
+        workCategory: { id: category.id, name: category.name, chartColor: null },
+        chartType: null,
+        teeth: [],
         price: item.price,
         quantity: item.quantity,
         amount: itemsTotal([item]),
@@ -503,6 +525,12 @@ test.describe('clinic: works', () => {
     // A work with payments can't be deleted.
     await expect(edit.getByRole('button', { name: 'Delete' })).toHaveCount(0)
     await edit.getByRole('button', { name: 'Save' }).click()
+    // Money was taken: the new total and what it leaves are shown before saving.
+    const confirm = page.getByRole('alertdialog', { name: 'Change the total of a paid work?' })
+    await expect(confirm).toContainText('$30.50')
+    await expect(confirm).toContainText('$20')
+    await expect(confirm).toContainText('Refund due')
+    await confirm.getByRole('button', { name: 'Save the new total' }).click()
 
     await expect(sheet(page)).toContainText('Refund due')
     await expect(sheet(page)).toContainText('$10.50')
@@ -589,8 +617,9 @@ test.describe('clinic: works', () => {
         patientId: 'p1',
         doctorId: 'd1',
         items: [
-          { workCategoryId: 'c1', price: 100, quantity: 2 },
-          { workCategoryId: 'c2', price: 25, quantity: 1 },
+          // Teeth are always sent (none here): what the form shows is what is saved.
+          { workCategoryId: 'c1', price: 100, quantity: 2, chartType: null, teeth: [] },
+          { workCategoryId: 'c2', price: 25, quantity: 1, chartType: null, teeth: [] },
         ],
       },
     ])

@@ -1,4 +1,5 @@
 import type { Page } from './page.js'
+import type { ChartType, ToothHistoryEntry } from './teeth.js'
 
 /**
  * Works (treatments) and their payments. Money is USD with two decimals, sent as numbers.
@@ -18,11 +19,16 @@ export type WorkSort = (typeof WORK_SORTS)[number]
 export type WorkItem = {
   id: string
   workCategoryId: string
-  workCategory: { id: string; name: string }
+  /** `chartColor`: the category's colour on the tooth charts (null = default). */
+  workCategory: { id: string; name: string; chartColor: string | null }
   price: number
   quantity: number
   /** `price × quantity`. */
   amount: number
+  /** The chart the teeth were picked on; null when the item has no teeth. */
+  chartType: ChartType | null
+  /** FDI codes (`'16'`, `'55'`), sorted; empty when none. */
+  teeth: string[]
 }
 
 export type Work = {
@@ -52,7 +58,15 @@ export type Work = {
 export type WorkItemInput = {
   workCategoryId: string
   price: number
+  /** PER_TOOTH categories: the API sets it to the number of teeth. */
   quantity: number
+  /** Needed with teeth; ignored without (stored as null). */
+  chartType?: ChartType | null
+  /**
+   * The item's teeth. Absent keeps what an edited item already has (matched by its category);
+   * `[]` clears them.
+   */
+  teeth?: string[]
 }
 
 /** Fields written by create/update. An update with `items` replaces the whole list. */
@@ -72,6 +86,12 @@ export function itemsTotal(items: readonly { price: number; quantity: number }[]
 }
 
 export type WorksPage = Page<Work>
+
+/** One tooth's treatments for a patient, newest first. */
+export type ToothHistoryPage = Page<ToothHistoryEntry>
+
+/** The patient's teeth that have any treatment recorded, sorted. */
+export type PatientTeeth = { patientId: string; teeth: string[] }
 
 /** PAYMENT = money received from the patient; REFUND = money given back to them. */
 export const PAYMENT_TYPES = ['PAYMENT', 'REFUND'] as const

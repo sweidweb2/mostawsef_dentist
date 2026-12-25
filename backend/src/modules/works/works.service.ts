@@ -9,6 +9,7 @@ import {
 import type {
   PaymentWrite,
   PaymentWriteResult,
+  StoredItem,
   WorkRefs,
   WorksRepository,
 } from './works.repository.js'
@@ -17,15 +18,23 @@ import type {
   CreateWorkBody,
   ListPaymentsQuery,
   ListWorksQuery,
+  PatientTeethQuery,
+  ToothHistoryQuery,
   UpdatePaymentBody,
   UpdateWorkBody,
 } from './works.schema.js'
 import {
+  type ItemTeethRefusal,
+  type PatientTeeth,
   paymentChangeRefusal,
   type PaymentRefusal,
   type PaymentResult,
   type PaymentsPage,
+  resolveItemTeeth,
+  type ToothHistoryPage,
+  type ToothSettings,
   type Work,
+  type WorkItemInput,
   type WorksPage,
 } from './works.types.js'
 
@@ -43,6 +52,47 @@ export type WorksService = {
     input: UpdatePaymentBody,
   ) => Promise<PaymentResult>
   removePayment: (workId: string, paymentId: string) => Promise<PaymentResult>
+  toothHistory: (query: ToothHistoryQuery) => Promise<ToothHistoryPage>
+  patientTeeth: (query: PatientTeethQuery) => Promise<PatientTeeth>
+}
+
+/** HTTP message for each way an item's teeth can be refused (`resolveItemTeeth`). */
+export const TEETH_REFUSALS: Record<ItemTeethRefusal, string> = {
+  'invalid-code': 'Not a valid tooth code',
+  duplicate: 'Each tooth can appear only once',
+  'chart-missing': 'Teeth need the chart they were picked on',
+  'wrong-chart': "A tooth isn't on the item's chart",
+  'teeth-required': 'This work category needs at least one tooth',
+  'teeth-not-allowed': "This work category doesn't take teeth",
+}
+
+/**
+ * The items as they will be stored: teeth checked against each category, PER_TOOTH quantities
+ * set. `current` is the edited work (its items' saved teeth are matched by category).
+ */
+export function resolveItems(
+  items: readonly WorkItemInput[],
+  settings: Record<string, ToothSettings>,
+  current: Pick<Work, 'items'> | null,
+): StoredItem[] | ItemTeethRefusal {
+  const stored: StoredItem[] = []
+  for (const item of items) {
+    const saved = current?.items.find((i) => i.workCategoryId === item.workCategoryId) ?? null
+    const category = settings[item.workCategoryId] ?? {
+      toothSelection: 'NONE',
+      quantityMode: 'MANUAL',
+    }
+    const resolved = resolveItemTeeth(item, category, saved)
+    if (!resolved.ok) return resolved.reason
+    stored.push({
+      workCategoryId: item.workCategoryId,
+      price: item.price,
+      quantity: resolved.quantity,
+      chartType: resolved.chartType,
+      teeth: resolved.teeth,
+    })
+  }
+  return stored
 }
 
 const workNotFound = () => notFound('Work not found', 'WORK_NOT_FOUND')
@@ -92,9 +142,13 @@ export function createWorksService(
   /**
    * Every reference exists, and a newly chosen doctor or category is active. On an edit
    * (`workId`), what the work already has may stay even if it was deactivated since — the work
-   * is read only when something inactive was sent.
+   * is read only when something inactive was sent or its items' saved teeth matter.
+   * Answers the items as they will be stored, teeth checked.
    */
-  const assertRefs = async (input: Partial<CreateWorkBody>, workId?: string) => {
+  const assertRefs = async (
+    input: Partial<CreateWorkBody>,
+    workId?: string,
+  ): Promise<StoredItem[] | undefined> => {
     const refs = await repository.checkRefs({
       patientId: input.patientId,
       doctorId: input.doctorId,
@@ -105,15 +159,31 @@ export function createWorksService(
       const [message, field] = REF_ERRORS[missing]
       throw validationError(message, { field })
     }
-    if (!refs.inactiveDoctor && refs.inactiveCategoryIds.length === 0) return
+    const isInactive = refs.inactiveDoctor || refs.inactiveCategoryIds.length > 0
+    // Saved teeth matter unless every item clears its teeth on a category that takes none.
+    const needsSaved = (input.items ?? []).some(
+      (item) =>
+        item.teeth === undefined ||
+        item.teeth.length > 0 ||
+        (refs.toothSettings[item.workCategoryId]?.toothSelection ?? 'NONE') !== 'NONE',
+    )
+    const needsCurrent = workId !== undefined && (isInactive || needsSaved)
+    const current = needsCurrent ? await repository.findById(workId) : null
+    if (needsCurrent && !current) throw workNotFound()
 
-    const current = workId ? await repository.findById(workId) : null
-    if (workId && !current) throw workNotFound()
-    if (refs.inactiveDoctor && input.doctorId !== current?.doctorId) throw inactiveDoctor()
-    const kept = new Set(current?.items.map((item) => item.workCategoryId))
-    if (refs.inactiveCategoryIds.some((id) => !kept.has(id))) {
-      throw validationError('This work category is inactive', { field: 'items' })
+    if (isInactive) {
+      if (refs.inactiveDoctor && input.doctorId !== current?.doctorId) throw inactiveDoctor()
+      const kept = new Set(current?.items.map((item) => item.workCategoryId))
+      if (refs.inactiveCategoryIds.some((id) => !kept.has(id))) {
+        throw validationError('This work category is inactive', { field: 'items' })
+      }
     }
+    if (!input.items) return undefined
+    const stored = resolveItems(input.items, refs.toothSettings, current)
+    if (typeof stored === 'string') {
+      throw validationError(TEETH_REFUSALS[stored], { field: 'items' })
+    }
+    return stored
   }
 
   const assertNotFuture = (paidAt: string | undefined) => {
@@ -149,16 +219,16 @@ export function createWorksService(
     },
 
     async create(input) {
-      await assertRefs(input)
-      const created = await repository.create(input)
+      const items = (await assertRefs(input))!
+      const created = await repository.create({ ...input, items })
       if (created === 'doctor-inactive') throw inactiveDoctor()
       await audit(ActivityActions.WORK_CREATE, 'work', created.id)
       return created
     },
 
     async update(id, input) {
-      await assertRefs(input, id)
-      const updated = await repository.update(id, input)
+      const items = await assertRefs(input, id)
+      const updated = await repository.update(id, { ...input, items })
       if (updated === 'not-found') throw workNotFound()
       if (updated === 'has-visits') throw hasVisits()
       if (updated === 'doctor-inactive') throw inactiveDoctor()
@@ -188,6 +258,22 @@ export function createWorksService(
         })
       }
       await audit(ActivityActions.WORK_DELETE, 'work', id)
+    },
+
+    async toothHistory(query) {
+      const { items, total } = await repository.findToothHistory(
+        query.patientId,
+        query.tooth,
+        query.page,
+        query.limit,
+      )
+      return toPage(items, total, query)
+    },
+
+    async patientTeeth(query) {
+      const teeth = await repository.findPatientTeeth(query.patientId)
+      if (!teeth) throw notFound('Patient not found', 'PATIENT_NOT_FOUND')
+      return teeth
     },
 
     async listPayments(workId, query) {

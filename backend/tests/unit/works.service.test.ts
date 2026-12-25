@@ -34,10 +34,12 @@ const work: Work = {
     {
       id: 'i1',
       workCategoryId: 'c1',
-      workCategory: { id: 'c1', name: 'Filling' },
+      workCategory: { id: 'c1', name: 'Filling', chartColor: null },
       price: 100,
       quantity: 1,
       amount: 100,
+      chartType: null,
+      teeth: [],
     },
   ],
   createdAt: 'x',
@@ -66,11 +68,18 @@ function fakeRepository(overrides: Partial<WorksRepository> = {}): WorksReposito
   return {
     findPage: async () => ({ items: [], total: 0 }),
     findById: async (id) => (id === 'w1' ? work : null),
-    checkRefs: async () => ({ missing: [], inactiveDoctor: false, inactiveCategoryIds: [] }),
+    checkRefs: async () => ({
+      missing: [],
+      inactiveDoctor: false,
+      inactiveCategoryIds: [],
+      toothSettings: {},
+    }),
     create: async () => work,
     update: async (id) => (id === 'w1' ? work : 'not-found'),
     delete: async () => ({ unlinkedAppointmentIds: [] }),
     findPaymentsPage: async () => ({ items: [], total: 0 }),
+    findToothHistory: async () => ({ items: [], total: 0 }),
+    findPatientTeeth: async (patientId) => ({ patientId, teeth: [] }),
     writePayment: ruleWrite({ total: 100, paid: 40 }),
     ...overrides,
   }
@@ -261,6 +270,7 @@ describe('works service', () => {
           missing: ['doctorId'],
           inactiveDoctor: false,
           inactiveCategoryIds: [],
+          toothSettings: {},
         }),
       }),
       undefined,
@@ -288,6 +298,7 @@ describe('works service', () => {
           missing: [],
           inactiveDoctor: refs.doctorId === 'd1',
           inactiveCategoryIds: (refs.workCategoryIds ?? []).filter((id) => inactive.has(id)),
+          toothSettings: {},
         }),
       }),
       undefined,
@@ -308,9 +319,9 @@ describe('works service', () => {
     expect(await failureOf(service.update('w1', { doctorId: 'd1', items: [item('c1')] }))).toBe(
       null,
     )
-    // Nothing inactive sent: the work isn't read before the update.
+    // Nothing inactive sent and no saved teeth that matter: the work isn't read first.
     findById.mockClear()
-    await service.update('w1', { doctorId: 'd2', items: [item('c2')] })
+    await service.update('w1', { doctorId: 'd2', items: [{ ...item('c2'), teeth: [] }] })
     expect(findById).not.toHaveBeenCalled()
   })
 

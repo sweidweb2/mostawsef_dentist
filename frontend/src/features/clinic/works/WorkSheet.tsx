@@ -32,6 +32,9 @@ import { deletePayment, getWork, listPayments, type Payment, type Work } from '@
 import { patientPath } from '../paths'
 import { formatDateKey, formatTimestampDay } from '../patients/format'
 import { formatPrice } from '../settings/price'
+import { itemColors } from '../teeth/toothColors'
+import { teethList } from '../teeth/toothNames'
+import { ItemTeethButton, WorkTeethOverview } from '../teeth/WorkTeeth'
 import { BALANCE_TONE } from './balance'
 import { PaymentForm } from './PaymentForm'
 import { useWorkCache } from './useWorkCache'
@@ -138,6 +141,8 @@ function WorkSheetBody({ workId, onEdit }: { workId: string; onEdit: (work: Work
 
             <ItemsList work={data} />
 
+            <WorkTeethOverview work={data} />
+
             <MoneySummary work={data} />
 
             <Button variant="outline" className="w-fit" onClick={() => onEdit(data)}>
@@ -199,6 +204,7 @@ function WorkSheetSkeleton() {
 function ItemsList({ work }: { work: Work }) {
   const { t, intl } = useI18n()
   const money = (n: number) => formatPrice(n, intl)
+  const colors = itemColors(work)
   return (
     <ul
       aria-label={t('works.items.label')}
@@ -213,8 +219,21 @@ function ItemsList({ work }: { work: Work }) {
                 {item.quantity} × {money(item.price)}
               </bdi>
             </span>
+            {item.teeth.length > 0 ? (
+              <span className="block text-xs text-muted-foreground">
+                {t('teeth.teethLabel')}:{' '}
+                <bdi dir="ltr" className="tabular-nums">
+                  {teethList(item.teeth)}
+                </bdi>
+              </span>
+            ) : null}
           </span>
-          <span className="font-medium tabular-nums">{money(item.amount)}</span>
+          <span className="flex shrink-0 items-center gap-1">
+            {item.teeth.length > 0 ? (
+              <ItemTeethButton item={item} color={colors.get(item.id)} />
+            ) : null}
+            <span className="font-medium tabular-nums">{money(item.amount)}</span>
+          </span>
         </li>
       ))}
     </ul>

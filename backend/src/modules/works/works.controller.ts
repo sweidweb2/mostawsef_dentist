@@ -7,6 +7,8 @@ import type {
   CreateWorkBody,
   ListPaymentsQuery,
   ListWorksQuery,
+  PatientTeethQuery,
+  ToothHistoryQuery,
   UpdatePaymentBody,
   UpdateWorkBody,
 } from './works.schema.js'
@@ -19,6 +21,12 @@ export function createWorksController(service: WorksService) {
   return {
     async list(req: Req<{ query: ListWorksQuery }>, res: Response) {
       res.status(200).json(await service.list(req.query))
+    },
+    async patientTeeth(req: Req<{ query: PatientTeethQuery }>, res: Response) {
+      res.status(200).json(await service.patientTeeth(req.query))
+    },
+    async toothHistory(req: Req<{ query: ToothHistoryQuery }>, res: Response) {
+      res.status(200).json(await service.toothHistory(req.query))
     },
     async getById(req: Req<{ params: IdParams }>, res: Response) {
       res.status(200).json(await service.getById(req.params.id))

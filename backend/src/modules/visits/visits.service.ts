@@ -1,6 +1,6 @@
 import { conflict, notFound, validationError } from '../../errors/app-error.js'
 import { ActivityActions, type ActivityLogger } from '../activity-logs/index.js'
-import { PAYMENT_REFUSALS } from '../works/index.js'
+import { PAYMENT_REFUSALS, resolveItems, TEETH_REFUSALS } from '../works/index.js'
 import type { LinkResult, VisitPlan, VisitsRepository } from './visits.repository.js'
 import type { CreateVisitBody } from './visits.schema.js'
 import {
@@ -53,6 +53,8 @@ function finish(result: LinkResult): Extract<LinkResult, { status: 'ok' }> {
       throw validationError('Work category not found', { field: 'newWork.items' })
     case 'category-inactive':
       throw validationError('This work category is inactive', { field: 'newWork.items' })
+    case 'teeth-refused':
+      throw validationError(TEETH_REFUSALS[result.reason], { field: 'newWork.items' })
     case 'payment-refused':
       throw conflict(...PAYMENT_REFUSALS[result.reason])
   }
@@ -84,6 +86,8 @@ export function createVisitsService(
         await repository.link(appointmentId, plan, {
           visit: visitRefusal,
           payment: paymentChangeRefusal,
+          // A new work: no saved teeth to keep.
+          items: (items, settings) => resolveItems(items, settings, null),
         }),
       )
 

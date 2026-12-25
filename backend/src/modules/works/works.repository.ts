@@ -4,6 +4,8 @@ import { lockActiveDoctor } from '../doctors/index.js'
 import type { ListWorksQuery } from './works.schema.js'
 import {
   balanceOf,
+  type ChartType,
+  type PatientTeeth,
   type Payment,
   type PaymentChange,
   type PaymentInput,
@@ -11,6 +13,8 @@ import {
   type PaymentType,
   type PaymentUpdate,
   toCents,
+  type ToothHistoryEntry,
+  type ToothSettings,
   type Work,
   type WorkBalance,
   type WorkInput,
@@ -25,7 +29,11 @@ export const workInclude = {
   doctor: { select: { id: true, name: true } },
   // cuid ids grow with time: the order the items were added.
   items: {
-    include: { workCategory: { select: { id: true, name: true } } },
+    include: {
+      workCategory: { select: { id: true, name: true, chartColor: true } },
+      // Two-digit codes: text order is the FDI order.
+      teeth: { select: { toothCode: true }, orderBy: { toothCode: 'asc' } },
+    },
     orderBy: { id: 'asc' },
   },
   // Payment and refund rows: a fully refunded work (net paid 0) still has them.
@@ -54,6 +62,8 @@ export const toWork = (row: WorkRow): Work => {
       price: item.price.toNumber(),
       quantity: item.quantity,
       amount: (cents(item.price) * item.quantity) / 100,
+      chartType: item.chartType,
+      teeth: item.teeth.map((tooth) => tooth.toothCode),
     })),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -138,18 +148,39 @@ export type RefsCheck = {
   missing: (keyof WorkRefs)[]
   inactiveDoctor: boolean
   inactiveCategoryIds: string[]
+  /** Tooth settings of every category found. */
+  toothSettings: Record<string, ToothSettings>
 }
+
+/** An item as stored: its teeth and chart already checked by the service. */
+export type StoredItem = WorkItemInput & { chartType: ChartType | null; teeth: string[] }
+
+/** A work as written: items with their teeth resolved. */
+export type WorkWrite = Omit<WorkInput, 'items'> & { items: StoredItem[] }
 
 /** Total of the items in whole cents. */
 const itemsCents = (items: readonly WorkItemInput[]) =>
   items.reduce((sum, item) => sum + cents(item.price) * item.quantity, 0)
 
-const itemRows = (items: readonly WorkItemInput[]) =>
-  items.map((item) => ({
-    workCategoryId: item.workCategoryId,
-    price: money(cents(item.price)),
-    quantity: item.quantity,
-  }))
+const itemRow = (item: StoredItem) => ({
+  workCategoryId: item.workCategoryId,
+  price: money(cents(item.price)),
+  quantity: item.quantity,
+  chartType: item.teeth.length > 0 ? item.chartType : null,
+})
+
+/** Inserts the items and their teeth (two statements, whatever the count). */
+async function createItemsTx(tx: Tx, workId: string, items: readonly StoredItem[]) {
+  const rows = await tx.workItem.createManyAndReturn({
+    data: items.map((item) => ({ ...itemRow(item), workId })),
+    select: { id: true, workCategoryId: true },
+  })
+  const idOf = new Map(rows.map((row) => [row.workCategoryId, row.id]))
+  const teeth = items.flatMap((item) =>
+    item.teeth.map((toothCode) => ({ workItemId: idOf.get(item.workCategoryId)!, toothCode })),
+  )
+  if (teeth.length > 0) await tx.workItemTooth.createMany({ data: teeth })
+}
 
 export type PaymentWrite =
   | { kind: 'create'; input: PaymentInput }
@@ -163,20 +194,20 @@ export type PaymentWriteResult =
   | { status: 'refused'; reason: PaymentRefusal }
 
 /** Inserts a work with its items (nothing paid yet) inside the caller's transaction. */
-export async function createWorkTx(tx: Tx, input: WorkInput): Promise<Work> {
+export async function createWorkTx(tx: Tx, input: WorkWrite): Promise<Work> {
   const total = itemsCents(input.items)
-  const row = await tx.work.create({
+  const { id } = await tx.work.create({
     data: {
       patientId: input.patientId,
       doctorId: input.doctorId,
       total: money(total),
       paid: money(0),
       remaining: money(total),
-      items: { create: itemRows(input.items) },
     },
-    include: workInclude,
+    select: { id: true },
   })
-  return toWork(row)
+  await createItemsTx(tx, id, input.items)
+  return toWork(await tx.work.findUniqueOrThrow({ where: { id }, include: workInclude }))
 }
 
 /**
@@ -294,7 +325,7 @@ export type WorksRepository = {
    * `'doctor-inactive'` when the doctor was deactivated since the service checked (looked at
    * under a share lock on the doctor, so a parallel deactivation can't slip in between).
    */
-  create: (input: WorkInput) => Promise<Work | 'doctor-inactive'>
+  create: (input: WorkWrite) => Promise<Work | 'doctor-inactive'>
   /**
    * `items` replaces the list and recomputes `total`, keeping `remaining = total - paid` (may go
    * negative = refund). The patient and doctor can't change while the work is in appointments
@@ -302,7 +333,7 @@ export type WorksRepository = {
    */
   update: (
     id: string,
-    input: Partial<WorkInput>,
+    input: Partial<WorkWrite>,
   ) => Promise<Work | 'not-found' | 'has-visits' | 'has-payments' | 'doctor-inactive'>
   /**
    * Removes the work's links to appointments with it (`unlinkedAppointmentIds`); refused while
@@ -311,6 +342,15 @@ export type WorksRepository = {
   delete: (
     id: string,
   ) => Promise<{ unlinkedAppointmentIds: string[] } | 'not-found' | 'has-payments'>
+  /** Every item of the patient that included the tooth, newest work first. */
+  findToothHistory: (
+    patientId: string,
+    tooth: string,
+    page: number,
+    limit: number,
+  ) => Promise<{ items: ToothHistoryEntry[]; total: number }>
+  /** The patient's teeth with any item on them; null when the patient doesn't exist. */
+  findPatientTeeth: (patientId: string) => Promise<PatientTeeth | null>
   findPaymentsPage: (
     workId: string,
     page: number,
@@ -359,7 +399,7 @@ export function createWorksRepository(): WorksRepository {
         categoryIds.length > 0
           ? prisma.workCategory.findMany({
               where: { id: { in: categoryIds } },
-              select: { id: true, isActive: true },
+              select: { id: true, isActive: true, toothSelection: true, quantityMode: true },
             })
           : [],
       ])
@@ -371,6 +411,12 @@ export function createWorksRepository(): WorksRepository {
         missing,
         inactiveDoctor: doctor?.isActive === false,
         inactiveCategoryIds: categories.filter((c) => !c.isActive).map((c) => c.id),
+        toothSettings: Object.fromEntries(
+          categories.map((c) => [
+            c.id,
+            { toothSelection: c.toothSelection, quantityMode: c.quantityMode },
+          ]),
+        ),
       }
     },
 
@@ -410,10 +456,9 @@ export function createWorksRepository(): WorksRepository {
           doctorId: input.doctorId,
         }
         if (input.items !== undefined) {
+          // Their teeth go with them (cascade) and are written again from the resolved items.
           await tx.workItem.deleteMany({ where: { workId: id } })
-          await tx.workItem.createMany({
-            data: itemRows(input.items).map((row) => ({ ...row, workId: id })),
-          })
+          await createItemsTx(tx, id, input.items)
           const total = itemsCents(input.items)
           data.total = money(total)
           data.remaining = money(total - cents(current.paid))
@@ -436,6 +481,60 @@ export function createWorksRepository(): WorksRepository {
         await tx.work.delete({ where: { id } })
         return { unlinkedAppointmentIds: links.map((link) => link.appointmentId) }
       })
+    },
+
+    async findToothHistory(patientId, tooth, page, limit) {
+      const where = { toothCode: tooth, workItem: { work: { patientId } } }
+      const [rows, total] = await Promise.all([
+        prisma.workItemTooth.findMany({
+          where,
+          select: {
+            workItem: {
+              select: {
+                id: true,
+                chartType: true,
+                workCategory: { select: { id: true, name: true } },
+                work: {
+                  select: {
+                    id: true,
+                    createdAt: true,
+                    doctor: { select: { id: true, name: true } },
+                  },
+                },
+              },
+            },
+          },
+          orderBy: [{ workItem: { work: { createdAt: 'desc' } } }, { id: 'asc' }],
+          ...pageArgs({ page, limit }),
+        }),
+        prisma.workItemTooth.count({ where }),
+      ])
+      return {
+        items: rows.map(({ workItem: item }) => ({
+          workItemId: item.id,
+          workId: item.work.id,
+          createdAt: item.work.createdAt.toISOString(),
+          // An item with teeth always has its chart (the service stores both together).
+          chartType: item.chartType ?? 'ADULT',
+          workCategory: item.workCategory,
+          doctor: item.work.doctor,
+        })),
+        total,
+      }
+    },
+
+    async findPatientTeeth(patientId) {
+      const [exists, rows] = await Promise.all([
+        prisma.patient.count({ where: { id: patientId } }),
+        // Bounded by the number of teeth (52), whatever the patient's history.
+        prisma.workItemTooth.findMany({
+          where: { workItem: { work: { patientId } } },
+          distinct: ['toothCode'],
+          select: { toothCode: true },
+          orderBy: { toothCode: 'asc' },
+        }),
+      ])
+      return exists > 0 ? { patientId, teeth: rows.map((row) => row.toothCode) } : null
     },
 
     async findPaymentsPage(workId, page, limit) {

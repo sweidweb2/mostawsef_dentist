@@ -103,7 +103,7 @@ Each app has a committed `.env.example` with placeholders. Copy it to `.env` (gi
 | `TRUST_PROXY`                                      | –            | `true` behind a reverse proxy                                                                                                        |
 | `LOG_LEVEL`                                        | –            | Pino level (default `info`)                                                                                                          |
 | `JSON_BODY_LIMIT`                                  | –            | Default `100kb`                                                                                                                      |
-| `RATE_LIMIT_*`, `AUTH_RATE_LIMIT_*`                | –            | Window (ms) and max requests (`AUTH_*` = login/register)                                                                             |
+| `RATE_LIMIT_*`, `AUTH_RATE_LIMIT_*`                | –            | Window (ms) and max requests (`AUTH_*` = login/register). General limit: default `3000`, off in development and test               |
 | `AUTH_REFRESH_RATE_LIMIT_MAX`                      | –            | Max refresh/logout calls per auth window (default `300`)                                                                             |
 | `ALLOW_PUBLIC_REGISTRATION`                        | –            | `false` (default): `/auth/register` only works on an empty database and creates the owner as `SUPER`. `true`: open sign-up as `USER` |
 | `ALLOWED_HOSTS`                                    | –            | Comma-separated `host:port` allowlist for the `Host` header (DNS-rebinding guard; the desktop app sets it)                           |

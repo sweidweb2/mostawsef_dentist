@@ -1,5 +1,5 @@
 import { toPage } from '../../../../shared/src/page.js'
-import { conflict, notFound } from '../../errors/app-error.js'
+import { conflict, notFound, validationError } from '../../errors/app-error.js'
 import {
   type ActivityAction,
   ActivityActions,
@@ -43,6 +43,9 @@ export function createWorkCategoriesService(
         name: input.name,
         price: input.price,
         isActive: input.isActive ?? true,
+        toothSelection: input.toothSelection ?? 'NONE',
+        quantityMode: input.quantityMode ?? 'MANUAL',
+        chartColor: input.chartColor ?? null,
       })
       if (created === 'name-taken') throw nameTaken()
       await audit(ActivityActions.WORK_CATEGORY_CREATE, created.id)
@@ -50,6 +53,19 @@ export function createWorkCategoriesService(
     },
 
     async update(id, input) {
+      // PER_TOOTH only with REQUIRED, judged on the settings the category will have after the
+      // update (one of the two may be left as it is). Existing items are never touched.
+      if (input.toothSelection !== undefined || input.quantityMode !== undefined) {
+        const current = await repository.findById(id)
+        if (!current) throw categoryNotFound()
+        const toothSelection = input.toothSelection ?? current.toothSelection
+        const quantityMode = input.quantityMode ?? current.quantityMode
+        if (quantityMode === 'PER_TOOTH' && toothSelection !== 'REQUIRED') {
+          throw validationError('Per-tooth quantity needs teeth to be required', {
+            field: 'quantityMode',
+          })
+        }
+      }
       const updated = await repository.update(id, input)
       if (!updated) throw categoryNotFound()
       if (updated === 'name-taken') throw nameTaken()

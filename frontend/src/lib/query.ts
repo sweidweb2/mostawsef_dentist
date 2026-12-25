@@ -56,6 +56,9 @@ export const queryKeys = {
     list: (params: object) => ['works', 'list', params] as const,
     detail: (id: string) => ['works', 'detail', id] as const,
     payments: (id: string, params: object) => ['works', 'payments', id, params] as const,
+    // Under `works`: any work write refreshes them.
+    patientTeeth: (patientId: string) => ['works', 'teeth', patientId] as const,
+    toothHistory: (params: object) => ['works', 'tooth-history', params] as const,
     /** One doctor's works of a month per category (`/doctors/:id/work-stats`). */
     doctorStats: (doctorId: string, month: string) =>
       ['works', 'doctor-stats', doctorId, month] as const,
@@ -65,12 +68,12 @@ export const queryKeys = {
     all: ['accounting'] as const,
     summary: (year: number, group: string) => ['accounting', 'summary', year, group] as const,
     period: (params: object) => ['accounting', 'period', params] as const,
-  },
-  /** Free / unavailable time on the calendar, per visible range. */
-  calendarBlocks: {
     settings: () => ['accounting', 'settings'] as const,
     settlements: (params: object) => ['accounting', 'settlements', params] as const,
     settlement: (id: string) => ['accounting', 'settlement', id] as const,
+  },
+  /** Free / unavailable time on the calendar, per visible range. */
+  calendarBlocks: {
     all: ['calendar-blocks'] as const,
     range: (from: string, to: string) => ['calendar-blocks', from, to] as const,
   },

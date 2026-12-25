@@ -64,7 +64,9 @@ const work: Work = {
     {
       id: 'i1',
       workCategoryId: 'c1',
-      workCategory: { id: 'c1', name: 'Filling' },
+      workCategory: { id: 'c1', name: 'Filling', chartColor: null },
+      chartType: null,
+      teeth: [],
       price: 100,
       quantity: 3,
       amount: 300,
@@ -72,7 +74,9 @@ const work: Work = {
     {
       id: 'i2',
       workCategoryId: 'c2',
-      workCategory: { id: 'c2', name: 'Cleaning' },
+      workCategory: { id: 'c2', name: 'Cleaning', chartColor: null },
+      chartType: null,
+      teeth: [],
       price: 30,
       quantity: 1,
       amount: 30,
@@ -479,10 +483,6 @@ test.describe('clinic: accounting', () => {
     await expect(page.getByText('This day or month does not exist.')).toBeVisible()
   })
 
-  test('Arabic: translated and right-to-left', async ({ page }) => {
-    await mockAccountingApi(page)
-    await page.route(/\/api\/v1\/(doctors|work-categories)(\?.*)?$/, (route) =>
-      route.fulfill({ json: { data: [], meta: { page: 1, limit: 100, total: 0 } } }),
   test.describe('settlements', () => {
     const DOCTORS = [
       { id: 'd1', name: 'Dr. Sami' },
@@ -666,6 +666,10 @@ test.describe('clinic: accounting', () => {
     })
   })
 
+  test('Arabic: translated and right-to-left', async ({ page }) => {
+    await mockAccountingApi(page)
+    await page.route(/\/api\/v1\/(doctors|work-categories)(\?.*)?$/, (route) =>
+      route.fulfill({ json: { data: [], meta: { page: 1, limit: 100, total: 0 } } }),
     )
     await page.clock.setFixedTime(NOW)
     await page.goto('/clinic/settings')

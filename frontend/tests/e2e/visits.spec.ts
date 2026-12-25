@@ -16,8 +16,39 @@ const patient = { id: 'p1', fullName: 'Ahmad Saleh', fileNumber: 'F-0001' }
 const doctor = { id: 'd1', name: 'Dr. Rami' }
 const otherDoctor = { id: 'd2', name: 'Dr. Lina' }
 const categories = [
-  { id: 'c1', name: 'Filling', price: 100, isActive: true, createdAt: '', updatedAt: '' },
-  { id: 'c2', name: 'Cleaning', price: 30, isActive: true, createdAt: '', updatedAt: '' },
+  {
+    id: 'c1',
+    name: 'Filling',
+    price: 100,
+    isActive: true,
+    toothSelection: 'NONE' as const,
+    quantityMode: 'MANUAL' as const,
+    chartColor: null,
+    createdAt: '',
+    updatedAt: '',
+  },
+  {
+    id: 'c2',
+    name: 'Cleaning',
+    price: 30,
+    isActive: true,
+    toothSelection: 'NONE' as const,
+    quantityMode: 'MANUAL' as const,
+    chartColor: null,
+    createdAt: '',
+    updatedAt: '',
+  },
+  {
+    id: 'c3',
+    name: 'Crown',
+    price: 200,
+    isActive: true,
+    toothSelection: 'REQUIRED' as const,
+    quantityMode: 'PER_TOOTH' as const,
+    chartColor: '#0ea5e9',
+    createdAt: '',
+    updatedAt: '',
+  },
 ]
 
 function appointment(overrides: Partial<Appointment> = {}): Appointment {
@@ -56,7 +87,9 @@ function makeWork(id: string, categoryId: string, total: number, paid: number, b
       {
         id: `${id}-i0`,
         workCategoryId: category.id,
-        workCategory: { id: category.id, name: category.name },
+        workCategory: { id: category.id, name: category.name, chartColor: null },
+        chartType: null,
+        teeth: [],
         price: total,
         quantity: 1,
         amount: total,
@@ -91,7 +124,21 @@ async function mockApi(page: Page, appt: Appointment, works: Work[]): Promise<Fa
     }),
   )
   await page.route(/\/api\/v1\/work-categories(\?.*)?$/, (route) =>
-    route.fulfill({ json: { data: categories, meta: { page: 1, limit: 100, total: 2 } } }),
+    route.fulfill({
+      json: { data: categories, meta: { page: 1, limit: 100, total: categories.length } },
+    }),
+  )
+  // The patient's birth date picks a new item's chart: an adult.
+  await page.route(/\/api\/v1\/patients\/p1$/, (route) =>
+    route.fulfill({
+      json: {
+        ...patient,
+        phone: null,
+        motherName: null,
+        dateOfBirth: '1990-05-01',
+        bloodType: null,
+      },
+    }),
   )
   // Filters like the API: the panel asks for the patient's works with the appointment's doctor.
   await page.route(/\/api\/v1\/works(\?.*)?$/, (route) => {
@@ -150,6 +197,43 @@ async function openAppointment(page: Page) {
 }
 
 test.describe('appointment visits: works of an appointment', () => {
+  test('a new work in the narrow panel takes teeth: tooth button, chart, quantity', async ({
+    page,
+  }) => {
+    const api = await mockApi(page, appointment(), [])
+    const dialog = await openAppointment(page)
+    await dialog.getByRole('button', { name: 'Add work' }).click()
+    const panel = dialog.getByRole('region', { name: 'Add work' })
+
+    // A category without teeth: no tooth button.
+    await panel.locator('#visit-items-0-category').click()
+    await page.getByRole('option', { name: 'Cleaning' }).click()
+    await expect(panel.getByTestId('visit-items-0-teeth')).toHaveCount(0)
+    // The category keeps a usable width in the narrow panel (its own line).
+    const select = await panel.locator('#visit-items-0-category').boundingBox()
+    expect(select!.width).toBeGreaterThan(250)
+
+    await panel.locator('#visit-items-0-category').click()
+    await page.getByRole('option', { name: 'Crown' }).click()
+    await panel.getByTestId('visit-items-0-teeth').click()
+    const teeth = page.getByRole('dialog', { name: 'Teeth · Crown' })
+    await expect(teeth.getByRole('tab', { name: 'Adult' })).toHaveAttribute('aria-selected', 'true')
+    await teeth.locator('[data-tooth="16"]').click()
+    await teeth.locator('[data-tooth="46"]').click()
+    await teeth.getByRole('button', { name: 'Save teeth' }).click()
+
+    // Back in the panel: the appointment dialog is still open, quantity = teeth.
+    await expect(panel.locator('#visit-items-0-quantity')).toHaveValue('2')
+    await expect(panel.getByTestId('visit-items-total')).toHaveText('$400')
+    await panel.getByRole('button', { name: 'Add work' }).click()
+    await expect.poll(() => api.posts.length).toBe(1)
+    expect(api.posts[0]).toMatchObject({
+      newWork: {
+        items: [{ workCategoryId: 'c3', quantity: 2, chartType: 'ADULT', teeth: ['16', '46'] }],
+      },
+    })
+  })
+
   test('links an existing work with a payment, beside the still-open form', async ({ page }) => {
     const api = await mockApi(page, appointment(), [
       makeWork('w1', 'c1', 100, 0),
@@ -218,7 +302,9 @@ test.describe('appointment visits: works of an appointment', () => {
     await expect(panel).toBeHidden()
     expect(api.posts).toEqual([
       {
-        newWork: { items: [{ workCategoryId: 'c1', price: 100, quantity: 1 }] },
+        newWork: {
+          items: [{ workCategoryId: 'c1', price: 100, quantity: 1, chartType: null, teeth: [] }],
+        },
         payment: { amount: 50, paidAt: '2026-12-21', notes: null },
       },
     ])

@@ -148,7 +148,7 @@ export function AppointmentWorkPanel({
   async function submit(event: FormEvent) {
     event.preventDefault()
     const parsed = parseForm(formSchema(t, { maxPayment, today, money }), values)
-    const parsedItems = isExisting ? null : parseItems(items, t)
+    const parsedItems = isExisting ? null : parseItems(items, t, categories)
     const itemsError = parsedItems && 'error' in parsedItems ? parsedItems.error : undefined
     if (!parsed.success || itemsError) {
       setErrors({ ...(parsed.success ? {} : parsed.fieldErrors), items: itemsError })
@@ -262,6 +262,7 @@ export function AppointmentWorkPanel({
                 value={items}
                 onChange={setItems}
                 categories={categories}
+                patientId={appointment.patientId}
                 error={errors.items}
               />
 

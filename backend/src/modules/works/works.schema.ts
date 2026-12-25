@@ -19,6 +19,7 @@ import {
   WORK_BALANCES,
   WORK_SORTS,
 } from './works.types.js'
+import { CHART_TYPES, MAX_ITEM_TEETH, TOOTH_CODE_PATTERN } from './works.types.js'
 
 export const workIdParamsSchema = idParamsSchema
 export const paymentIdParamsSchema = idParamsSchema.extend({ paymentId: idSchema })
@@ -40,6 +41,19 @@ const workItemSchema = z.object({
   /** USD unit price. Defaults to the category's price on the form; each work keeps its own. */
   price: moneySchema,
   quantity: z.number().int().min(1).max(MAX_ITEM_QUANTITY),
+  /** Needed with teeth; ignored (stored as null) without. */
+  chartType: z.enum(CHART_TYPES).nullable().optional(),
+  /**
+   * FDI codes. Absent keeps an edited item's saved teeth; `[]` clears them. Whether they fit the
+   * chart and the category is checked by the service (`resolveItemTeeth`).
+   */
+  teeth: z
+    .array(z.string().regex(TOOTH_CODE_PATTERN, { message: 'Not a valid tooth code' }))
+    .max(MAX_ITEM_TEETH)
+    .refine((teeth) => new Set(teeth).size === teeth.length, {
+      message: 'Each tooth can appear only once',
+    })
+    .optional(),
 })
 
 /** 1–20 items, each category once, and a total that fits a money column. */
@@ -91,6 +105,17 @@ export const updatePaymentBodySchema = z
   })
   .refine(...atLeastOneField)
 
+/** One tooth's history for a patient: every item that included it, newest first. */
+export const toothHistoryQuerySchema = paginationQuerySchema.extend({
+  patientId: idSchema,
+  tooth: z.string().regex(TOOTH_CODE_PATTERN, { message: 'Not a valid tooth code' }),
+})
+
+/** Which teeth of a patient have any treatment recorded (at most every tooth: no paging). */
+export const patientTeethQuerySchema = z.object({ patientId: idSchema })
+
+export type ToothHistoryQuery = z.infer<typeof toothHistoryQuerySchema>
+export type PatientTeethQuery = z.infer<typeof patientTeethQuerySchema>
 export type ListWorksQuery = z.infer<typeof listWorksQuerySchema>
 export type CreateWorkBody = z.infer<typeof createWorkBodySchema>
 export type UpdateWorkBody = z.infer<typeof updateWorkBodySchema>

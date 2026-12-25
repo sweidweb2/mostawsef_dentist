@@ -1,7 +1,21 @@
 import { type FormEvent, useEffect, useState } from 'react'
+import {
+  QUANTITY_MODES,
+  type QuantityMode,
+  TOOTH_SELECTIONS,
+  type ToothSelection,
+} from '@shared/teeth'
 import { z } from 'zod'
 
-import { Field, FieldError, FieldGroup, FieldLabel, Form } from '@/components/forms'
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  Form,
+} from '@/components/forms'
+import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
@@ -10,12 +24,20 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { type Translate, useI18n } from '@/i18n'
 import { type FieldErrors, parseForm } from '@/lib/form'
 import type { WorkCategory, WorkCategoryInput } from '@/services/workCategories'
 
 import { FormDialogFooter } from '../components/FormDialogFooter'
 import { useDialogAction } from '../hooks/useDialogAction'
+import { DEFAULT_TOOTH_COLOR } from '../teeth/toothColors'
 import { parsePrice } from './price'
 
 export type WorkCategoryDialogState =
@@ -55,6 +77,9 @@ export function WorkCategoryDialog({
   const { t } = useI18n()
   const [name, setName] = useState('')
   const [price, setPrice] = useState('')
+  const [toothSelection, setToothSelection] = useState<ToothSelection>('NONE')
+  const [quantityMode, setQuantityMode] = useState<QuantityMode>('MANUAL')
+  const [chartColor, setChartColor] = useState<string | null>(null)
   const [errors, setErrors] = useState<FieldErrors<FormField>>({})
   const { isBusy, run } = useDialogAction(onClose, state)
 
@@ -62,6 +87,9 @@ export function WorkCategoryDialog({
     const category = state?.mode === 'edit' ? state.category : null
     setName(category?.name ?? '')
     setPrice(category ? String(category.price) : '')
+    setToothSelection(category?.toothSelection ?? 'NONE')
+    setQuantityMode(category?.quantityMode ?? 'MANUAL')
+    setChartColor(category?.chartColor ?? null)
     setErrors({})
   }, [state])
 
@@ -76,13 +104,20 @@ export function WorkCategoryDialog({
       setErrors(parsed.fieldErrors)
       return
     }
-    const input = { name: parsed.data.name, price: parsePrice(parsed.data.price) ?? 0 }
+    const input: WorkCategoryInput = {
+      name: parsed.data.name,
+      price: parsePrice(parsed.data.price) ?? 0,
+      toothSelection,
+      // Per tooth only when every item has teeth.
+      quantityMode: toothSelection === 'REQUIRED' ? quantityMode : 'MANUAL',
+      chartColor,
+    }
     void run(() => onSubmit(input), 'workCategory.toast.saveFailed')
   }
 
   return (
     <Dialog open onOpenChange={(open) => !open && !isBusy && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
             {isEdit ? t('workCategory.editTitle') : t('workCategory.newTitle')}
@@ -121,6 +156,87 @@ export function WorkCategoryDialog({
               />
               <FieldError>{errors.price}</FieldError>
             </Field>
+
+            <Field>
+              <FieldLabel htmlFor="work-category-teeth">
+                {t('workCategory.toothSelection')}
+              </FieldLabel>
+              <Select
+                items={Object.fromEntries(
+                  TOOTH_SELECTIONS.map((v) => [v, t(`workCategory.toothSelections.${v}`)]),
+                )}
+                value={toothSelection}
+                onValueChange={(v) => setToothSelection((v as ToothSelection | null) ?? 'NONE')}
+              >
+                <SelectTrigger id="work-category-teeth" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {TOOTH_SELECTIONS.map((v) => (
+                    <SelectItem key={v} value={v}>
+                      {t(`workCategory.toothSelections.${v}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <FieldDescription>{t('workCategory.toothSelectionHint')}</FieldDescription>
+            </Field>
+
+            <Field>
+              <FieldLabel htmlFor="work-category-quantity">
+                {t('workCategory.quantityMode')}
+              </FieldLabel>
+              <Select
+                items={Object.fromEntries(
+                  QUANTITY_MODES.map((v) => [v, t(`workCategory.quantityModes.${v}`)]),
+                )}
+                value={toothSelection === 'REQUIRED' ? quantityMode : 'MANUAL'}
+                onValueChange={(v) => setQuantityMode((v as QuantityMode | null) ?? 'MANUAL')}
+                disabled={toothSelection !== 'REQUIRED'}
+              >
+                <SelectTrigger id="work-category-quantity" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {QUANTITY_MODES.map((v) => (
+                    <SelectItem key={v} value={v}>
+                      {t(`workCategory.quantityModes.${v}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <FieldDescription>{t('workCategory.quantityModeHint')}</FieldDescription>
+            </Field>
+
+            {toothSelection !== 'NONE' ? (
+              <Field>
+                <FieldLabel htmlFor="work-category-color">
+                  {t('workCategory.chartColor')}
+                </FieldLabel>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="work-category-color"
+                    type="color"
+                    className="h-9 w-14 cursor-pointer rounded-md border bg-background p-1"
+                    value={chartColor ?? DEFAULT_TOOTH_COLOR}
+                    onChange={(e) => setChartColor(e.target.value)}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={chartColor === null}
+                    onClick={() => setChartColor(null)}
+                  >
+                    {t('workCategory.chartColorDefault')}
+                  </Button>
+                </div>
+                <FieldDescription>{t('workCategory.chartColorHint')}</FieldDescription>
+              </Field>
+            ) : null}
+            {isEdit ? (
+              <p className="text-xs text-muted-foreground">{t('workCategory.settingsNote')}</p>
+            ) : null}
           </FieldGroup>
 
           <FormDialogFooter

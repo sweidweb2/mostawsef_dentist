@@ -7,7 +7,9 @@ import {
   createWorkBodySchema,
   listPaymentsQuerySchema,
   listWorksQuerySchema,
+  patientTeethQuerySchema,
   paymentIdParamsSchema,
+  toothHistoryQuerySchema,
   updatePaymentBodySchema,
   updateWorkBodySchema,
   workIdParamsSchema,
@@ -23,6 +25,13 @@ export function createWorksRoutes(controller: WorksController): Router {
 
   router.get('/', validate({ query: listWorksQuerySchema }), controller.list)
   router.post('/', validate({ body: createWorkBodySchema }), controller.create)
+  // Before `/:id`: a patient's treated teeth, and one tooth's history.
+  router.get('/teeth', validate({ query: patientTeethQuerySchema }), controller.patientTeeth)
+  router.get(
+    '/teeth/history',
+    validate({ query: toothHistoryQuerySchema }),
+    controller.toothHistory,
+  )
   router.get('/:id', validate({ params: workIdParamsSchema }), controller.getById)
   router.patch(
     '/:id',

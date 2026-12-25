@@ -11,6 +11,7 @@ import {
 } from '../modules/appointments/index.js'
 import { createAuthModule } from '../modules/auth/index.js'
 import { createBackupsModule } from '../modules/backups/index.js'
+import { createCalendarBlocksModule } from '../modules/calendar-blocks/index.js'
 import { createDoctorsModule } from '../modules/doctors/index.js'
 import { createErrorLogsModule } from '../modules/error-logs/index.js'
 import { createHealthRoutes } from '../modules/health/health.routes.js'
@@ -41,6 +42,7 @@ export function createV1Router(deps: V1Deps = {}): Router {
   router.use('/backup-settings', backups.settings)
   router.use('/appointments/:id/visits', createVisitsModule())
   router.use('/appointments', createAppointmentsModule())
+  router.use('/calendar-blocks', createCalendarBlocksModule())
   router.use('/doctors', createDoctorsModule(completePastAppointments))
   router.use('/patients', createPatientsModule(completePastAppointments))
   router.use('/work-categories', createWorkCategoriesModule())

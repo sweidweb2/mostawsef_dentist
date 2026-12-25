@@ -208,8 +208,9 @@ model Doctor {
   isActive     Boolean       @default(true)
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
-  appointments Appointment[]
-  works        Work[]
+  appointments   Appointment[]
+  works          Work[]
+  calendarBlocks CalendarBlock[]
 
   @@map("doctors")
 }
@@ -246,6 +247,53 @@ model Appointment {
   // "Past = completed" sweep (status = PENDING AND date/endTime before now) runs on every list.
   @@index([status, date, endTime])
   @@map("appointments")
+}
+
+// =============================================================================
+// calendar blocks — free / unavailable time drawn on the calendar, once or repeating.
+// One row is a series: its first day `date`, the wall-clock times, the repeat rule, the last day
+// `repeatUntil` (null = forever) and the days taken out of it (`skipDates`). The API expands it
+// into the days of the visible range. Visual only: it never refuses an appointment.
+// =============================================================================
+
+enum CalendarBlockKind {
+  FREE
+  UNAVAILABLE
+}
+
+enum CalendarBlockRepeat {
+  NONE
+  DAILY
+  /// On the `weekDays` (0 = Sunday … 6 = Saturday).
+  WEEKLY
+  /// On the day of the month of `date` (months without that day are skipped).
+  MONTHLY
+  /// On the day and month of `date` (29 February: leap years only).
+  YEARLY
+}
+
+model CalendarBlock {
+  id          String              @id @default(cuid())
+  kind        CalendarBlockKind   @default(FREE)
+  title       String?
+  /// null = the whole clinic. Deleting the doctor deletes their blocks.
+  doctorId    String?
+  date        DateTime            @db.Date
+  startTime   DateTime            @db.Time(0)
+  endTime     DateTime            @db.Time(0)
+  repeat      CalendarBlockRepeat @default(NONE)
+  /// Every `interval` days / weeks / months / years (1 = every one), counted from `date`.
+  interval    Int                 @default(1)
+  weekDays    Int[]               @default([])
+  repeatUntil DateTime?           @db.Date
+  skipDates   DateTime[]          @db.Date
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  doctor      Doctor?             @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([date])
+  @@index([doctorId])
+  @@map("calendar_blocks")
 }
 
 // =============================================================================

@@ -63,6 +63,11 @@ export const queryKeys = {
     summary: (year: number, group: string) => ['accounting', 'summary', year, group] as const,
     period: (params: object) => ['accounting', 'period', params] as const,
   },
+  /** Free / unavailable time on the calendar, per visible range. */
+  calendarBlocks: {
+    all: ['calendar-blocks'] as const,
+    range: (from: string, to: string) => ['calendar-blocks', from, to] as const,
+  },
   /** Works linked to an appointment (`/appointments/:id/visits`). */
   visits: {
     all: ['visits'] as const,

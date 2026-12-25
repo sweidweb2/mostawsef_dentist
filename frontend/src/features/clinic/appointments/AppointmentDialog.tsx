@@ -178,6 +178,13 @@ type AppointmentDialogProps = {
   onClose: () => void
   onSubmit: (values: AppointmentFormValues) => void
   onDelete: (id: string) => void
+  /**
+   * Create mode inside the calendar's "new" window (which owns the dialog frame and the
+   * appointment / free time switch): only the form is rendered.
+   */
+  embedded?: boolean
+  /** The date / times as typed, so switching to free time keeps them. */
+  onSlotChange?: (slot: { date: string; startTime: string; endTime: string }) => void
 }
 
 /** Typing in the form re-renders the dialog; the works list and add-work panel skip it. */
@@ -191,6 +198,8 @@ export function AppointmentDialog({
   onClose,
   onSubmit,
   onDelete,
+  embedded = false,
+  onSlotChange,
 }: AppointmentDialogProps) {
   const { t } = useI18n()
   // The choices are the active doctors; an edited appointment keeps its own (maybe inactive) one.
@@ -241,11 +250,20 @@ export function AppointmentDialog({
   }, [form, statusOptions, state])
 
   if (!state || !form) {
-    return <Dialog open={false} />
+    return embedded ? null : <Dialog open={false} />
   }
 
-  const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((prev) => (prev ? { ...prev, [key]: value } : prev))
+    if (key === 'date' || key === 'startTime' || key === 'endTime') {
+      onSlotChange?.({
+        date: form.date,
+        startTime: form.startTime,
+        endTime: form.endTime,
+        [key]: value,
+      })
+    }
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -287,6 +305,220 @@ export function AppointmentDialog({
     statusOptions.map((s) => [s, t(`appointmentStatus.${s}`)]),
   ) as Record<string, string>
 
+  const body = (
+    <div className={cn('grid gap-4', isAddingWork && 'md:grid-cols-2 md:gap-6')}>
+      <div className="flex min-w-0 flex-col gap-4">
+        <DialogHeader>
+          <DialogTitle>
+            {isEdit ? t('appointments.editAppointment') : t('appointments.newAppointment')}
+          </DialogTitle>
+          <DialogDescription>
+            {isEdit ? t('appointments.editDescription') : t('appointments.createDescription')}
+          </DialogDescription>
+        </DialogHeader>
+
+        <Form onSubmit={submit} noValidate className="gap-4">
+          <FieldGroup>
+            <Field data-invalid={Boolean(errors.patient) || undefined}>
+              <FieldLabel htmlFor={isNewPatient ? 'new-patient-name' : 'appointment-patient'}>
+                {isNewPatient ? t('appointments.newPatient') : t('appointments.patient')}
+              </FieldLabel>
+              <div className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  {isNewPatient ? (
+                    <div className="grid grid-cols-2 gap-3 rounded-lg border border-dashed border-border p-3">
+                      <PatientFields
+                        idPrefix="new-patient"
+                        value={form.newPatient}
+                        onChange={setNew}
+                        errors={{
+                          fullName: errors.newFullName,
+                          fileNumber: errors.newFileNumber,
+                          dateOfBirth: errors.newDateOfBirth,
+                        }}
+                        autoFocus
+                      />
+                    </div>
+                  ) : hasWorks && form.patient ? (
+                    <Input
+                      id="appointment-patient"
+                      value={form.patient.fullName}
+                      readOnly
+                      aria-describedby="appointment-patient-locked"
+                    />
+                  ) : (
+                    <PatientPicker
+                      id="appointment-patient"
+                      value={form.patient}
+                      onChange={(p) => set('patient', p)}
+                      invalid={Boolean(errors.patient)}
+                    />
+                  )}
+                </div>
+                {isEdit ? null : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label={patientToggleLabel}
+                    title={patientToggleLabel}
+                    aria-pressed={isNewPatient}
+                    onClick={() => {
+                      set('patientMode', isNewPatient ? 'existing' : 'new')
+                      setErrors({})
+                    }}
+                  >
+                    {isNewPatient ? <Search aria-hidden /> : <UserPlus aria-hidden />}
+                  </Button>
+                )}
+              </div>
+              {hasWorks ? (
+                <FieldDescription id="appointment-patient-locked">
+                  {t('appointments.works.patientLocked')}
+                </FieldDescription>
+              ) : null}
+              <FieldError>{errors.patient}</FieldError>
+            </Field>
+
+            <Field data-invalid={Boolean(errors.doctorId) || undefined}>
+              <FieldLabel htmlFor="appointment-doctor">{t('appointments.doctor')}</FieldLabel>
+              <Select
+                items={doctorItems}
+                value={form.doctorId || null}
+                onValueChange={(v) => set('doctorId', (v as string | null) ?? '')}
+                disabled={hasWorks}
+              >
+                <SelectTrigger
+                  id="appointment-doctor"
+                  className="w-full"
+                  aria-invalid={Boolean(errors.doctorId) || undefined}
+                  aria-describedby={hasWorks ? 'appointment-doctor-locked' : undefined}
+                >
+                  <SelectValue
+                    placeholder={
+                      doctors.length
+                        ? t('appointments.chooseDoctor')
+                        : t('appointments.noDoctorsYet')
+                    }
+                  />
+                </SelectTrigger>
+                <SelectContent>
+                  {doctors.map((d) => (
+                    <SelectItem key={d.id} value={d.id}>
+                      {d.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {hasWorks ? (
+                <FieldDescription id="appointment-doctor-locked">
+                  {t('appointments.works.doctorLocked')}
+                </FieldDescription>
+              ) : null}
+              <FieldError>{errors.doctorId}</FieldError>
+            </Field>
+
+            <div className="grid grid-cols-3 gap-3">
+              <Field data-invalid={Boolean(errors.date) || undefined}>
+                <FieldLabel htmlFor="appointment-date">{t('appointments.date')}</FieldLabel>
+                <Input
+                  id="appointment-date"
+                  type="date"
+                  value={form.date}
+                  onChange={(e) => set('date', e.target.value)}
+                />
+                <FieldError>{errors.date}</FieldError>
+              </Field>
+              <Field data-invalid={Boolean(errors.startTime) || undefined}>
+                <FieldLabel htmlFor="appointment-start">{t('appointments.start')}</FieldLabel>
+                <Input
+                  id="appointment-start"
+                  type="time"
+                  step={300}
+                  value={form.startTime}
+                  onChange={(e) => set('startTime', e.target.value)}
+                />
+                <FieldError>{errors.startTime}</FieldError>
+              </Field>
+              <Field data-invalid={Boolean(errors.endTime) || undefined}>
+                <FieldLabel htmlFor="appointment-end">{t('appointments.end')}</FieldLabel>
+                <Input
+                  id="appointment-end"
+                  type="time"
+                  step={300}
+                  value={form.endTime}
+                  onChange={(e) => set('endTime', e.target.value)}
+                />
+                <FieldError>{errors.endTime}</FieldError>
+              </Field>
+            </div>
+
+            <Field>
+              <FieldLabel htmlFor="appointment-status">{t('appointments.status')}</FieldLabel>
+              <Select
+                items={statusItems}
+                value={form.status}
+                onValueChange={(v) => v && set('status', v as AppointmentStatus)}
+              >
+                <SelectTrigger id="appointment-status" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {statusOptions.map((s) => (
+                    <SelectItem key={s} value={s}>
+                      <span
+                        className="size-2 rounded-full"
+                        style={{ backgroundColor: STATUS_META[s].color }}
+                        aria-hidden
+                      />
+                      {t(`appointmentStatus.${s}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+
+            <Field data-invalid={Boolean(errors.notes) || undefined}>
+              <FieldLabel htmlFor="appointment-notes">{t('appointments.notes')}</FieldLabel>
+              <Textarea
+                id="appointment-notes"
+                rows={3}
+                value={form.notes}
+                onChange={(e) => set('notes', e.target.value)}
+              />
+              <FieldError>{errors.notes}</FieldError>
+            </Field>
+
+            {saved ? (
+              <MemoAppointmentWorks
+                appointment={saved}
+                works={linkedWorks}
+                isLoading={visits.isPending}
+                isAdding={isAddingWork}
+                onAdd={openWorkPanel}
+              />
+            ) : null}
+          </FieldGroup>
+
+          <FormDialogFooter
+            isEdit={isEdit}
+            onDelete={isEdit ? () => onDelete(state.appointment.id) : undefined}
+            onCancel={onClose}
+          />
+        </Form>
+      </div>
+
+      {saved && isAddingWork ? (
+        <MemoAppointmentWorkPanel
+          appointment={saved}
+          linkedIds={linkedIds}
+          onClose={closeWorkPanel}
+        />
+      ) : null}
+    </div>
+  )
+  if (embedded) return body
+
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
@@ -295,216 +527,7 @@ export function AppointmentDialog({
           isAddingWork && 'md:max-w-4xl',
         )}
       >
-        <div className={cn('grid gap-4', isAddingWork && 'md:grid-cols-2 md:gap-6')}>
-          <div className="flex min-w-0 flex-col gap-4">
-            <DialogHeader>
-              <DialogTitle>
-                {isEdit ? t('appointments.editAppointment') : t('appointments.newAppointment')}
-              </DialogTitle>
-              <DialogDescription>
-                {isEdit ? t('appointments.editDescription') : t('appointments.createDescription')}
-              </DialogDescription>
-            </DialogHeader>
-
-            <Form onSubmit={submit} noValidate className="gap-4">
-              <FieldGroup>
-                <Field data-invalid={Boolean(errors.patient) || undefined}>
-                  <FieldLabel htmlFor={isNewPatient ? 'new-patient-name' : 'appointment-patient'}>
-                    {isNewPatient ? t('appointments.newPatient') : t('appointments.patient')}
-                  </FieldLabel>
-                  <div className="flex items-start gap-2">
-                    <div className="min-w-0 flex-1">
-                      {isNewPatient ? (
-                        <div className="grid grid-cols-2 gap-3 rounded-lg border border-dashed border-border p-3">
-                          <PatientFields
-                            idPrefix="new-patient"
-                            value={form.newPatient}
-                            onChange={setNew}
-                            errors={{
-                              fullName: errors.newFullName,
-                              fileNumber: errors.newFileNumber,
-                              dateOfBirth: errors.newDateOfBirth,
-                            }}
-                            autoFocus
-                          />
-                        </div>
-                      ) : hasWorks && form.patient ? (
-                        <Input
-                          id="appointment-patient"
-                          value={form.patient.fullName}
-                          readOnly
-                          aria-describedby="appointment-patient-locked"
-                        />
-                      ) : (
-                        <PatientPicker
-                          id="appointment-patient"
-                          value={form.patient}
-                          onChange={(p) => set('patient', p)}
-                          invalid={Boolean(errors.patient)}
-                        />
-                      )}
-                    </div>
-                    {isEdit ? null : (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon"
-                        aria-label={patientToggleLabel}
-                        title={patientToggleLabel}
-                        aria-pressed={isNewPatient}
-                        onClick={() => {
-                          set('patientMode', isNewPatient ? 'existing' : 'new')
-                          setErrors({})
-                        }}
-                      >
-                        {isNewPatient ? <Search aria-hidden /> : <UserPlus aria-hidden />}
-                      </Button>
-                    )}
-                  </div>
-                  {hasWorks ? (
-                    <FieldDescription id="appointment-patient-locked">
-                      {t('appointments.works.patientLocked')}
-                    </FieldDescription>
-                  ) : null}
-                  <FieldError>{errors.patient}</FieldError>
-                </Field>
-
-                <Field data-invalid={Boolean(errors.doctorId) || undefined}>
-                  <FieldLabel htmlFor="appointment-doctor">{t('appointments.doctor')}</FieldLabel>
-                  <Select
-                    items={doctorItems}
-                    value={form.doctorId || null}
-                    onValueChange={(v) => set('doctorId', (v as string | null) ?? '')}
-                    disabled={hasWorks}
-                  >
-                    <SelectTrigger
-                      id="appointment-doctor"
-                      className="w-full"
-                      aria-invalid={Boolean(errors.doctorId) || undefined}
-                      aria-describedby={hasWorks ? 'appointment-doctor-locked' : undefined}
-                    >
-                      <SelectValue
-                        placeholder={
-                          doctors.length
-                            ? t('appointments.chooseDoctor')
-                            : t('appointments.noDoctorsYet')
-                        }
-                      />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {doctors.map((d) => (
-                        <SelectItem key={d.id} value={d.id}>
-                          {d.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {hasWorks ? (
-                    <FieldDescription id="appointment-doctor-locked">
-                      {t('appointments.works.doctorLocked')}
-                    </FieldDescription>
-                  ) : null}
-                  <FieldError>{errors.doctorId}</FieldError>
-                </Field>
-
-                <div className="grid grid-cols-3 gap-3">
-                  <Field data-invalid={Boolean(errors.date) || undefined}>
-                    <FieldLabel htmlFor="appointment-date">{t('appointments.date')}</FieldLabel>
-                    <Input
-                      id="appointment-date"
-                      type="date"
-                      value={form.date}
-                      onChange={(e) => set('date', e.target.value)}
-                    />
-                    <FieldError>{errors.date}</FieldError>
-                  </Field>
-                  <Field data-invalid={Boolean(errors.startTime) || undefined}>
-                    <FieldLabel htmlFor="appointment-start">{t('appointments.start')}</FieldLabel>
-                    <Input
-                      id="appointment-start"
-                      type="time"
-                      step={300}
-                      value={form.startTime}
-                      onChange={(e) => set('startTime', e.target.value)}
-                    />
-                    <FieldError>{errors.startTime}</FieldError>
-                  </Field>
-                  <Field data-invalid={Boolean(errors.endTime) || undefined}>
-                    <FieldLabel htmlFor="appointment-end">{t('appointments.end')}</FieldLabel>
-                    <Input
-                      id="appointment-end"
-                      type="time"
-                      step={300}
-                      value={form.endTime}
-                      onChange={(e) => set('endTime', e.target.value)}
-                    />
-                    <FieldError>{errors.endTime}</FieldError>
-                  </Field>
-                </div>
-
-                <Field>
-                  <FieldLabel htmlFor="appointment-status">{t('appointments.status')}</FieldLabel>
-                  <Select
-                    items={statusItems}
-                    value={form.status}
-                    onValueChange={(v) => v && set('status', v as AppointmentStatus)}
-                  >
-                    <SelectTrigger id="appointment-status" className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {statusOptions.map((s) => (
-                        <SelectItem key={s} value={s}>
-                          <span
-                            className="size-2 rounded-full"
-                            style={{ backgroundColor: STATUS_META[s].color }}
-                            aria-hidden
-                          />
-                          {t(`appointmentStatus.${s}`)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-
-                <Field data-invalid={Boolean(errors.notes) || undefined}>
-                  <FieldLabel htmlFor="appointment-notes">{t('appointments.notes')}</FieldLabel>
-                  <Textarea
-                    id="appointment-notes"
-                    rows={3}
-                    value={form.notes}
-                    onChange={(e) => set('notes', e.target.value)}
-                  />
-                  <FieldError>{errors.notes}</FieldError>
-                </Field>
-
-                {saved ? (
-                  <MemoAppointmentWorks
-                    appointment={saved}
-                    works={linkedWorks}
-                    isLoading={visits.isPending}
-                    isAdding={isAddingWork}
-                    onAdd={openWorkPanel}
-                  />
-                ) : null}
-              </FieldGroup>
-
-              <FormDialogFooter
-                isEdit={isEdit}
-                onDelete={isEdit ? () => onDelete(state.appointment.id) : undefined}
-                onCancel={onClose}
-              />
-            </Form>
-          </div>
-
-          {saved && isAddingWork ? (
-            <MemoAppointmentWorkPanel
-              appointment={saved}
-              linkedIds={linkedIds}
-              onClose={closeWorkPanel}
-            />
-          ) : null}
-        </div>
+        {body}
       </DialogContent>
     </Dialog>
   )

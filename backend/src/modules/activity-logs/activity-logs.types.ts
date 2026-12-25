@@ -37,6 +37,10 @@ export const ActivityActions = {
   APPOINTMENT_CREATE: 'appointment.create',
   APPOINTMENT_UPDATE: 'appointment.update',
   APPOINTMENT_DELETE: 'appointment.delete',
+  /** Free / unavailable time on the calendar (once or repeating). */
+  CALENDAR_BLOCK_CREATE: 'calendar-block.create',
+  CALENDAR_BLOCK_UPDATE: 'calendar-block.update',
+  CALENDAR_BLOCK_DELETE: 'calendar-block.delete',
   /** A work linked to / unlinked from an appointment. */
   VISIT_CREATE: 'visit.create',
   VISIT_DELETE: 'visit.delete',

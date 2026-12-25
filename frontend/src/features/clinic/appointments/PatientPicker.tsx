@@ -17,21 +17,26 @@ type PatientPickerProps = {
 
 const SEARCH_DEBOUNCE_MS = 200
 
-/** Search patients by name, file number or phone, and pick one. */
+/**
+ * Search patients by name, file number or phone, and pick one. The results list is a filter
+ * that appears only while something is typed — an empty search shows no list.
+ */
 export function PatientPicker({ id, value, onChange, invalid }: PatientPickerProps) {
   const { t } = useI18n()
   const listId = useId()
   const [search, setSearch] = useState('')
-  const term = useDebouncedValue(search.trim(), SEARCH_DEBOUNCE_MS)
+  const typed = search.trim()
+  const term = useDebouncedValue(typed, SEARCH_DEBOUNCE_MS)
   // A failed search just shows no options.
   const results = useQuery({
     queryKey: queryKeys.patients.options(term),
     queryFn: ({ signal }) => searchPatientOptions(term, signal),
-    enabled: !value,
+    enabled: !value && term !== '',
     placeholderData: keepPreviousData,
   })
-  const options = results.data ?? []
-  const loading = results.isFetching
+  const options = term ? (results.data ?? []) : []
+  // Still typing (debounce) or fetching.
+  const loading = typed !== term || results.isFetching
 
   if (value) {
     return (
@@ -70,37 +75,40 @@ export function PatientPicker({ id, value, onChange, invalid }: PatientPickerPro
           placeholder={t('appointments.searchPatient')}
           className="ps-8"
           aria-invalid={invalid || undefined}
-          aria-controls={listId}
+          aria-controls={typed ? listId : undefined}
+          aria-expanded={Boolean(typed)}
           autoComplete="off"
         />
       </div>
-      <ul
-        id={listId}
-        aria-label={t('appointments.patientsList')}
-        className="max-h-40 overflow-y-auto rounded-lg border border-border text-sm"
-      >
-        {options.map((p) => (
-          <li key={p.id}>
-            <button
-              type="button"
-              onClick={() => onChange(p)}
-              className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-start outline-none hover:bg-muted focus-visible:bg-muted"
-            >
-              <span className="truncate">{p.fullName}</span>
-              {p.fileNumber && (
-                <bdi dir="ltr" className="shrink-0 text-xs text-muted-foreground">
-                  #{p.fileNumber}
-                </bdi>
-              )}
-            </button>
-          </li>
-        ))}
-        {options.length === 0 ? (
-          <li className="px-2.5 py-1.5 text-muted-foreground">
-            {loading ? t('common.searching') : t('appointments.noPatientsFound')}
-          </li>
-        ) : null}
-      </ul>
+      {typed ? (
+        <ul
+          id={listId}
+          aria-label={t('appointments.patientsList')}
+          className="max-h-40 overflow-y-auto rounded-lg border border-border text-sm"
+        >
+          {options.map((p) => (
+            <li key={p.id}>
+              <button
+                type="button"
+                onClick={() => onChange(p)}
+                className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-start outline-none hover:bg-muted focus-visible:bg-muted"
+              >
+                <span className="truncate">{p.fullName}</span>
+                {p.fileNumber && (
+                  <bdi dir="ltr" className="shrink-0 text-xs text-muted-foreground">
+                    #{p.fileNumber}
+                  </bdi>
+                )}
+              </button>
+            </li>
+          ))}
+          {options.length === 0 ? (
+            <li className="px-2.5 py-1.5 text-muted-foreground">
+              {loading ? t('common.searching') : t('appointments.noPatientsFound')}
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
     </div>
   )
 }

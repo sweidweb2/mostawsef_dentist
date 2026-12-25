@@ -267,6 +267,9 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
 
     await page.getByRole('button', { name: 'New appointment' }).click()
     const dialog = page.getByRole('dialog')
+    // The patient list is a filter: nothing is listed until something is typed.
+    await expect(dialog.getByRole('list', { name: 'Patients' })).toHaveCount(0)
+    await dialog.getByPlaceholder('Search name, file no. or phone').fill('maya')
     await dialog.getByRole('button', { name: /Maya Nassar/ }).click()
     await dialog.locator('#appointment-doctor').click()
     await page.getByRole('option', { name: 'Dr. Lina' }).click()
@@ -349,8 +352,12 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
     await expect(dialog.getByText('File number is required')).toHaveCount(0)
     expect(api.rows.size).toBe(0)
 
-    // Switching back to search shows the patient list again.
+    // Switching back shows the patient search again; its list opens while typing.
     await dialog.getByRole('button', { name: 'Pick an existing patient' }).click()
+    const search = dialog.getByPlaceholder('Search name, file no. or phone')
+    await expect(search).toBeVisible()
+    await expect(dialog.getByRole('list', { name: 'Patients' })).toHaveCount(0)
+    await search.fill('maya')
     await expect(dialog.getByRole('list', { name: 'Patients' })).toBeVisible()
   })
 

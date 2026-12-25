@@ -1,4 +1,4 @@
-import { expect, type Page, type Route, test } from '@playwright/test'
+import { expect, type Locator, type Page, type Route, test } from '@playwright/test'
 
 import { resolveItemTeeth, type ToothSettings } from '../../../shared/src/teeth'
 import type { WorkCategory } from '../../../shared/src/work-categories'
@@ -235,6 +235,27 @@ async function startNewWork(page: Page, patient: RegExp) {
   return dialog
 }
 
+/** A new work with two rows: Filling (takes teeth) and Cleaning (no teeth). */
+async function startWorkWithTwoRows(page: Page) {
+  const dialog = await startNewWork(page, /Lina Haddad/)
+  await dialog.locator('#work-items-0-category').click()
+  await page.getByRole('option', { name: 'Filling' }).click()
+  await dialog.getByRole('button', { name: 'Add another work' }).click()
+  await dialog.locator('#work-items-1-category').click()
+  await page.getByRole('option', { name: 'Cleaning' }).click()
+  return dialog
+}
+
+/** The column headers above the work rows (shown only in the wide layout). */
+const itemHeaders = (dialog: Locator) => dialog.locator('fieldset > div').first()
+
+/** Work, quantity and price inputs of one row. */
+async function rowBoxes(dialog: Locator, i: number) {
+  const box = async (field: string) =>
+    (await dialog.locator(`#work-items-${i}-${field}`).boundingBox())!
+  return [await box('category'), await box('quantity'), await box('price')] as const
+}
+
 test.describe('clinic: tooth chart on work items', () => {
   test.beforeEach(async ({ page }) => {
     await page.clock.setFixedTime(NOW)
@@ -401,6 +422,63 @@ test.describe('clinic: tooth chart on work items', () => {
     await tooth(teeth, '48').scrollIntoViewIfNeeded()
     await tooth(teeth, '48').click()
     await expect(teeth.getByTestId('teeth-selected')).toContainText('48')
+  })
+
+  test('work rows on a phone: a labelled card per work', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 740 })
+    await mockApi(page)
+    const dialog = await startWorkWithTwoRows(page)
+
+    // No column headers; every input has its visible label.
+    await expect(itemHeaders(dialog)).toBeHidden()
+    for (const i of [0, 1]) {
+      await expect(dialog.locator(`label[for="work-items-${i}-category"]`)).toBeVisible()
+      for (const [field, text] of [
+        ['quantity', 'Qty'],
+        ['price', 'Price (USD)'],
+      ]) {
+        const label = dialog.locator(`label[for="work-items-${i}-${field}"]`)
+        await expect(label).toHaveText(text)
+        await expect(label).toBeVisible()
+      }
+    }
+
+    // With teeth: the work and its remove button, then Teeth · Qty · Price on the next line.
+    const [work0, qty0, price0] = await rowBoxes(dialog, 0)
+    const teeth0 = (await dialog.getByTestId('work-items-0-teeth').boundingBox())!
+    const remove0 = (await dialog.getByRole('button', { name: 'Remove Filling' }).boundingBox())!
+    expect(qty0.y).toBeGreaterThan(work0.y + work0.height)
+    expect(Math.abs(teeth0.x - work0.x)).toBeLessThan(2)
+    expect(qty0.x).toBeGreaterThan(teeth0.x + teeth0.width)
+    expect(price0.x).toBeGreaterThan(qty0.x + qty0.width)
+    expect(Math.abs(price0.y - qty0.y)).toBeLessThan(2)
+    expect(remove0.x).toBeGreaterThan(work0.x + work0.width)
+    expect(remove0.y).toBeLessThan(qty0.y)
+
+    // Without teeth: quantity starts right under the work (no empty column).
+    const [work1, qty1] = await rowBoxes(dialog, 1)
+    await expect(dialog.getByTestId('work-items-1-teeth')).toHaveCount(0)
+    expect(qty1.y).toBeGreaterThan(work1.y + work1.height)
+    expect(Math.abs(qty1.x - work1.x)).toBeLessThan(2)
+  })
+
+  test('work rows when wide: one line per work, each column under its header', async ({ page }) => {
+    await page.setViewportSize({ width: 1400, height: 900 })
+    await mockApi(page)
+    const dialog = await startWorkWithTwoRows(page)
+
+    const headers = itemHeaders(dialog)
+    await expect(headers).toBeVisible()
+    const header = async (name: string) =>
+      (await headers.getByText(name, { exact: true }).boundingBox())!
+    for (const i of [0, 1]) {
+      const [work, qty, price] = await rowBoxes(dialog, i)
+      expect(Math.abs(qty.y - work.y)).toBeLessThan(2)
+      expect(Math.abs(price.y - work.y)).toBeLessThan(2)
+      expect(Math.abs((await header('Work')).x - work.x)).toBeLessThan(2)
+      expect(Math.abs((await header('Qty')).x - qty.x)).toBeLessThan(2)
+      expect(Math.abs((await header('Price (USD)')).x - price.x)).toBeLessThan(2)
+    }
   })
 
   test('in Arabic the dialog is translated but the chart is never mirrored', async ({ page }) => {

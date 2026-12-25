@@ -185,6 +185,17 @@ test.describe('clinic language', () => {
         },
       }),
     )
+    // The month's doctor settlements: none.
+    await page.route(/\/api\/v1\/accounting\/settlements\?/, (route) =>
+      route.fulfill({
+        json: {
+          from: '2026-12-01',
+          to: '2027-01-01',
+          totals: { count: 0, total: 0, lab: 0, doctorAmount: 0, centerAmount: 0 },
+          rows: { data: [], meta: { page: 1, limit: 20, total: 0 } },
+        },
+      }),
+    )
     await page.getByRole('radio', { name: 'العربية' }).click()
     await expect(html(page)).toHaveAttribute('dir', 'rtl')
 

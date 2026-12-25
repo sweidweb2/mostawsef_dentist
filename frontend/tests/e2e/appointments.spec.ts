@@ -52,7 +52,12 @@ type FakeApi = {
   failNext: () => void
 }
 
-async function mockAppointmentsApi(page: Page, initial: Appointment[]): Promise<FakeApi> {
+async function mockAppointmentsApi(
+  page: Page,
+  initial: Appointment[],
+  /** Doctors whose appointments can't be moved to a time that hasn't started (like the API). */
+  inactiveDoctors: string[] = [],
+): Promise<FakeApi> {
   const rows = new Map(initial.map((a) => [a.id, a]))
   const patches: FakeApi['patches'] = []
   const newPatients: FakeApi['newPatients'] = []
@@ -138,6 +143,18 @@ async function mockAppointmentsApi(page: Page, initial: Appointment[]): Promise<
         slot.date !== current.date ||
         slot.startTime !== current.startTime ||
         slot.endTime !== current.endTime
+      const doctorId = body.doctorId ?? current.doctorId
+      const hasStarted = new Date(`${slot.date}T${slot.startTime}`) <= NOW
+      if (inactiveDoctors.includes(doctorId) && slotChanged && !hasStarted) {
+        return route.fulfill({
+          status: 400,
+          json: {
+            code: 'VALIDATION_ERROR',
+            message: 'This doctor is inactive: their appointments cannot be moved to a later time',
+            details: { field: 'doctorId' },
+          },
+        })
+      }
       const status = resolveStatus({
         slot,
         previous: current.status,
@@ -473,6 +490,31 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
       .poll(async () => Math.round((await centerOf(eventBlock(page, 'Ahmad Saleh · Dr. Rami'))).x))
       .toBe(Math.round(before.x))
     expect(api.rows.get('a1')?.date).toBe('2026-12-23')
+  })
+
+  test("an inactive doctor's appointment moves within the past, never to a later time", async ({
+    page,
+  }) => {
+    const api = await mockAppointmentsApi(
+      page,
+      [seedAppointment({ id: 'a1', doctorId: 'd2', date: '2026-12-21', status: 'COMPLETED' })],
+      ['d2'],
+    )
+    await openCalendar(page)
+
+    // Mon 21 → Fri 25 (not started yet): refused, and the block goes back.
+    const before = await centerOf(eventBlock(page, 'Ahmad Saleh · Dr. Lina'))
+    await drag(page, before, await dayOffset(page, 'Mon', 'Fri'), 0)
+    await expect(page.getByText('their appointments cannot be moved to a later time')).toBeVisible()
+    await expect
+      .poll(async () => Math.round((await centerOf(eventBlock(page, 'Ahmad Saleh · Dr. Lina'))).x))
+      .toBe(Math.round(before.x))
+    expect(api.rows.get('a1')?.date).toBe('2026-12-21')
+
+    // Mon 21 → Sun 20 (still in the past): allowed, to record what was done.
+    await drag(page, before, await dayOffset(page, 'Mon', 'Sun'), 0)
+    await expect.poll(() => api.rows.get('a1')?.date).toBe('2026-12-20')
+    expect(api.rows.get('a1')?.status).toBe('COMPLETED')
   })
 
   test('editing and deleting from the dialog', async ({ page }) => {

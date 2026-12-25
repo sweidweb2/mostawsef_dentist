@@ -12,8 +12,10 @@ const rateLimitHandler: RequestHandler = (_req, res) => {
 }
 
 /**
- * General API limiter. Skipped in test so suites stay stable.
+ * General API limiter. Skipped in test (stable suites) and development (one developer whose
+ * browser, tools and test runs all share 127.0.0.1 — a clinic screen alone makes dozens of calls).
  * Only the cheap liveness probe is exempt — `/health/db` hits the database and stays limited.
+ * The login limiters below stay on everywhere except test.
  */
 export function createApiRateLimiter(config: AppConfig) {
   return rateLimit({
@@ -21,7 +23,8 @@ export function createApiRateLimiter(config: AppConfig) {
     limit: config.rateLimitMax,
     standardHeaders: true,
     legacyHeaders: false,
-    skip: (req) => config.env === 'test' || req.path === '/api/v1/health',
+    skip: (req) =>
+      config.env === 'test' || config.env === 'development' || req.path === '/api/v1/health',
     handler: rateLimitHandler,
   })
 }

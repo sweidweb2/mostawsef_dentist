@@ -149,7 +149,7 @@ export function BackupsTable({
                     {backup.directory}
                   </p>
                   {backup.usedFallback ? (
-                    <p className="text-xs text-amber-700">
+                    <p className="text-xs text-action-warning">
                       Saved to a fallback folder (backup folder unavailable)
                     </p>
                   ) : null}

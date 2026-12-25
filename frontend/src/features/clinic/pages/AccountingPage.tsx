@@ -26,11 +26,11 @@ import { formatPrice } from '../settings/price'
 const THREE_COLUMNS =
   'grid grid-cols-1 items-center justify-items-center gap-3 md:grid-cols-[1fr_auto_1fr] md:justify-items-stretch'
 
-/** Badge colours of the year's totals: net (indigo), received (green), refunded (blue). */
+/** Badge colours of the year's totals: net (indigo), received (green), refunded (blue) — theme tokens. */
 const TOTAL_TONE = {
-  net: 'border-indigo-500/20 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300',
-  received: 'border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-  refunded: 'border-sky-500/20 bg-sky-500/10 text-sky-700 dark:text-sky-300',
+  net: 'border-accent-flag/20 bg-accent-flag/10 text-accent-flag',
+  received: 'border-action-success/20 bg-action-success-bg text-action-success',
+  refunded: 'border-action-info/20 bg-action-info-bg text-action-info',
 } as const
 
 const isGroup = (v: string | null): v is AccountingGroup => v === 'day' || v === 'month'
@@ -270,7 +270,7 @@ function PeriodCard({ periodKey, bucket, isFuture, isCurrent, title, big }: Peri
         className={cn(
           'text-sm tabular-nums',
           bucket ? 'font-medium' : 'text-muted-foreground',
-          bucket && bucket.net < 0 && 'text-sky-700 dark:text-sky-300',
+          bucket && bucket.net < 0 && 'text-action-info',
         )}
       >
         {isFuture
@@ -289,7 +289,7 @@ function PeriodCard({ periodKey, bucket, isFuture, isCurrent, title, big }: Peri
   const className = cn(
     'flex h-full flex-col gap-1 rounded-xl border bg-card p-3 text-start',
     isCurrent && 'border-primary',
-    bucket && !isFuture && 'bg-emerald-500/5',
+    bucket && !isFuture && 'bg-action-success/5',
   )
   return (
     <li data-period={periodKey} data-has-payments={Boolean(bucket) || undefined}>

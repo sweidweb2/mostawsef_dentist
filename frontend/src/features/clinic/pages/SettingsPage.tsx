@@ -9,10 +9,11 @@ import { useI18n } from '@/i18n'
 import { BackupSection } from '../settings/BackupSection'
 import { DoctorsSection } from '../settings/DoctorsSection'
 import { LanguageSection } from '../settings/LanguageSection'
+import { ThemeSection } from '../settings/ThemeSection'
 import { WorkCategoriesSection } from '../settings/WorkCategoriesSection'
 
 /**
- * Clinic · Settings (public) — the clinic language, the price list, the doctors, where backups go
+ * Clinic · Settings (public) — the clinic language, the colour theme, the price list, the doctors, where backups go
  * (and the desktop's background mode), and the way into the admin portal.
  */
 export function SettingsPage() {
@@ -32,6 +33,7 @@ export function SettingsPage() {
       />
       <div className="flex flex-col gap-6">
         <LanguageSection />
+        <ThemeSection />
         <WorkCategoriesSection />
         <DoctorsSection />
         <BackupSection />

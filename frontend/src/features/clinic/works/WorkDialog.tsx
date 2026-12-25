@@ -179,7 +179,7 @@ export function WorkDialog({ state, onClose, onSaved, onDeleted }: WorkDialogPro
               error={errors.items}
             />
             {isBelowPaid ? (
-              <p role="status" className="text-sm text-sky-700 dark:text-sky-300">
+              <p role="status" className="text-sm text-action-info">
                 {t('works.belowPaid', { paid: formatPrice(editing.paid, intl) })}
               </p>
             ) : null}

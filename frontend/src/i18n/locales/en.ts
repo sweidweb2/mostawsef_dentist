@@ -77,6 +77,19 @@ export const en = {
       english: 'English',
       arabic: 'العربية',
     },
+    theme: {
+      title: 'Appearance',
+      description: 'The colours of the app on this computer.',
+      label: 'Colour theme',
+      'soft-dark': 'Soft dark',
+      'warm-light': 'Warm light',
+      'pure-black': 'Pure black',
+      hint: {
+        'soft-dark': 'Easy on the eyes — the default',
+        'warm-light': 'For bright rooms and daylight',
+        'pure-black': 'Maximum contrast, for OLED screens',
+      },
+    },
     table: {
       column: '{label}, column {n}',
       actions: 'Actions',

@@ -304,7 +304,7 @@ function PeriodTable({
                   <TableCell
                     className={cn(
                       'text-end font-medium tabular-nums',
-                      row.net < 0 && 'text-sky-700 dark:text-sky-300',
+                      row.net < 0 && 'text-action-info',
                     )}
                   >
                     {money(row.net)}
@@ -373,7 +373,7 @@ function WorkDetails({ row }: { row: AccountingWorkRow }) {
               <span
                 className={cn(
                   'tabular-nums',
-                  payment.type === 'REFUND' && 'text-sky-700 dark:text-sky-300',
+                  payment.type === 'REFUND' && 'text-action-info',
                 )}
               >
                 {payment.type === 'REFUND' ? '−' : ''}

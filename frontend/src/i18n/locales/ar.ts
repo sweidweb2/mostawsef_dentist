@@ -76,6 +76,19 @@ export const ar: Messages = {
       english: 'English',
       arabic: 'العربية',
     },
+    theme: {
+      title: 'المظهر',
+      description: 'ألوان التطبيق على هذا الحاسوب.',
+      label: 'سمة الألوان',
+      'soft-dark': 'داكن هادئ',
+      'warm-light': 'فاتح دافئ',
+      'pure-black': 'أسود خالص',
+      hint: {
+        'soft-dark': 'مريح للعين — الافتراضي',
+        'warm-light': 'للغرف المضيئة وضوء النهار',
+        'pure-black': 'أعلى تباين، لشاشات OLED',
+      },
+    },
     table: {
       column: '{label}، العمود {n}',
       actions: 'إجراءات',

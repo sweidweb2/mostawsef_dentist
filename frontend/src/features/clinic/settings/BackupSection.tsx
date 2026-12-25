@@ -93,7 +93,7 @@ function FolderStateNote({ state }: { state: FolderState }) {
     <p
       className={cn(
         'flex items-center gap-1.5 text-sm',
-        ok ? 'text-emerald-700' : 'text-amber-700',
+        ok ? 'text-action-success' : 'text-action-warning',
       )}
     >
       <Icon aria-hidden className="size-4 shrink-0" />

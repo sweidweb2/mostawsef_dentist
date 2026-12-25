@@ -8,7 +8,7 @@ import { FORMAT_INFO, STATUS_LABELS } from '../backupLabels'
 export function StatusBadge({ status }: { status: BackupStatus }) {
   if (status === 'SUCCEEDED') {
     return (
-      <Badge variant="secondary" className="bg-emerald-500/10 text-emerald-700">
+      <Badge variant="secondary" className="bg-action-success-bg text-action-success">
         <CircleCheck data-icon="inline-start" aria-hidden />
         {STATUS_LABELS.SUCCEEDED}
       </Badge>

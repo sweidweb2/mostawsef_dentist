@@ -8,8 +8,8 @@ type StatTone = 'default' | 'success' | 'warning' | 'danger'
 
 const toneClassName: Record<StatTone, string> = {
   default: 'bg-primary/10 text-primary',
-  success: 'bg-emerald-500/10 text-emerald-600',
-  warning: 'bg-amber-500/10 text-amber-600',
+  success: 'bg-action-success-bg text-action-success',
+  warning: 'bg-action-warning-bg text-action-warning',
   danger: 'bg-destructive/10 text-destructive',
 }
 

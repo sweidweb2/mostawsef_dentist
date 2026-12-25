@@ -295,7 +295,13 @@ test.describe('clinic: settings doctors', () => {
     ])
 
     const headings = page.getByRole('heading', { level: 2 })
-    await expect(headings).toHaveText(['Language', 'Price list', 'Doctors', 'Backups'])
+    await expect(headings).toHaveText([
+      'Language',
+      'Appearance',
+      'Price list',
+      'Doctors',
+      'Backups',
+    ])
     await expect(doctorRows(page)).toHaveCount(2)
     await expect(doctorRows(page).first()).toContainText('Dr. Lina')
     await expect(page.getByRole('row', { name: /Dr. Rami/ })).toContainText('0599 111 222')
@@ -437,5 +443,40 @@ test.describe('clinic: settings sections', () => {
     await priceToggle.click()
     await expect(priceToggle).toHaveAttribute('aria-expanded', 'true')
     await expect(page.getByRole('button', { name: 'Edit رصة بيضاء comp' })).toBeVisible()
+  })
+})
+
+test.describe('clinic: settings appearance', () => {
+  const html = (page: Page) => page.locator('html')
+  const background = (page: Page) =>
+    page.locator('body').evaluate((el) => getComputedStyle(el).backgroundColor)
+
+  test('soft dark by default; a chosen theme recolours the app and is remembered', async ({
+    page,
+  }) => {
+    await openSettings(page, SEED, [doctor('d1', 'Dr. Rami')])
+
+    const themes = page.getByRole('radiogroup', { name: 'Colour theme' })
+    await expect(html(page)).toHaveAttribute('data-theme', 'soft-dark')
+    await expect(themes.getByRole('radio', { name: /Soft dark/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    expect(await background(page)).toBe('rgb(24, 26, 31)')
+
+    await themes.getByRole('radio', { name: /Warm light/ }).click()
+    await expect(html(page)).toHaveAttribute('data-theme', 'warm-light')
+    await expect.poll(() => background(page)).toBe('rgb(248, 247, 244)')
+
+    await page.reload()
+    await expect(html(page)).toHaveAttribute('data-theme', 'warm-light')
+    await expect(themes.getByRole('radio', { name: /Warm light/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+
+    await themes.getByRole('radio', { name: /Pure black/ }).click()
+    await expect(html(page)).toHaveAttribute('data-theme', 'pure-black')
+    await expect.poll(() => background(page)).toBe('rgb(0, 0, 0)')
   })
 })

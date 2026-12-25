@@ -5,20 +5,21 @@ import {
   OctagonXIcon,
   TriangleAlertIcon,
 } from 'lucide-react'
-import { useTheme } from 'next-themes'
 import { Toaster as Sonner, type ToasterProps } from 'sonner'
 
 import { LOCALES } from '@/i18n'
+import { themeScheme } from '@/lib/theme'
 import { useLocaleStore } from '@/stores/localeStore'
+import { useThemeStore } from '@/stores/themeStore'
 
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = 'system' } = useTheme()
+  const scheme = themeScheme(useThemeStore((s) => s.theme))
   // Mounted outside the routes: follow the language on screen (Arabic in the clinic → RTL).
   const dir = LOCALES[useLocaleStore((s) => s.activeLocale)].dir
 
   return (
     <Sonner
-      theme={theme as ToasterProps['theme']}
+      theme={scheme}
       className="toaster group"
       dir={dir}
       // The toast corner sits at the reading end: bottom-right in LTR, bottom-left in RTL.

@@ -7,7 +7,7 @@ import type { ErrorSeverity } from '@/services/errorLogs'
 import { SEVERITY_LABELS } from '../errorLabels'
 
 const SEVERITY_STYLE: Record<ErrorSeverity, { icon: typeof CircleAlert; className: string }> = {
-  WARNING: { icon: TriangleAlert, className: 'bg-amber-500/10 text-amber-700' },
+  WARNING: { icon: TriangleAlert, className: 'bg-action-warning-bg text-action-warning' },
   ERROR: { icon: CircleAlert, className: 'bg-destructive/10 text-destructive' },
   CRITICAL: { icon: OctagonAlert, className: 'bg-destructive text-white' },
 }

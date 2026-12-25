@@ -3,12 +3,11 @@ Forked from @fullcalendar/react@7.2.0 themes/forma, palette blue
 Command: npx @fullcalendar/react theme-fork forma --out src/components/calendar/theme --palette blue --styling tailwind --color-scheme class --dark-class dark --ts --no-scheduler
 
 Mapped onto the app's shadcn tokens (src/index.css), so the calendar follows the app theme and
-its `.dark` overrides without a second palette. Neutral tints are mixes of the foreground so they
+its themes (`data-theme`) without a second palette. Neutral tints are mixes of the foreground so they
 work on both light and dark backgrounds.
 */
 
-:root,
-.dark {
+:root {
   /* primary */
   --fc-forma-primary: var(--primary);
   --fc-forma-primary-over: color-mix(in oklab, var(--primary) 90%, var(--background));

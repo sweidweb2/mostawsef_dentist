@@ -8,7 +8,8 @@
 @import '@fontsource/ibm-plex-sans-arabic/arabic-600.css';
 @import '@fontsource/ibm-plex-sans-arabic/arabic-700.css';
 
-@custom-variant dark (&:is(.dark *));
+/* `dark:` = the dark palettes (soft dark, pure black): every theme but warm light. */
+@custom-variant dark (&:is(:root:not([data-theme='warm-light']) *));
 
 @theme inline {
   --font-heading: var(--font-sans);
@@ -44,6 +45,20 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
+  /* The palette's own tokens (src/lib/theme.ts): bg-surface, text-action-warning, … */
+  --color-surface: var(--bg-surface);
+  --color-elevated: var(--bg-elevated);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-flag: var(--accent-flag);
+  --color-accent-string: var(--accent-string);
+  --color-action-success: var(--action-success);
+  --color-action-success-bg: var(--action-success-bg);
+  --color-action-warning: var(--action-warning);
+  --color-action-warning-bg: var(--action-warning-bg);
+  --color-action-error: var(--action-error);
+  --color-action-error-bg: var(--action-error-bg);
+  --color-action-info: var(--action-info);
+  --color-action-info-bg: var(--action-info-bg);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -53,75 +68,125 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-:root {
-  /* Theme tokens — placeholder neutral palette (light) */
-  --background: #ffffff;
-  --foreground: #0a0a0a;
-  --card: #ffffff;
-  --card-foreground: #0a0a0a;
-  --popover: #ffffff;
-  --popover-foreground: #0a0a0a;
-  --primary: #171717;
-  --primary-foreground: #fafafa;
-  --secondary: #f5f5f5;
-  --secondary-foreground: #171717;
-  --muted: #f5f5f5;
-  --muted-foreground: #737373;
-  --accent: #f5f5f5;
-  --accent-foreground: #171717;
-  --destructive: #dc2626;
-  --border: #e5e5e5;
-  --input: #e5e5e5;
-  --ring: #a3a3a3;
-  --chart-1: #2563eb;
-  --chart-2: #16a34a;
-  --chart-3: #d97706;
-  --chart-4: #9333ea;
-  --chart-5: #737373;
-  --radius: 0.625rem;
-  --sidebar: #fafafa;
-  --sidebar-foreground: #0a0a0a;
-  --sidebar-primary: #171717;
-  --sidebar-primary-foreground: #fafafa;
-  --sidebar-accent: #f5f5f5;
-  --sidebar-accent-foreground: #171717;
-  --sidebar-border: #e5e5e5;
-  --sidebar-ring: #a3a3a3;
+:root,
+[data-theme='soft-dark'] {
+  /* 1. Soft dark slate (default): low glare for long days at the screen. */
+  color-scheme: dark;
+  --bg-base: #181a1f;
+  --bg-surface: #22252c;
+  --bg-elevated: #2b2f38;
+  --border-subtle: #323741;
+  --text-primary: #e2e4e9;
+  --text-secondary: #9ca3af;
+  --text-muted: #6b7280;
+  --accent-primary: #38bdf8;
+  --accent-hover: #7dd3fc;
+  --accent-flag: #818cf8;
+  --accent-string: #34d399;
+  --accent-contrast: #0b1a24; /* text on an accent-primary fill */
+  --action-success: #10b981;
+  --action-success-bg: rgba(16, 185, 129, 0.12);
+  --action-warning: #f59e0b;
+  --action-warning-bg: rgba(245, 158, 11, 0.12);
+  --action-error: #f87171;
+  --action-error-bg: rgba(248, 113, 113, 0.12);
+  --action-info: #60a5fa;
+  --action-info-bg: rgba(96, 165, 250, 0.12);
 }
 
-.dark {
-  /* Dark mode TBD — keep contrast-safe neutrals until dark tokens land */
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+[data-theme='warm-light'] {
+  /* 2. Warm off-white: daylight, low glare. */
+  color-scheme: light;
+  --bg-base: #f8f7f4;
+  --bg-surface: #eaecef;
+  --bg-elevated: #ffffff;
+  --border-subtle: #d5d8df;
+  --text-primary: #1e2024;
+  --text-secondary: #525866;
+  --text-muted: #868c98;
+  --accent-primary: #0284c7;
+  --accent-hover: #0369a1;
+  --accent-flag: #4f46e5;
+  --accent-string: #059669;
+  --accent-contrast: #ffffff;
+  --action-success: #15803d;
+  --action-success-bg: rgba(21, 128, 61, 0.1);
+  --action-warning: #b45309;
+  --action-warning-bg: rgba(180, 83, 9, 0.1);
+  --action-error: #dc2626;
+  --action-error-bg: rgba(220, 38, 38, 0.1);
+  --action-info: #2563eb;
+  --action-info-bg: rgba(37, 99, 235, 0.1);
+}
+
+[data-theme='pure-black'] {
+  /* 3. Pure black: OLED screens, maximum contrast. */
+  color-scheme: dark;
+  --bg-base: #000000;
+  --bg-surface: #0d0d0d;
+  --bg-elevated: #171717;
+  --border-subtle: #262626;
+  --text-primary: #f5f5f5;
+  --text-secondary: #a3a3a3;
+  --text-muted: #737373;
+  --accent-primary: #22d3ee;
+  --accent-hover: #67e8f9;
+  --accent-flag: #a78bfa;
+  --accent-string: #4ade80;
+  --accent-contrast: #000000;
+  --action-success: #22c55e;
+  --action-success-bg: rgba(34, 197, 94, 0.15);
+  --action-warning: #facc15;
+  --action-warning-bg: rgba(250, 204, 21, 0.15);
+  --action-error: #ef4444;
+  --action-error-bg: rgba(239, 68, 68, 0.15);
+  --action-info: #3b82f6;
+  --action-info-bg: rgba(59, 130, 246, 0.15);
+}
+
+/* The component tokens (shadcn) read the active palette above. They are resolved on <html>, where
+   `data-theme` lives, so one mapping serves every theme. */
+:root {
+  --background: var(--bg-base);
+  --foreground: var(--text-primary);
+  --card: var(--bg-surface);
+  --card-foreground: var(--text-primary);
+  --popover: var(--bg-elevated);
+  --popover-foreground: var(--text-primary);
+  --primary: var(--accent-primary);
+  --primary-foreground: var(--accent-contrast);
+  --secondary: var(--bg-elevated);
+  --secondary-foreground: var(--text-primary);
+  --muted: var(--bg-elevated);
+  --muted-foreground: var(--text-secondary);
+  /* Hover/selection: a tint of the text, so it shows on any surface (cards, menus, dialogs). */
+  --accent: color-mix(in oklab, var(--text-primary) 8%, transparent);
+  --accent-foreground: var(--text-primary);
+  --destructive: var(--action-error);
+  --border: var(--border-subtle);
+  --input: var(--border-subtle);
+  --ring: var(--accent-primary);
+  --chart-1: var(--accent-primary);
+  --chart-2: var(--action-success);
+  --chart-3: var(--action-warning);
+  --chart-4: var(--accent-flag);
+  --chart-5: var(--text-muted);
+  --radius: 0.625rem;
+  --sidebar: var(--bg-surface);
+  --sidebar-foreground: var(--text-primary);
+  --sidebar-primary: var(--accent-primary);
+  --sidebar-primary-foreground: var(--accent-contrast);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--text-primary);
+  --sidebar-border: var(--border-subtle);
+  --sidebar-ring: var(--accent-primary);
+}
+
+/* Light: cards and menus are the white paper on the warm page; fills use the grey surface. */
+[data-theme='warm-light'] {
+  --card: var(--bg-elevated);
+  --secondary: var(--bg-surface);
+  --muted: var(--bg-surface);
 }
 
 @layer base {

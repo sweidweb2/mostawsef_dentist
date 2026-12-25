@@ -1,7 +1,9 @@
 import { type FormEvent, useState } from 'react'
 import {
+  addDays,
   CALENDAR_BLOCK_KINDS,
   CALENDAR_BLOCK_SCOPES,
+  daysBetween,
   MAX_REPEAT_INTERVAL,
   weekDayOf,
   WEEKEND_DAYS,
@@ -287,7 +289,13 @@ export function TimeBlockDialog({
   const kindItems = Object.fromEntries(
     CALENDAR_BLOCK_KINDS.map((k) => [k, t(`calendarBlocks.kinds.${k}`)]),
   ) as Record<string, string>
-  const day = form.date ? dateOfKey(form.date) : null
+  // Monthly / yearly count from the series' first day: for "all events" that is the series' own
+  // first day (moved as far as the date is), else the date in the form.
+  const firstDay =
+    form.date && isRepeating && form.scope === 'all'
+      ? addDays(occurrence.block.date, daysBetween(occurrence.date, form.date))
+      : form.date
+  const day = firstDay ? dateOfKey(firstDay) : null
   const repeatLabel = (choice: RepeatChoice): string => {
     switch (choice) {
       case 'workDays':

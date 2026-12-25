@@ -211,6 +211,7 @@ model Doctor {
   appointments   Appointment[]
   works          Work[]
   calendarBlocks CalendarBlock[]
+  settlements    DoctorSettlement[]
 
   @@map("doctors")
 }
@@ -419,6 +420,38 @@ enum BackupTrigger {
   ON_START
   DAILY
   ON_CLOSE
+// =============================================================================
+// accounting — DoctorSettlement (one doctor's day closed out: total − lab, split doctor / center)
+// Never updated after it is saved, except to void it. At most one active (not voided) settlement
+// per doctor and day: a partial unique index in the migration (Prisma can't declare it).
+// =============================================================================
+
+model DoctorSettlement {
+  id            String    @id @default(cuid())
+  doctorId      String
+  day           DateTime  @db.Date
+  /// The doctor's net that day (received − refunded), read by the API when saving.
+  total         Decimal   @db.Decimal(12, 2)
+  lab           Decimal   @db.Decimal(12, 2)
+  doctorPercent Decimal   @db.Decimal(5, 2)
+  centerPercent Decimal   @db.Decimal(5, 2)
+  doctorAmount  Decimal   @db.Decimal(12, 2)
+  centerAmount  Decimal   @db.Decimal(12, 2)
+  /// `SettlementSnapshot`: the doctor, the day's totals, its works and payments as saved.
+  snapshot      Json
+  /// Sorted `paymentId:type:cents` of the snapshot's payments — compared with the live ones to
+  /// tell that the day changed after saving.
+  paymentsKey   String
+  createdAt     DateTime  @default(now())
+  voidedAt      DateTime?
+  voidReason    String?
+  doctor        Doctor    @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+
+  @@index([day])
+  @@index([doctorId, day])
+  @@map("doctor_settlements")
+}
+
   BEFORE_RESTORE
 }
 

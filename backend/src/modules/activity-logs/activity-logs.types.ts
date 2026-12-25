@@ -34,6 +34,11 @@ export const ActivityActions = {
   PAYMENT_CREATE: 'payment.create',
   PAYMENT_UPDATE: 'payment.update',
   PAYMENT_DELETE: 'payment.delete',
+  /** A doctor's day closed out (total − lab, split doctor / center), or voided to redo it. */
+  SETTLEMENT_CREATE: 'settlement.create',
+  SETTLEMENT_VOID: 'settlement.void',
+  /** The clinic's default doctor / center split changed. */
+  ACCOUNTING_SETTINGS_UPDATE: 'accounting.settings-update',
   APPOINTMENT_CREATE: 'appointment.create',
   APPOINTMENT_UPDATE: 'appointment.update',
   APPOINTMENT_DELETE: 'appointment.delete',
@@ -71,6 +76,8 @@ const CLINIC_RECORD_AREAS = [
   'work',
   'work-category',
   'payment',
+  'settlement',
+  'accounting',
 ]
 
 /**

@@ -1,9 +1,14 @@
 import { expect, type Page, test } from '@playwright/test'
 
-import type {
-  AccountingPeriod,
-  AccountingSummary,
-  AccountingWorkRow,
+import {
+  type AccountingPeriod,
+  type AccountingSummary,
+  type AccountingWorkRow,
+  centerPercentOf,
+  type Settlement,
+  type SettlementDetails,
+  type SettlementInput,
+  settlementShares,
 } from '../../../shared/src/accounting'
 import { balanceOf, type Work } from '../../../shared/src/works'
 
@@ -133,7 +138,134 @@ async function mockAccountingApi(page: Page) {
     }
     return route.fulfill({ json: body })
   })
-  return { periods, doctorIds }
+  const settlements = await mockSettlementsApi(page)
+  return { periods, doctorIds, settlements }
+}
+
+/**
+ * Stateful fake of the settlement endpoints: one active settlement per doctor/day, void with a
+ * reason, and the clinic split in settings (45% by default). Dr. Sami's day nets $280.
+ */
+async function mockSettlementsApi(page: Page, seed: SettlementDetails[] = []) {
+  const rows: SettlementDetails[] = [...seed]
+  const created: SettlementInput[] = []
+  const voided: Array<{ id: string; reason: string }> = []
+  let doctorPercent = 45
+  const settingsPuts: number[] = []
+  // The list and the writes answer without the snapshot.
+  const strip = (details: SettlementDetails): Settlement => {
+    const rest: Partial<SettlementDetails> = { ...details }
+    delete rest.snapshot
+    return rest as Settlement
+  }
+
+  await page.route(/\/api\/v1\/accounting\/settings$/, async (route) => {
+    if (route.request().method() === 'PUT') {
+      doctorPercent = (route.request().postDataJSON() as { doctorPercent: number }).doctorPercent
+      settingsPuts.push(doctorPercent)
+    }
+    return route.fulfill({ json: { doctorPercent } })
+  })
+  await page.route(/\/api\/v1\/accounting\/settlements(\?.*)?$/, async (route) => {
+    const request = route.request()
+    if (request.method() === 'POST') {
+      const input = request.postDataJSON() as SettlementInput
+      if (rows.some((r) => r.day === input.day && r.doctorId === input.doctorId && !r.voidedAt)) {
+        return route.fulfill({
+          status: 409,
+          json: { code: 'SETTLEMENT_EXISTS', message: 'Already settled' },
+        })
+      }
+      created.push(input)
+      const shares = settlementShares(280, input.lab, input.doctorPercent)
+      const saved: SettlementDetails = {
+        id: `s${rows.length + 1}`,
+        day: input.day,
+        doctorId: input.doctorId,
+        doctorName: 'Dr. Sami',
+        total: 280,
+        lab: input.lab,
+        ...shares,
+        doctorPercent: input.doctorPercent,
+        centerPercent: centerPercentOf(input.doctorPercent),
+        createdAt: NOW.toISOString(),
+        voidedAt: null,
+        voidReason: null,
+        isChanged: false,
+        snapshot: {
+          doctor: { id: 'd1', name: 'Dr. Sami' },
+          totals: { ...totals(280, 0, 2), works: 1 },
+          rows: [row],
+        },
+      }
+      rows.unshift(saved)
+      return route.fulfill({ status: 201, json: strip(saved) })
+    }
+    const url = new URL(request.url())
+    const period = url.searchParams.get('period')!
+    const doctorId = url.searchParams.get('doctorId')
+    const list = rows.filter(
+      (r) => r.day.startsWith(period) && (!doctorId || r.doctorId === doctorId),
+    )
+    const active = list.filter((r) => !r.voidedAt)
+    const sum = (key: 'total' | 'lab' | 'doctorAmount' | 'centerAmount') =>
+      active.reduce((n, r) => n + r[key], 0)
+    return route.fulfill({
+      json: {
+        from: period,
+        to: '',
+        totals: {
+          count: active.length,
+          total: sum('total'),
+          lab: sum('lab'),
+          doctorAmount: sum('doctorAmount'),
+          centerAmount: sum('centerAmount'),
+        },
+        rows: { data: list.map(strip), meta: { page: 1, limit: 20, total: list.length } },
+      },
+    })
+  })
+  await page.route(/\/api\/v1\/accounting\/settlements\/[^/]+(\/void)?$/, async (route) => {
+    const url = new URL(route.request().url())
+    const [, id, action] = /settlements\/([^/]+)(\/void)?$/.exec(url.pathname)!
+    const found = rows.find((r) => r.id === id)
+    if (!found)
+      return route.fulfill({ status: 404, json: { code: 'NOT_FOUND', message: 'Missing' } })
+    if (action) {
+      const { reason } = route.request().postDataJSON() as { reason: string }
+      voided.push({ id: id!, reason })
+      Object.assign(found, { voidedAt: NOW.toISOString(), voidReason: reason, isChanged: false })
+      return route.fulfill({ json: strip(found) })
+    }
+    return route.fulfill({ json: found })
+  })
+  return { created, voided, settingsPuts }
+}
+
+/** A saved settlement of Dr. Sami's 2026-12-22 (lab $80, 45%). */
+function savedSettlement(over: Partial<SettlementDetails> = {}): SettlementDetails {
+  const shares = settlementShares(280, 80, 45)
+  return {
+    id: 'seed1',
+    day: '2026-12-22',
+    doctorId: 'd1',
+    doctorName: 'Dr. Sami',
+    total: 280,
+    lab: 80,
+    ...shares,
+    doctorPercent: 45,
+    centerPercent: 55,
+    createdAt: NOW.toISOString(),
+    voidedAt: null,
+    voidReason: null,
+    isChanged: false,
+    snapshot: {
+      doctor: { id: 'd1', name: 'Dr. Sami' },
+      totals: { ...totals(280, 0, 2), works: 1 },
+      rows: [row],
+    },
+    ...over,
+  }
 }
 
 /** The clinic's doctors (the period page names a filtered doctor without money from it). */
@@ -351,6 +483,189 @@ test.describe('clinic: accounting', () => {
     await mockAccountingApi(page)
     await page.route(/\/api\/v1\/(doctors|work-categories)(\?.*)?$/, (route) =>
       route.fulfill({ json: { data: [], meta: { page: 1, limit: 100, total: 0 } } }),
+  test.describe('settlements', () => {
+    const DOCTORS = [
+      { id: 'd1', name: 'Dr. Sami' },
+      { id: 'd2', name: 'Dr. Rami' },
+    ]
+    const panel = (page: Page) => page.getByRole('region', { name: 'Settle the day' })
+    const share = (page: Page, key: string) => panel(page).locator(`[data-share="${key}"]`)
+
+    test('a day without a doctor asks to pick one; a doctor gets the settle form', async ({
+      page,
+    }) => {
+      await mockAccountingApi(page)
+      await mockDoctors(page, DOCTORS)
+      await page.clock.setFixedTime(NOW)
+      await page.goto('/clinic/accounting/2026-12-22')
+      await expect(page.getByText('Pick a doctor above to settle their day.')).toBeVisible()
+      await expect(page.getByRole('table', { name: 'Settlements in this period' })).toBeVisible()
+
+      await page
+        .getByRole('tablist', { name: 'Doctor' })
+        .getByRole('tab', { name: 'Dr. Sami' })
+        .click()
+      await expect(panel(page).getByLabel('Total')).toHaveValue('$280')
+      await expect(panel(page).getByLabel('Total')).toHaveAttribute('readonly', '')
+      // The clinic default split until it is changed.
+      await expect(panel(page).getByLabel('Doctor %')).toHaveValue('45')
+      await expect(panel(page).getByLabel('Center %')).toHaveValue('55')
+      await expect(share(page, 'doctor')).toContainText('$126')
+      await expect(share(page, 'center')).toContainText('$154')
+    })
+
+    test('takes off the lab, splits the rest, saves, then voids with a reason', async ({
+      page,
+    }) => {
+      const api = await mockAccountingApi(page)
+      await mockDoctors(page, DOCTORS)
+      await page.clock.setFixedTime(NOW)
+      await page.goto('/clinic/accounting/2026-12-22?doctor=d1')
+
+      await panel(page).getByLabel('Lab').fill('80')
+      await expect(share(page, 'remaining')).toContainText('$200')
+      await expect(share(page, 'doctor')).toContainText('$90')
+      await expect(share(page, 'center')).toContainText('$110')
+      // Editing one percent moves the other.
+      await panel(page).getByLabel('Center %').fill('50')
+      await expect(panel(page).getByLabel('Doctor %')).toHaveValue('50')
+      await expect(share(page, 'doctor')).toContainText('$100')
+
+      await panel(page).getByRole('button', { name: 'Save settlement' }).click()
+      await expect(page.getByText('Settlement saved')).toBeVisible()
+      expect(api.settlements.created).toEqual([
+        { day: '2026-12-22', doctorId: 'd1', lab: 80, doctorPercent: 50 },
+      ])
+      await expect(panel(page)).toContainText('Day settled')
+      await expect(share(page, 'doctor')).toContainText('$100')
+
+      // The snapshot: the works and payments as they were saved.
+      await panel(page).getByRole('button', { name: 'View snapshot' }).click()
+      const snapshot = page.getByRole('dialog', { name: 'Settlement snapshot' })
+      await expect(snapshot).toContainText('Dr. Sami')
+      await expect(
+        snapshot.getByRole('table', { name: 'Works in this snapshot' }).locator('[data-work="w1"]'),
+      ).toContainText('Lina Haddad')
+      await page.keyboard.press('Escape')
+      await expect(snapshot).toBeHidden()
+
+      await panel(page).getByRole('button', { name: 'Void' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Void this settlement?' })
+      await dialog.getByRole('button', { name: 'Void settlement' }).click()
+      await expect(dialog.getByText('A reason is required')).toBeVisible()
+      expect(api.settlements.voided).toHaveLength(0)
+      await dialog.getByLabel('Reason').fill('Wrong lab')
+      await dialog.getByRole('button', { name: 'Void settlement' }).click()
+      await expect(dialog).toBeHidden()
+      expect(api.settlements.voided).toEqual([{ id: 's1', reason: 'Wrong lab' }])
+
+      // The day can be settled again; the voided one stays in the history.
+      await expect(panel(page).getByRole('button', { name: 'Save settlement' })).toBeVisible()
+      await expect(panel(page)).toContainText('Voided settlements (1)')
+    })
+
+    test('a lab above the total is refused before anything is sent', async ({ page }) => {
+      const api = await mockAccountingApi(page)
+      await mockDoctors(page, DOCTORS)
+      await page.clock.setFixedTime(NOW)
+      await page.goto('/clinic/accounting/2026-12-22?doctor=d1')
+      await panel(page).getByLabel('Lab').fill('280.01')
+      await expect(panel(page).getByText('Lab cannot be more than the total')).toBeVisible()
+      await panel(page).getByRole('button', { name: 'Save settlement' }).click()
+      expect(api.settlements.created).toHaveLength(0)
+    })
+
+    test('a day with nothing to settle says so', async ({ page }) => {
+      await mockAccountingApi(page)
+      await mockDoctors(page, DOCTORS)
+      await page.clock.setFixedTime(NOW)
+      // Dr. Rami only had a refund: his net is below zero.
+      await page.goto('/clinic/accounting/2026-12-22?doctor=d2')
+      await expect(panel(page)).toContainText('This doctor has no money to settle on this day.')
+      await expect(panel(page).getByRole('button', { name: 'Save settlement' })).toHaveCount(0)
+    })
+
+    test('a settled day whose payments changed is flagged', async ({ page }) => {
+      await mockAccountingApi(page)
+      await page.unroute(/\/api\/v1\/accounting\/settlements(\?.*)?$/)
+      await page.unroute(/\/api\/v1\/accounting\/settlements\/[^/]+(\/void)?$/)
+      await mockSettlementsApi(page, [savedSettlement({ isChanged: true })])
+      await mockDoctors(page, DOCTORS)
+      await page.clock.setFixedTime(NOW)
+      await page.goto('/clinic/accounting/2026-12-22?doctor=d1')
+      await expect(panel(page)).toContainText('Day settled')
+      await expect(panel(page).getByRole('alert')).toContainText('Changed since settled')
+    })
+
+    test('a month lists its settlements with the sums of the active ones', async ({ page }) => {
+      await mockAccountingApi(page)
+      await page.unroute(/\/api\/v1\/accounting\/settlements(\?.*)?$/)
+      await page.unroute(/\/api\/v1\/accounting\/settlements\/[^/]+(\/void)?$/)
+      await mockSettlementsApi(page, [
+        savedSettlement(),
+        savedSettlement({ id: 'old', voidedAt: NOW.toISOString(), voidReason: 'Typo' }),
+      ])
+      await mockDoctors(page, DOCTORS)
+      await page.clock.setFixedTime(NOW)
+      await page.goto('/clinic/accounting/2026-12')
+
+      const table = page.getByRole('table', { name: 'Settlements in this period' })
+      await expect(table.locator('[data-settlement="seed1"]')).toContainText('Active')
+      await expect(table.locator('[data-settlement="seed1"]')).toContainText('$90')
+      await expect(table.locator('[data-settlement="old"]')).toContainText('Voided')
+      // Only the active one is summed.
+      await expect(page.getByTestId('settlement-totals')).toContainText('Active: 1')
+      await expect(page.getByTestId('settlement-totals')).toContainText('$110')
+
+      await table
+        .getByRole('button', { name: 'View settlement of Dr. Sami on Dec 22, 2026' })
+        .first()
+        .click()
+      await expect(page.getByRole('dialog', { name: 'Settlement snapshot' })).toContainText(
+        'Lina Haddad',
+      )
+    })
+
+    test('Arabic: the settle form is translated and right-to-left', async ({ page }) => {
+      await mockAccountingApi(page)
+      await mockDoctors(page, DOCTORS)
+      await page.route(/\/api\/v1\/work-categories(\?.*)?$/, (route) =>
+        route.fulfill({ json: { data: [], meta: { page: 1, limit: 100, total: 0 } } }),
+      )
+      await page.clock.setFixedTime(NOW)
+      await page.goto('/clinic/settings')
+      await page.getByRole('radio', { name: 'العربية' }).click()
+      await page.goto('/clinic/accounting/2026-12-22?doctor=d1')
+
+      await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+      const form = page.getByRole('region', { name: 'تسوية اليوم' })
+      await expect(form.getByLabel('المخبر')).toBeVisible()
+      await expect(form.getByLabel('نسبة الطبيب ٪')).toHaveValue('45')
+      await expect(form.getByRole('button', { name: 'حفظ التسوية' })).toBeVisible()
+    })
+
+    test('the default split is set in Settings', async ({ page }) => {
+      const api = await mockSettlementsApi(page)
+      await page.route(/\/api\/v1\/(doctors|work-categories|backups.*)(\?.*)?$/, (route) =>
+        route.fulfill({ json: { data: [], meta: { page: 1, limit: 100, total: 0 } } }),
+      )
+      await page.clock.setFixedTime(NOW)
+      await page.goto('/clinic/settings')
+      const doctor = page.getByLabel('Doctor share (%)')
+      await expect(doctor).toHaveValue('45')
+      await expect(page.getByLabel('Center share (%)')).toHaveValue('55')
+      await page.getByLabel('Center share (%)').fill('60')
+      await expect(doctor).toHaveValue('40')
+      await page
+        .locator('form')
+        .filter({ has: doctor })
+        .getByRole('button', { name: 'Save' })
+        .click()
+      await expect(page.getByText('Accounting settings saved')).toBeVisible()
+      expect(api.settingsPuts).toEqual([40])
+    })
+  })
+
     )
     await page.clock.setFixedTime(NOW)
     await page.goto('/clinic/settings')

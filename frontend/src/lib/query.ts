@@ -68,6 +68,9 @@ export const queryKeys = {
   },
   /** Free / unavailable time on the calendar, per visible range. */
   calendarBlocks: {
+    settings: () => ['accounting', 'settings'] as const,
+    settlements: (params: object) => ['accounting', 'settlements', params] as const,
+    settlement: (id: string) => ['accounting', 'settlement', id] as const,
     all: ['calendar-blocks'] as const,
     range: (from: string, to: string) => ['calendar-blocks', from, to] as const,
   },

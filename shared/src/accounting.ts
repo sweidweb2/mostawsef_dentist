@@ -72,3 +72,93 @@ export function periodRange(key: string): { from: string; to: string } | null {
   const iso = (d: Date) => dayKey(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate())
   return { from: iso(start), to: iso(end) }
 }
+
+// =============================================================================
+// Doctor settlements — one doctor's day closed out: total − lab, split doctor / center.
+// =============================================================================
+
+/** Clinic-wide split of what is left after the lab; the center gets `100 - doctorPercent`. */
+export type AccountingSettings = { doctorPercent: number }
+
+export const DEFAULT_DOCTOR_PERCENT = 45
+
+/** `100 - doctorPercent`, kept to two decimals (45.5 → 54.5). */
+export const centerPercentOf = (doctorPercent: number) =>
+  Math.round((100 - doctorPercent) * 100) / 100
+
+/**
+ * The split of a day: `remaining = total - lab`, the doctor gets `doctorPercent` of it rounded to
+ * the cent, the center the rest — so doctor + center is always exactly `remaining`.
+ */
+export function settlementShares(total: number, lab: number, doctorPercent: number) {
+  const remaining = Math.round(total * 100) - Math.round(lab * 100)
+  // Percent in hundredths (45.5 → 4550) so the product stays an exact integer.
+  const doctor = Math.round((remaining * Math.round(doctorPercent * 100)) / 10_000)
+  return {
+    remaining: remaining / 100,
+    doctorAmount: doctor / 100,
+    centerAmount: (remaining - doctor) / 100,
+  }
+}
+
+/** What a settlement was built from, frozen when it was saved (never updated afterwards). */
+export type SettlementSnapshot = {
+  doctor: DoctorOption
+  totals: AccountingTotals & { works: number }
+  /** Every work of the doctor paid that day, with that day's payments, as they were. */
+  rows: AccountingWorkRow[]
+}
+
+export type Settlement = {
+  id: string
+  /** `YYYY-MM-DD`. */
+  day: string
+  doctorId: string
+  /** The doctor's name when the settlement was saved. */
+  doctorName: string
+  /** The doctor's net that day (received − refunded). */
+  total: number
+  lab: number
+  remaining: number
+  doctorPercent: number
+  centerPercent: number
+  doctorAmount: number
+  centerAmount: number
+  createdAt: string
+  voidedAt: string | null
+  voidReason: string | null
+  /**
+   * Active only: the day's payments of this doctor no longer match the snapshot (one was added,
+   * changed, refunded or deleted after saving). Always false for a voided settlement.
+   */
+  isChanged: boolean
+}
+
+export type SettlementDetails = Settlement & { snapshot: SettlementSnapshot }
+
+/** Sums of the active (not voided) settlements of a list. */
+export type SettlementTotals = {
+  count: number
+  total: number
+  lab: number
+  doctorAmount: number
+  centerAmount: number
+}
+
+/** The settlements of a day or month (one doctor's if filtered), newest day first. */
+export type SettlementsPeriod = {
+  from: string
+  to: string
+  totals: SettlementTotals
+  rows: Page<Settlement>
+}
+
+/** Create body. The total is never sent: the API reads it from the day's payments. */
+export type SettlementInput = {
+  day: string
+  doctorId: string
+  lab: number
+  doctorPercent: number
+}
+
+export type SettlementVoidInput = { reason: string }

@@ -300,6 +300,7 @@ test.describe('clinic: settings doctors', () => {
       'Appearance',
       'Price list',
       'Doctors',
+      'Accounting',
       'Backups',
     ])
     await expect(doctorRows(page)).toHaveCount(2)

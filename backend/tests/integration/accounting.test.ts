@@ -1,4 +1,4 @@
-import request from 'supertest'
+﻿import request from 'supertest'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { createApp } from '../../src/app.js'
@@ -17,6 +17,8 @@ describe.skipIf(!hasDb)('accounting API (integration)', () => {
 
   async function clearClinic() {
     const prisma = getPrisma()
+    await prisma.doctorSettlement.deleteMany()
+    await prisma.appSetting.deleteMany({ where: { key: 'accounting' } })
     await prisma.visit.deleteMany()
     await prisma.payment.deleteMany()
     await prisma.appointment.deleteMany()
@@ -97,7 +99,7 @@ describe.skipIf(!hasDb)('accounting API (integration)', () => {
     ])
   })
 
-  it('a period lists its works with only that period’s payments, and its totals', async () => {
+  it('a period lists its works with only that periodâ€™s payments, and its totals', async () => {
     const both = await workWith(300, [
       { amount: 100, paidAt: '2025-04-10' },
       { amount: 50, paidAt: '2025-05-01' },
@@ -129,7 +131,7 @@ describe.skipIf(!hasDb)('accounting API (integration)', () => {
     expect(paged.body.rows.meta).toEqual({ page: 2, limit: 1, total: 2 })
   })
 
-  it('a period filtered by doctor has only that doctor’s works and totals', async () => {
+  it('a period filtered by doctor has only that doctorâ€™s works and totals', async () => {
     const rami = doctorId
     const ramiWork = await workWith(100, [{ amount: 100, paidAt: '2025-04-10' }])
     doctorId = (await getPrisma().doctor.create({ data: { name: 'Dr. Lina' } })).id
@@ -184,5 +186,169 @@ describe.skipIf(!hasDb)('accounting API (integration)', () => {
     expect((await request(app).get('/api/v1/accounting/summary?year=2025&group=week')).status).toBe(
       400,
     )
+  })
+  describe('doctor settlements', () => {
+    const settle = (body: Record<string, unknown>) =>
+      request(app).post('/api/v1/accounting/settlements').send(body)
+
+    it('settings default to 45% and can be changed (0â€“100, two decimals)', async () => {
+      expect((await request(app).get('/api/v1/accounting/settings')).body).toEqual({
+        doctorPercent: 45,
+      })
+      const saved = await request(app)
+        .put('/api/v1/accounting/settings')
+        .send({ doctorPercent: 40.5 })
+      expect(saved.status).toBe(200)
+      expect((await request(app).get('/api/v1/accounting/settings')).body).toEqual({
+        doctorPercent: 40.5,
+      })
+      for (const doctorPercent of [-1, 100.01, 45.123, '45']) {
+        const res = await request(app).put('/api/v1/accounting/settings').send({ doctorPercent })
+        expect(res.status).toBe(400)
+      }
+    })
+
+    it('settles a day from its payments, keeps a snapshot, and allows one active per doctor/day', async () => {
+      const work = await workWith(1000, [
+        { amount: 700, paidAt: '2025-04-10' },
+        { amount: 100, paidAt: '2025-04-10', refund: true },
+        { amount: 50, paidAt: '2025-04-11' },
+      ])
+
+      const res = await settle({ day: '2025-04-10', doctorId, lab: 100, doctorPercent: 45 })
+      expect(res.status).toBe(201)
+      // Net of the day (700 âˆ’ 100), lab off, 45 / 55 of the 500 left.
+      expect(res.body).toMatchObject({
+        day: '2025-04-10',
+        doctorId,
+        doctorName: 'Dr. Rami',
+        total: 600,
+        lab: 100,
+        remaining: 500,
+        doctorPercent: 45,
+        centerPercent: 55,
+        doctorAmount: 225,
+        centerAmount: 275,
+        voidedAt: null,
+        isChanged: false,
+      })
+
+      const details = await request(app).get(`/api/v1/accounting/settlements/${res.body.id}`)
+      expect(details.status).toBe(200)
+      expect(details.body.snapshot.doctor).toEqual({ id: doctorId, name: 'Dr. Rami' })
+      expect(details.body.snapshot.totals).toMatchObject({ net: 600, works: 1 })
+      expect(details.body.snapshot.rows).toHaveLength(1)
+      expect(details.body.snapshot.rows[0].work.id).toBe(work)
+      expect(details.body.snapshot.rows[0].payments).toHaveLength(2) // not the next day's
+
+      // The snapshot doesn't follow later edits of the data it was built from.
+      await getPrisma().doctor.update({
+        where: { id: doctorId },
+        data: { name: 'Dr. Rami Renamed' },
+      })
+      const again = await request(app).get(`/api/v1/accounting/settlements/${res.body.id}`)
+      expect(again.body.snapshot.doctor.name).toBe('Dr. Rami')
+
+      const twice = await settle({ day: '2025-04-10', doctorId, lab: 0, doctorPercent: 45 })
+      expect(twice.status).toBe(409)
+      expect(twice.body.code).toBe('SETTLEMENT_EXISTS')
+    })
+
+    it('voids with a reason; a voided day can be settled again and stays as history', async () => {
+      await workWith(400, [{ amount: 400, paidAt: '2025-04-10' }])
+      const first = await settle({ day: '2025-04-10', doctorId, lab: 0, doctorPercent: 45 })
+
+      expect(
+        (
+          await request(app)
+            .post(`/api/v1/accounting/settlements/${first.body.id}/void`)
+            .send({ reason: ' ' })
+        ).status,
+      ).toBe(400)
+      const voided = await request(app)
+        .post(`/api/v1/accounting/settlements/${first.body.id}/void`)
+        .send({ reason: 'Wrong lab' })
+      expect(voided.status).toBe(200)
+      expect(voided.body).toMatchObject({ voidReason: 'Wrong lab', isChanged: false })
+      expect(voided.body.voidedAt).toEqual(expect.any(String))
+      const again = await request(app)
+        .post(`/api/v1/accounting/settlements/${first.body.id}/void`)
+        .send({ reason: 'Again' })
+      expect(again.status).toBe(409)
+
+      const second = await settle({ day: '2025-04-10', doctorId, lab: 40, doctorPercent: 50 })
+      expect(second.status).toBe(201)
+      expect(second.body).toMatchObject({ doctorAmount: 180, centerAmount: 180 })
+
+      const month = await request(app).get('/api/v1/accounting/settlements?period=2025-04')
+      expect(month.status).toBe(200)
+      // Active first on the day; the totals count only active settlements.
+      expect(month.body.rows.data.map((r: { id: string }) => r.id)).toEqual([
+        second.body.id,
+        first.body.id,
+      ])
+      expect(month.body.totals).toEqual({
+        count: 1,
+        total: 400,
+        lab: 40,
+        doctorAmount: 180,
+        centerAmount: 180,
+      })
+      const otherDoctor = (await getPrisma().doctor.create({ data: { name: 'Dr. Lina' } })).id
+      const filtered = await request(app).get(
+        `/api/v1/accounting/settlements?period=2025-04-10&doctorId=${otherDoctor}`,
+      )
+      expect(filtered.body.rows.meta.total).toBe(0)
+    })
+
+    it('flags a settlement whose day changed after saving', async () => {
+      const work = await workWith(500, [{ amount: 200, paidAt: '2025-04-10' }])
+      const saved = await settle({ day: '2025-04-10', doctorId, lab: 0, doctorPercent: 45 })
+      const list = () => request(app).get('/api/v1/accounting/settlements?period=2025-04-10')
+      expect((await list()).body.rows.data[0].isChanged).toBe(false)
+
+      await getPrisma().payment.create({
+        data: { workId: work, amount: 50, paidAt: new Date('2025-04-10T00:00:00.000Z') },
+      })
+      expect((await list()).body.rows.data[0].isChanged).toBe(true)
+      const details = await request(app).get(`/api/v1/accounting/settlements/${saved.body.id}`)
+      expect(details.body.isChanged).toBe(true)
+      // The saved numbers don't move.
+      expect(details.body.total).toBe(200)
+    })
+
+    it('refuses a day with nothing to settle, a lab above the total, or an unknown doctor', async () => {
+      // No payments.
+      expect(
+        (await settle({ day: '2025-04-10', doctorId, lab: 0, doctorPercent: 45 })).status,
+      ).toBe(400)
+      // Refunds bigger than payments.
+      await workWith(100, [
+        { amount: 100, paidAt: '2025-04-01' },
+        { amount: 60, paidAt: '2025-04-12' },
+        { amount: 80, paidAt: '2025-04-12', refund: true },
+      ])
+      expect(
+        (await settle({ day: '2025-04-12', doctorId, lab: 0, doctorPercent: 45 })).status,
+      ).toBe(400)
+
+      const tooHigh = await settle({ day: '2025-04-01', doctorId, lab: 100.01, doctorPercent: 45 })
+      expect(tooHigh.status).toBe(400)
+      expect(
+        (await settle({ day: '2025-04-01', doctorId, lab: 100, doctorPercent: 45 })).status,
+      ).toBe(201)
+
+      expect(
+        (await settle({ day: '2025-04-01', doctorId: 'nope', lab: 0, doctorPercent: 45 })).status,
+      ).toBe(404)
+      for (const body of [
+        { day: '2025-02-30', doctorId, lab: 0, doctorPercent: 45 },
+        { day: '2025-04-01', doctorId, lab: -1, doctorPercent: 45 },
+        { day: '2025-04-01', doctorId, lab: 0, doctorPercent: 101 },
+      ]) {
+        expect((await settle(body)).status).toBe(400)
+      }
+      expect((await request(app).get('/api/v1/accounting/settlements/nope')).status).toBe(404)
+    })
   })
 })

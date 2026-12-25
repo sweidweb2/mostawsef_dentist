@@ -6,6 +6,7 @@ import { buttonVariants } from '@/components/ui/button'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { useI18n } from '@/i18n'
 
+import { AccountingSection } from '../settings/AccountingSection'
 import { BackupSection } from '../settings/BackupSection'
 import { DoctorsSection } from '../settings/DoctorsSection'
 import { LanguageSection } from '../settings/LanguageSection'
@@ -36,6 +37,7 @@ export function SettingsPage() {
         <ThemeSection />
         <WorkCategoriesSection />
         <DoctorsSection />
+        <AccountingSection />
         <BackupSection />
       </div>
     </PageContainer>

@@ -21,6 +21,7 @@ test.describe('portal: sidebar, sign-out & top loader', () => {
       'Activity logs',
       'System errors',
       'Backups',
+      'Settings',
     ])
     await expect(page.getByRole('button', { name: 'Account menu' })).toHaveText('SH')
   })

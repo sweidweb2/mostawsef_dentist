@@ -5,6 +5,8 @@
  */
 import { contextBridge, ipcRenderer } from 'electron'
 
+import type { UpdateStatus } from './update-status.js'
+
 type Preferences = { runInBackground: boolean; startWithWindows: boolean }
 
 contextBridge.exposeInMainWorld('desktop', {
@@ -19,4 +21,10 @@ contextBridge.exposeInMainWorld('desktop', {
   /** Windows' folder picker; resolves to the chosen absolute path, or null when cancelled. */
   pickFolder: (current?: string | null): Promise<string | null> =>
     ipcRenderer.invoke('desktop:pick-folder', current ?? null),
+  /** App updates (portal → Settings): status, check now, install the downloaded version. */
+  updates: {
+    status: (): Promise<UpdateStatus | null> => ipcRenderer.invoke('desktop:update-status'),
+    check: (): Promise<UpdateStatus | null> => ipcRenderer.invoke('desktop:update-check'),
+    install: (): Promise<boolean> => ipcRenderer.invoke('desktop:update-install'),
+  },
 })

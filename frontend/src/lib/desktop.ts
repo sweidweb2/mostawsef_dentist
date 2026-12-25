@@ -9,6 +9,25 @@ export type DesktopPreferences = {
   startWithWindows: boolean
 }
 
+/** The desktop updater's state (desktop/src/update-status.ts). */
+export type DesktopUpdateState =
+  | { kind: 'unsupported' }
+  | { kind: 'idle' }
+  | { kind: 'checking' }
+  | { kind: 'up-to-date' }
+  | { kind: 'downloading'; version: string; percent: number }
+  | { kind: 'ready'; version: string }
+  | { kind: 'installing'; version: string }
+  | { kind: 'error'; message: string }
+
+export type DesktopUpdateStatus = {
+  currentVersion: string
+  /** When the last check started (ISO), automatic or from the button. */
+  lastCheckedAt: string | null
+  lastCheckManual: boolean
+  state: DesktopUpdateState
+}
+
 type DesktopBridge = {
   isDesktop: true
   platform: string
@@ -17,6 +36,13 @@ type DesktopBridge = {
     set: (patch: Partial<DesktopPreferences>) => Promise<DesktopPreferences | null>
   }
   pickFolder?: (current?: string | null) => Promise<string | null>
+  /** App updates (portal → Settings). Absent in shells older than this feature. */
+  updates?: {
+    status: () => Promise<DesktopUpdateStatus | null>
+    check: () => Promise<DesktopUpdateStatus | null>
+    /** False when there is nothing downloaded to install. On true the app closes soon. */
+    install: () => Promise<boolean>
+  }
 }
 
 export function getDesktop(): DesktopBridge | null {

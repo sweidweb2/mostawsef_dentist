@@ -1,4 +1,11 @@
-import { Bug, DatabaseBackup, History, LayoutDashboard, type LucideIcon } from 'lucide-react'
+import {
+  Bug,
+  DatabaseBackup,
+  History,
+  LayoutDashboard,
+  type LucideIcon,
+  Settings,
+} from 'lucide-react'
 import { Navigate, NavLink, Outlet, useMatch } from 'react-router-dom'
 
 import { Separator } from '@/components/ui/separator'
@@ -46,7 +53,10 @@ const NAV_GROUPS: readonly PortalNavGroup[] = [
   {
     label: 'System',
     roles: ['SUPER'],
-    items: [{ to: '/backups', label: 'Backups', icon: DatabaseBackup }],
+    items: [
+      { to: '/backups', label: 'Backups', icon: DatabaseBackup },
+      { to: '/settings', label: 'Settings', icon: Settings },
+    ],
   },
 ]
 

@@ -11,12 +11,16 @@
  * - An update that didn't land (power cut, installer failure) is reported at the next start,
  *   with the releases page for a manual install; it is retried automatically.
  * - Only published releases are seen (drafts are invisible) and never an older version.
+ * - Manual control (portal → Settings → App updates, via preload): `checkNow` runs a check at
+ *   once and downloads what it finds without the dialog (the page offers "Install"), and
+ *   `installNow` installs a downloaded update right away — the same clean stop as "Restart now".
  */
 import path from 'node:path'
 import { app, type BrowserWindow, dialog, shell } from 'electron'
 import electronUpdater from 'electron-updater'
 
 import { settlePendingUpdate, writePendingUpdate } from './update-guard.js'
+import { type UpdateStatus, UpdateStatusTracker } from './update-status.js'
 
 const { autoUpdater } = electronUpdater
 
@@ -47,10 +51,24 @@ export type UpdaterOptions = {
   beforeInstall: () => Promise<void>
 }
 
-export function startUpdater({ log, getWindow, beforeInstall }: UpdaterOptions): void {
+/** What the portal's Settings page can do (see preload.ts → `window.desktop.updates`). */
+export type UpdaterControls = {
+  status: () => UpdateStatus
+  /** Check now (download starts on its own when there is a newer version). */
+  checkNow: () => Promise<UpdateStatus>
+  /** Install the downloaded update now: the app closes, installs and starts again. */
+  installNow: () => Promise<boolean>
+}
+
+export function startUpdater({ log, getWindow, beforeInstall }: UpdaterOptions): UpdaterControls {
+  const tracker = new UpdateStatusTracker(app.getVersion(), app.isPackaged)
   if (!app.isPackaged) {
     log('updates: disabled (not a packaged build)')
-    return
+    return {
+      status: () => tracker.snapshot(),
+      checkNow: () => Promise.resolve(tracker.snapshot()),
+      installNow: () => Promise.resolve(false),
+    }
   }
 
   autoUpdater.logger = {
@@ -69,6 +87,8 @@ export function startUpdater({ log, getWindow, beforeInstall }: UpdaterOptions):
   let lastAskedAt = 0
   let asking = false
   let installing = false
+  /** The current check came from the button: its download is offered on the page, not a dialog. */
+  let manualCheck = false
 
   // Did the update tried last time land? (Power cut, installer failure… → still old version.)
   const pendingFile = path.join(app.getPath('userData'), 'pending-update.json')
@@ -153,8 +173,13 @@ export function startUpdater({ log, getWindow, beforeInstall }: UpdaterOptions):
       log(`updates: ${version} postponed`)
       return
     }
+    await install(version)
+  }
 
+  /** Stops the API and PostgreSQL cleanly, then runs the installer silently and restarts. */
+  async function install(version: string): Promise<void> {
     installing = true
+    tracker.installing(version)
     log(`updates: installing ${version} now`)
     try {
       await beforeInstall()
@@ -190,12 +215,22 @@ export function startUpdater({ log, getWindow, beforeInstall }: UpdaterOptions):
   }
 
   // Without a listener, an updater 'error' event would throw in the main process.
-  autoUpdater.on('error', (error) => log(`updates: error: ${error.message}`))
+  autoUpdater.on('error', (error) => {
+    log(`updates: error: ${error.message}`)
+    tracker.failed(error.message)
+  })
+  autoUpdater.on('checking-for-update', () => tracker.checking(manualCheck, new Date()))
+  autoUpdater.on('update-available', (info) => tracker.available(info.version))
+  autoUpdater.on('update-not-available', () => tracker.notAvailable())
+  autoUpdater.on('download-progress', (progress) => tracker.progress(progress.percent))
 
   autoUpdater.on('update-downloaded', (info) => {
     ready = info.version
     waitingVersion = info.version
-    lastAskedAt = 0 // a new download is always offered right away
+    tracker.downloaded(info.version)
+    // Found by the button: the Settings page offers "Install" (the dialog comes back after
+    // the usual 4 h if it isn't used). Found automatically: offered right away.
+    lastAskedAt = manualCheck ? Date.now() : 0
     maybeAsk()
   })
 
@@ -207,14 +242,42 @@ export function startUpdater({ log, getWindow, beforeInstall }: UpdaterOptions):
     if (ready && !installing && exitCode === 0) markPending(ready)
   })
 
+  /** Resolves once the check is answered (a download it starts carries on in the background). */
+  async function runCheck(manual: boolean): Promise<void> {
+    manualCheck = manual
+    try {
+      await autoUpdater.checkForUpdates()
+    } catch (error) {
+      // Offline, GitHub unreachable, rate-limited… the current version keeps working.
+      log(`updates: check failed: ${(error as Error).message}`)
+      tracker.failed((error as Error).message)
+    }
+  }
+
   const check = () => {
     if (installing) return
     maybeAsk()
-    autoUpdater.checkForUpdates().catch((error: Error) => {
-      // Offline, GitHub unreachable, rate-limited… the current version keeps working.
-      log(`updates: check failed: ${error.message}`)
-    })
+    void runCheck(false)
   }
   setTimeout(check, FIRST_CHECK_DELAY_MS)
   setInterval(check, CHECK_INTERVAL_MS).unref()
+
+  return {
+    status: () => tracker.snapshot(),
+    checkNow: async () => {
+      // Already downloaded (or installing): nothing new to look for — the page offers Install.
+      if (!installing && !ready) {
+        log('updates: manual check')
+        await runCheck(true)
+      }
+      return tracker.snapshot()
+    },
+    installNow: async () => {
+      if (installing || asking || !ready) return false
+      log(`updates: install of ${ready} requested from Settings`)
+      // Not awaited: the app quits during it, so the page would never get an answer.
+      install(ready).catch((error: Error) => log(`updates: install failed: ${error.message}`))
+      return true
+    },
+  }
 }

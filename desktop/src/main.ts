@@ -52,7 +52,7 @@ import {
   takeSnapshot,
   writeLastRunVersion,
 } from './update-guard.js'
-import { startUpdater, updateWaiting } from './updater.js'
+import { startUpdater, type UpdaterControls, updateWaiting } from './updater.js'
 
 const PREFERRED_API_PORT = 47_831
 const PREFERRED_DB_PORT = 54_329
@@ -88,6 +88,8 @@ const mainLogFile = path.join(logsDir, 'main.log')
 let postgres: LocalPostgres | null = null
 let api: UtilityProcess | null = null
 let mainWindow: BrowserWindow | null = null
+/** Set once the API is up (portal → Settings → App updates). */
+let updater: UpdaterControls | null = null
 let splash: BrowserWindow | null = null
 let quitting = false
 let tray: Tray | null = null
@@ -343,6 +345,16 @@ function registerIpc() {
     })
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
+  // App updates (portal Settings). Takes no input; null before the updater has started.
+  ipcMain.handle('desktop:update-status', (event) =>
+    fromAppWindow(event) ? (updater?.status() ?? null) : null,
+  )
+  ipcMain.handle('desktop:update-check', async (event) =>
+    fromAppWindow(event) && updater ? updater.checkNow() : null,
+  )
+  ipcMain.handle('desktop:update-install', async (event) =>
+    fromAppWindow(event) && updater ? updater.installNow() : false,
+  )
 }
 
 let savingWindow: BrowserWindow | null = null
@@ -500,7 +512,7 @@ async function boot() {
   })
   mainWindow = createMainWindow(origin)
 
-  startUpdater({
+  updater = startUpdater({
     log,
     getWindow: () => mainWindow,
     beforeInstall: async () => {

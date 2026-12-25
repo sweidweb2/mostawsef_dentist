@@ -27,7 +27,8 @@ Quit: kill API → pg_ctl stop -m fast → exit
 | `src/settings.ts` | Per-install secrets (DB password, JWT secrets) in `settings.json` |
 | `src/ports.ts` | Preferred fixed port with free-port fallback |
 | `src/preload.ts` | The only renderer ↔ Electron bridge (`window.desktop`) |
-| `src/updater.ts` | Auto-update from GitHub Releases (electron-updater): check, download, "Restart now / Later" (only when the window is visible, re-asked after 4 h, unsaved-form check via `form[data-dirty]` from the web `Form`) |
+| `src/updater.ts` | Auto-update from GitHub Releases (electron-updater): check, download, "Restart now / Later" (only when the window is visible, re-asked after 4 h, unsaved-form check via `form[data-dirty]` from the web `Form`); manual `checkNow` / `installNow` for the SUPER portal → Settings → App updates (IPC `desktop:update-*`) |
+| `src/update-status.ts` | Pure updater state shown on that page (checking, downloading %, ready, error…); a downloaded update is never hidden by a later failed check |
 | `src/update-guard.ts` | Downgrade guard (`last-run.json`) + safety copy of the data folder before a new version migrates it + "did the last update land?" (`pending-update.json`) |
 | `src/version.ts` | Semver compare + next release / local-build version (also imported by `scripts/package.mjs`) |
 | `installer/installer.nsh` | NSIS hooks: per-user install only (never a UAC prompt); refuse to install over a newer installed version; stop an orphan PostgreSQL (left by a crash) with `pg_ctl` before copying files |

@@ -93,6 +93,10 @@ export const queryKeys = {
     stats: () => ['error-logs', 'stats'] as const,
     detail: (id: string) => ['error-logs', 'detail', id] as const,
   },
+  /** The desktop app's updater (via `window.desktop`, not the REST API). */
+  appUpdates: {
+    status: () => ['app-updates', 'status'] as const,
+  },
   backups: {
     all: ['backups'] as const,
     list: (query: object) => ['backups', 'list', query] as const,

@@ -97,6 +97,13 @@ export const routes: RouteObject[] = [
               return { Component: superOnly(BackupsPage) }
             },
           },
+          {
+            path: 'settings',
+            lazy: async () => {
+              const { SettingsPage } = await import('@/features/settings/SettingsPage')
+              return { Component: superOnly(SettingsPage) }
+            },
+          },
         ],
       },
       {

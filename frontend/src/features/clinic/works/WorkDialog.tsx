@@ -93,7 +93,7 @@ export function WorkDialog({ state, onClose, onSaved, onDeleted }: WorkDialogPro
   function submit(event: FormEvent) {
     event.preventDefault()
     const parsed = parseForm(formSchema(t), { patient, doctorId })
-    const parsedItems = parseItems(items, t, categories)
+    const parsedItems = parseItems(items, t)
     const itemsError = 'error' in parsedItems ? parsedItems.error : undefined
     if (!parsed.success || itemsError) {
       setErrors({ ...(parsed.success ? {} : parsed.fieldErrors), items: itemsError })

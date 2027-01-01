@@ -1,7 +1,6 @@
 import type { ChartType } from '@shared/teeth'
 
 import type { Translate } from '@/i18n'
-import type { WorkCategory } from '@/services/workCategories'
 import { itemsTotal, MAX_ITEM_QUANTITY, type Work, type WorkItemInput } from '@/services/works'
 
 import { parsePrice } from '../settings/price'
@@ -48,20 +47,6 @@ export const draftsOf = (work: Work): ItemDraft[] =>
 export const savedTeethOf = (draft: ItemDraft) =>
   draft.saved && draft.saved.workCategoryId === draft.workCategoryId ? draft.saved.teeth : null
 
-/** PER_TOOTH and with teeth: the quantity is theirs, not typed. */
-export const isQuantityFromTeeth = (draft: ItemDraft, category: WorkCategory | undefined) =>
-  category?.quantityMode === 'PER_TOOTH' && draft.teeth.length > 0
-
-/**
- * Whether the row needs teeth before saving (the API's rule): a REQUIRED category, unless the
- * row is an old one that never had any.
- */
-export function needsTeeth(draft: ItemDraft, category: WorkCategory | undefined): boolean {
-  if (category?.toothSelection !== 'REQUIRED' || draft.teeth.length > 0) return false
-  const saved = savedTeethOf(draft)
-  return saved === null || saved.length > 0
-}
-
 const parseQuantity = (text: string) => {
   const value = Number(text.trim())
   return Number.isInteger(value) && value >= 1 && value <= MAX_ITEM_QUANTITY ? value : null
@@ -80,20 +65,15 @@ export const draftsTotal = (drafts: readonly ItemDraft[]) =>
 export function parseItems(
   drafts: readonly ItemDraft[],
   t: Translate,
-  categories: readonly WorkCategory[],
 ): { items: WorkItemInput[] } | { error: string } {
   const items: WorkItemInput[] = []
   for (const draft of drafts) {
     const price = parsePrice(draft.price)
     const quantity = parseQuantity(draft.quantity)
-    const category = categories.find((c) => c.id === draft.workCategoryId)
     if (!draft.workCategoryId) return { error: t('works.errors.itemCategory') }
     if (price === null) return { error: t('works.errors.itemPrice') }
     if (quantity === null) {
       return { error: t('works.errors.itemQuantity', { max: MAX_ITEM_QUANTITY }) }
-    }
-    if (needsTeeth(draft, category)) {
-      return { error: t('teeth.errors.required', { name: category?.name ?? '' }) }
     }
     // Teeth are always sent: what the row shows is what is saved.
     items.push({

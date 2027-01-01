@@ -21,20 +21,12 @@ import { getPatient } from '@/services/patients'
 import type { WorkCategory } from '@/services/workCategories'
 import { MAX_WORK_ITEMS } from '@/services/works'
 
-import { ConfirmDialog } from '../components/ConfirmDialog'
 import { formatPrice } from '../settings/price'
 import { TeethDialog, type TeethDialogState } from '../teeth/TeethDialog'
 import { DEFAULT_TOOTH_COLOR } from '../teeth/toothColors'
 import { ToothIcon } from '../teeth/ToothIcon'
 import { teethList } from '../teeth/toothNames'
-import {
-  draftsTotal,
-  emptyItem,
-  isQuantityFromTeeth,
-  type ItemDraft,
-  needsTeeth,
-  savedTeethOf,
-} from './workItems'
+import { draftsTotal, emptyItem, type ItemDraft, savedTeethOf } from './workItems'
 
 /** Visible above each input when narrow; in the wide layout the column headers say it. */
 const rowLabel = 'text-xs font-normal text-muted-foreground @lg/items:sr-only'
@@ -56,7 +48,7 @@ type WorkItemsFieldProps = {
 /**
  * The works (categories) of one record: each with a quantity and its own unit price, which starts
  * at the price list's and can be changed (a discount). Each category once; the total is the sum.
- * A category that takes teeth gets a tooth button: its chart opens in a dialog.
+ * Every picked work gets a tooth button: its chart opens in a dialog (teeth are optional).
  */
 export function WorkItemsField({
   id,
@@ -69,7 +61,6 @@ export function WorkItemsField({
   const { t, intl } = useI18n()
   const money = (n: number) => formatPrice(n, intl)
   const categoryOf = (categoryId: string) => categories.find((c) => c.id === categoryId)
-  const nameOf = (categoryId: string) => categoryOf(categoryId)?.name
 
   // The patient's birth date picks a new item's chart (child / mixed / adult). Only the birth date
   // is used, so a patient already loaded (e.g. by the details page) is reused instead of fetched
@@ -83,34 +74,14 @@ export function WorkItemsField({
   const defaultChart = chartTypeForAge(patient.data?.dateOfBirth, toDateKey(new Date()))
 
   const [teethFor, setTeethFor] = useState<string | null>(null)
-  const [dropTeeth, setDropTeeth] = useState<{ key: string; categoryId: string } | null>(null)
 
   const update = (key: string, patch: Partial<ItemDraft>) =>
     onChange(value.map((d) => (d.key === key ? { ...d, ...patch } : d)))
 
-  function applyCategory(draft: ItemDraft, categoryId: string, clearTeeth: boolean) {
-    const category = categoryOf(categoryId)
-    const teeth = clearTeeth ? [] : draft.teeth
-    // A newly picked work starts at the list price; per tooth, its quantity is the teeth.
-    update(draft.key, {
-      workCategoryId: categoryId,
-      price: category ? String(category.price) : '',
-      teeth,
-      chartType: teeth.length > 0 ? draft.chartType : null,
-      ...(category?.quantityMode === 'PER_TOOTH' && teeth.length > 0
-        ? { quantity: String(teeth.length) }
-        : {}),
-    })
-  }
-
+  // A newly picked work starts at the list price; the row keeps its teeth.
   function pickCategory(draft: ItemDraft, categoryId: string) {
     const category = categoryOf(categoryId)
-    // A category without teeth drops the row's teeth: ask first.
-    if (category?.toothSelection === 'NONE' && draft.teeth.length > 0) {
-      setDropTeeth({ key: draft.key, categoryId })
-      return
-    }
-    applyCategory(draft, categoryId, false)
+    update(draft.key, { workCategoryId: categoryId, price: category ? String(category.price) : '' })
   }
 
   const isFull = value.length >= MAX_WORK_ITEMS
@@ -127,11 +98,8 @@ export function WorkItemsField({
           categoryName: teethCategory.name,
           chartType: teethDraft.chartType ?? defaultChart,
           teeth: teethDraft.teeth,
-          color: teethCategory.chartColor ?? DEFAULT_TOOTH_COLOR,
-          isRequired: needsTeeth({ ...teethDraft, teeth: [] }, teethCategory),
-          isPerTooth: teethCategory.quantityMode === 'PER_TOOTH',
+          color: DEFAULT_TOOTH_COLOR,
           hasSavedTeeth: (savedTeethOf(teethDraft)?.length ?? 0) > 0,
-          isLocked: teethCategory.toothSelection === 'NONE',
         }
       : null
 
@@ -161,12 +129,8 @@ export function WorkItemsField({
           const category = categoryOf(draft.workCategoryId)
           const name = category?.name
           const rowId = `${id}-${index}`
-          // Hidden for categories without teeth, unless an old item kept some.
-          const takesTeeth =
-            category !== undefined && (category.toothSelection !== 'NONE' || draft.teeth.length > 0)
-          const hasTeethButton = takesTeeth && name !== undefined
-          const isMissingTeeth = needsTeeth(draft, category)
-          const quantityFromTeeth = isQuantityFromTeeth(draft, category)
+          // Every work takes teeth, once one is picked.
+          const hasTeethButton = name !== undefined
           return (
             <li
               key={draft.key}
@@ -225,10 +189,7 @@ export function WorkItemsField({
                       type="button"
                       variant={draft.teeth.length > 0 ? 'secondary' : 'outline'}
                       size="icon"
-                      className={cn(
-                        'relative',
-                        isMissingTeeth && 'border-destructive text-destructive',
-                      )}
+                      className="relative"
                       aria-label={t('teeth.open', { name })}
                       title={t('teeth.open', { name })}
                       data-testid={`${rowId}-teeth`}
@@ -256,10 +217,6 @@ export function WorkItemsField({
                     dir="ltr"
                     className="rtl:text-right"
                     value={draft.quantity}
-                    // Per tooth: the number of teeth, set by the chart.
-                    readOnly={quantityFromTeeth}
-                    aria-readonly={quantityFromTeeth || undefined}
-                    title={quantityFromTeeth ? t('teeth.quantityFromTeeth') : undefined}
                     onChange={(e) => update(draft.key, { quantity: e.target.value })}
                   />
                 </div>
@@ -302,8 +259,6 @@ export function WorkItemsField({
                     {teethList(draft.teeth)}
                   </bdi>
                 </p>
-              ) : isMissingTeeth ? (
-                <p className="text-xs text-destructive">{t('teeth.pickHint')}</p>
               ) : null}
             </li>
           )
@@ -338,31 +293,9 @@ export function WorkItemsField({
         onClose={() => setTeethFor(null)}
         onSave={({ chartType, teeth }) => {
           if (teethDraft) {
-            update(teethDraft.key, {
-              teeth,
-              chartType: teeth.length > 0 ? chartType : null,
-              // Per tooth: the quantity follows the teeth (an old item without teeth keeps its own).
-              ...(teethCategory?.quantityMode === 'PER_TOOTH' && teeth.length > 0
-                ? { quantity: String(teeth.length) }
-                : {}),
-            })
+            update(teethDraft.key, { teeth, chartType: teeth.length > 0 ? chartType : null })
           }
           setTeethFor(null)
-        }}
-      />
-      <ConfirmDialog
-        open={dropTeeth !== null}
-        title={t('teeth.dropTitle')}
-        description={t('teeth.dropWarning', {
-          name: dropTeeth ? (nameOf(dropTeeth.categoryId) ?? '') : '',
-        })}
-        confirmLabel={t('teeth.dropConfirm')}
-        destructive
-        onCancel={() => setDropTeeth(null)}
-        onConfirm={() => {
-          const draft = value.find((d) => d.key === dropTeeth?.key)
-          if (draft && dropTeeth) applyCategory(draft, dropTeeth.categoryId, true)
-          setDropTeeth(null)
         }}
       />
     </fieldset>

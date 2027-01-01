@@ -4,7 +4,6 @@ export type {
   ItemTeethRefusal,
   SavedItemTeeth,
   ToothHistoryEntry,
-  ToothSettings,
 } from '../../../../shared/src/teeth.js'
 export {
   CHART_TYPES,

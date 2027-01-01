@@ -87,7 +87,7 @@ export function createVisitsService(
           visit: visitRefusal,
           payment: paymentChangeRefusal,
           // A new work: no saved teeth to keep.
-          items: (items, settings) => resolveItems(items, settings, null),
+          items: (items) => resolveItems(items, null),
         }),
       )
 

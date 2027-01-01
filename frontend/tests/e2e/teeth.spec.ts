@@ -1,12 +1,13 @@
 import { expect, type Locator, type Page, type Route, test } from '@playwright/test'
 
-import { resolveItemTeeth, type ToothSettings } from '../../../shared/src/teeth'
+import { resolveItemTeeth } from '../../../shared/src/teeth'
 import type { WorkCategory } from '../../../shared/src/work-categories'
 import { balanceOf, itemsTotal, type Work, type WorkItemInput } from '../../../shared/src/works'
 
 /**
- * Tooth chart on work items: pick teeth in a dialog from the item row, PER_TOOTH quantity,
- * reopening shows the saved teeth, the work sheet shows them, paid works confirm a new total.
+ * Tooth chart on work items: every work can take teeth (picked in a dialog from the item row),
+ * the quantity stays typed, reopening shows the saved teeth, the work sheet shows them, paid
+ * works confirm a new total.
  * The API is a stateful fake applying the shared tooth rule; clock fixed.
  */
 
@@ -19,38 +20,18 @@ const patients = {
 const birthDates: Record<string, string | null> = { p1: null, p2: '2022-03-01' }
 const doctor = { id: 'd1', name: 'Dr. Sami' }
 
-const category = (
-  id: string,
-  name: string,
-  price: number,
-  settings: ToothSettings,
-  chartColor: string | null = null,
-): WorkCategory => ({
+const category = (id: string, name: string, price: number): WorkCategory => ({
   id,
   name,
   price,
   isActive: true,
-  ...settings,
-  chartColor,
   createdAt: '',
   updatedAt: '',
 })
 const categories = [
-  category(
-    'c1',
-    'Filling',
-    50,
-    { toothSelection: 'REQUIRED', quantityMode: 'PER_TOOTH' },
-    '#2563eb',
-  ),
-  category(
-    'c2',
-    'Root canal',
-    200,
-    { toothSelection: 'OPTIONAL', quantityMode: 'MANUAL' },
-    '#dc2626',
-  ),
-  category('c3', 'Cleaning', 30, { toothSelection: 'NONE', quantityMode: 'MANUAL' }),
+  category('c1', 'Filling', 50),
+  category('c2', 'Root canal', 200),
+  category('c3', 'Cleaning', 30),
 ]
 
 type Store = { works: Work[]; bodies: unknown[] }
@@ -66,12 +47,12 @@ function workOf(
   for (const [i, item] of items.entries()) {
     const c = categories.find((x) => x.id === item.workCategoryId)!
     const saved = previous?.items.find((x) => x.workCategoryId === item.workCategoryId) ?? null
-    const resolved = resolveItemTeeth(item, c, saved)
+    const resolved = resolveItemTeeth(item, saved)
     if (!resolved.ok) return resolved.reason
     stored.push({
       id: `${id}-i${i}`,
       workCategoryId: c.id,
-      workCategory: { id: c.id, name: c.name, chartColor: c.chartColor },
+      workCategory: { id: c.id, name: c.name },
       price: item.price,
       quantity: resolved.quantity,
       amount: itemsTotal([{ price: item.price, quantity: resolved.quantity }]),
@@ -108,7 +89,7 @@ function seed(): Store {
     'p1',
     [
       { workCategoryId: 'c2', price: 200, quantity: 1, chartType: 'ADULT', teeth: ['16'] },
-      { workCategoryId: 'c1', price: 50, quantity: 1, chartType: 'ADULT', teeth: ['16', '26'] },
+      { workCategoryId: 'c1', price: 50, quantity: 2, chartType: 'ADULT', teeth: ['16', '26'] },
     ],
     100,
   ) as Work
@@ -235,7 +216,7 @@ async function startNewWork(page: Page, patient: RegExp) {
   return dialog
 }
 
-/** A new work with two rows: Filling (takes teeth) and Cleaning (no teeth). */
+/** A new work with two rows: Filling and Cleaning (both take teeth). */
 async function startWorkWithTwoRows(page: Page) {
   const dialog = await startNewWork(page, /Lina Haddad/)
   await dialog.locator('#work-items-0-category').click()
@@ -261,28 +242,25 @@ test.describe('clinic: tooth chart on work items', () => {
     await page.clock.setFixedTime(NOW)
   })
 
-  test('picks teeth for a per-tooth work: quantity follows, saved with its chart', async ({
-    page,
-  }) => {
+  test('any work takes teeth; the quantity stays typed; saved with its chart', async ({ page }) => {
     const store = await mockApi(page)
     const dialog = await startNewWork(page, /Lina Haddad/)
 
-    // A category without teeth has no tooth button.
+    // No work picked yet: no tooth button. Once picked, every work has one.
+    await expect(dialog.getByTestId('work-items-0-teeth')).toHaveCount(0)
     await dialog.getByRole('combobox', { name: 'Work' }).click()
     await page.getByRole('option', { name: 'Cleaning' }).click()
-    await expect(dialog.getByTestId('work-items-0-teeth')).toHaveCount(0)
+    await expect(dialog.getByTestId('work-items-0-teeth')).toBeVisible()
 
     await dialog.getByRole('combobox', { name: 'Work' }).click()
     await page.getByRole('option', { name: 'Filling' }).click()
-    // Required: saving without teeth is stopped on the form.
-    await dialog.getByRole('button', { name: 'Create' }).click()
-    await expect(dialog).toContainText('Pick the teeth for Filling')
+    await dialog.locator('#work-items-0-quantity').fill('3')
 
     await dialog.getByTestId('work-items-0-teeth').click()
     const teeth = page.getByRole('dialog', { name: 'Teeth · Filling' })
-    // No birth date: the adult chart.
+    // No birth date: the adult chart. Teeth are optional: saving none is allowed.
     await expect(teeth.getByRole('tab', { name: 'Adult' })).toHaveAttribute('aria-selected', 'true')
-    await expect(teeth.getByRole('button', { name: 'Save teeth' })).toBeDisabled()
+    await expect(teeth.getByRole('button', { name: 'Save teeth' })).toBeEnabled()
     await tooth(teeth, '16').click()
     await tooth(teeth, '26').focus()
     await page.keyboard.press('Enter')
@@ -292,16 +270,16 @@ test.describe('clinic: tooth chart on work items', () => {
     await teeth.getByRole('button', { name: 'Save teeth' }).click()
     await expect(teeth).toHaveCount(0)
 
-    // Back in the form: quantity is the number of teeth, read-only; total follows.
-    await expect(dialog.locator('#work-items-0-quantity')).toHaveValue('2')
-    await expect(dialog.locator('#work-items-0-quantity')).toHaveAttribute('readonly', '')
+    // Back in the form: the typed quantity is kept and editable; the total follows it.
+    await expect(dialog.locator('#work-items-0-quantity')).toHaveValue('3')
+    await expect(dialog.locator('#work-items-0-quantity')).not.toHaveAttribute('readonly')
     await expect(dialog.getByTestId('work-items-0-teeth-list')).toContainText('16, 26')
-    await expect(dialog.getByTestId('work-items-total')).toHaveText('$100')
+    await expect(dialog.getByTestId('work-items-total')).toHaveText('$150')
     await dialog.getByRole('button', { name: 'Create' }).click()
 
     await expect(page).toHaveURL(/work=new1/)
     expect(store.bodies[0]).toMatchObject({
-      items: [{ workCategoryId: 'c1', quantity: 2, chartType: 'ADULT', teeth: ['16', '26'] }],
+      items: [{ workCategoryId: 'c1', quantity: 3, chartType: 'ADULT', teeth: ['16', '26'] }],
     })
     await expect(sheet(page)).toContainText('Teeth: 16, 26')
   })
@@ -357,7 +335,9 @@ test.describe('clinic: tooth chart on work items', () => {
     await expect(tooth(teeth, '26')).toHaveAttribute('aria-pressed', 'true')
     await tooth(teeth, '36').click()
     await teeth.getByRole('button', { name: 'Save teeth' }).click()
-    await expect(edit.locator('#work-items-1-quantity')).toHaveValue('3')
+    // The quantity is typed, not counted from the teeth.
+    await expect(edit.locator('#work-items-1-quantity')).toHaveValue('2')
+    await edit.locator('#work-items-1-quantity').fill('3')
 
     // 200 + 3 × 50 = 350, with 100 paid.
     await edit.getByRole('button', { name: 'Save' }).click()
@@ -443,23 +423,22 @@ test.describe('clinic: tooth chart on work items', () => {
       }
     }
 
-    // With teeth: the work and its remove button, then Teeth · Qty · Price on the next line.
-    const [work0, qty0, price0] = await rowBoxes(dialog, 0)
-    const teeth0 = (await dialog.getByTestId('work-items-0-teeth').boundingBox())!
-    const remove0 = (await dialog.getByRole('button', { name: 'Remove Filling' }).boundingBox())!
-    expect(qty0.y).toBeGreaterThan(work0.y + work0.height)
-    expect(Math.abs(teeth0.x - work0.x)).toBeLessThan(2)
-    expect(qty0.x).toBeGreaterThan(teeth0.x + teeth0.width)
-    expect(price0.x).toBeGreaterThan(qty0.x + qty0.width)
-    expect(Math.abs(price0.y - qty0.y)).toBeLessThan(2)
-    expect(remove0.x).toBeGreaterThan(work0.x + work0.width)
-    expect(remove0.y).toBeLessThan(qty0.y)
-
-    // Without teeth: quantity starts right under the work (no empty column).
-    const [work1, qty1] = await rowBoxes(dialog, 1)
-    await expect(dialog.getByTestId('work-items-1-teeth')).toHaveCount(0)
-    expect(qty1.y).toBeGreaterThan(work1.y + work1.height)
-    expect(Math.abs(qty1.x - work1.x)).toBeLessThan(2)
+    // Each work and its remove button, then Teeth · Qty · Price on the next line.
+    for (const [i, name] of [
+      [0, 'Filling'],
+      [1, 'Cleaning'],
+    ] as const) {
+      const [work, qty, price] = await rowBoxes(dialog, i)
+      const teeth = (await dialog.getByTestId(`work-items-${i}-teeth`).boundingBox())!
+      const remove = (await dialog.getByRole('button', { name: `Remove ${name}` }).boundingBox())!
+      expect(qty.y).toBeGreaterThan(work.y + work.height)
+      expect(Math.abs(teeth.x - work.x)).toBeLessThan(2)
+      expect(qty.x).toBeGreaterThan(teeth.x + teeth.width)
+      expect(price.x).toBeGreaterThan(qty.x + qty.width)
+      expect(Math.abs(price.y - qty.y)).toBeLessThan(2)
+      expect(remove.x).toBeGreaterThan(work.x + work.width)
+      expect(remove.y).toBeLessThan(qty.y)
+    }
   })
 
   test('work rows when wide: one line per work, each column under its header', async ({ page }) => {

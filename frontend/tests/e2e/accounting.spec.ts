@@ -64,7 +64,7 @@ const work: Work = {
     {
       id: 'i1',
       workCategoryId: 'c1',
-      workCategory: { id: 'c1', name: 'Filling', chartColor: null },
+      workCategory: { id: 'c1', name: 'Filling' },
       chartType: null,
       teeth: [],
       price: 100,
@@ -74,7 +74,7 @@ const work: Work = {
     {
       id: 'i2',
       workCategoryId: 'c2',
-      workCategory: { id: 'c2', name: 'Cleaning', chartColor: null },
+      workCategory: { id: 'c2', name: 'Cleaning' },
       chartType: null,
       teeth: [],
       price: 30,

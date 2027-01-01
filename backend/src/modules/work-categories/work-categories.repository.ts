@@ -7,9 +7,6 @@ const select = {
   name: true,
   price: true,
   isActive: true,
-  toothSelection: true,
-  quantityMode: true,
-  chartColor: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.WorkCategorySelect
@@ -21,9 +18,6 @@ const toWorkCategory = (row: Row): WorkCategory => ({
   name: row.name,
   price: row.price.toNumber(),
   isActive: row.isActive,
-  toothSelection: row.toothSelection,
-  quantityMode: row.quantityMode,
-  chartColor: row.chartColor,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 })
@@ -33,7 +27,6 @@ type WriteResult = WorkCategory | 'name-taken'
 
 export type WorkCategoriesRepository = {
   findPage: (page: number, limit: number) => Promise<{ items: WorkCategory[]; total: number }>
-  findById: (id: string) => Promise<WorkCategory | null>
   create: (input: WorkCategoryWrite) => Promise<WriteResult>
   /** null when the row no longer exists. */
   update: (id: string, input: Partial<WorkCategoryWrite>) => Promise<WriteResult | null>
@@ -53,10 +46,6 @@ export function createWorkCategoriesRepository(): WorkCategoriesRepository {
         prisma.workCategory.count(),
       ])
       return { items: rows.map(toWorkCategory), total }
-    },
-    async findById(id) {
-      const row = await prisma.workCategory.findUnique({ where: { id }, select })
-      return row ? toWorkCategory(row) : null
     },
     async create(input) {
       try {

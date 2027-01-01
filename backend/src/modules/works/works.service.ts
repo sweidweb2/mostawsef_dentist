@@ -33,7 +33,6 @@ import {
   type PaymentsPage,
   resolveItemTeeth,
   type ToothHistoryPage,
-  type ToothSettings,
   type Work,
   type WorkItemInput,
   type WorksPage,
@@ -63,27 +62,20 @@ export const TEETH_REFUSALS: Record<ItemTeethRefusal, string> = {
   duplicate: 'Each tooth can appear only once',
   'chart-missing': 'Teeth need the chart they were picked on',
   'wrong-chart': "A tooth isn't on the item's chart",
-  'teeth-required': 'This work category needs at least one tooth',
-  'teeth-not-allowed': "This work category doesn't take teeth",
 }
 
 /**
- * The items as they will be stored: teeth checked against each category, PER_TOOTH quantities
- * set. `current` is the edited work (its items' saved teeth are matched by category).
+ * The items as they will be stored, their teeth checked. `current` is the edited work (its
+ * items' saved teeth are matched by category).
  */
 export function resolveItems(
   items: readonly WorkItemInput[],
-  settings: Record<string, ToothSettings>,
   current: Pick<Work, 'items'> | null,
 ): StoredItem[] | ItemTeethRefusal {
   const stored: StoredItem[] = []
   for (const item of items) {
     const saved = current?.items.find((i) => i.workCategoryId === item.workCategoryId) ?? null
-    const category = settings[item.workCategoryId] ?? {
-      toothSelection: 'NONE',
-      quantityMode: 'MANUAL',
-    }
-    const resolved = resolveItemTeeth(item, category, saved)
+    const resolved = resolveItemTeeth(item, saved)
     if (!resolved.ok) return resolved.reason
     stored.push({
       workCategoryId: item.workCategoryId,
@@ -161,13 +153,8 @@ export function createWorksService(
       throw validationError(message, { field })
     }
     const isInactive = refs.inactiveDoctor || refs.inactiveCategoryIds.length > 0
-    // Saved teeth matter unless every item clears its teeth on a category that takes none.
-    const needsSaved = (input.items ?? []).some(
-      (item) =>
-        item.teeth === undefined ||
-        item.teeth.length > 0 ||
-        (refs.toothSettings[item.workCategoryId]?.toothSelection ?? 'NONE') !== 'NONE',
-    )
+    // Saved teeth matter only for an item that keeps them (sends no `teeth`).
+    const needsSaved = (input.items ?? []).some((item) => item.teeth === undefined)
     const needsCurrent = workId !== undefined && (isInactive || needsSaved)
     const current = needsCurrent ? await repository.findById(workId) : null
     if (needsCurrent && !current) throw workNotFound()
@@ -180,7 +167,7 @@ export function createWorksService(
       }
     }
     if (!input.items) return undefined
-    const stored = resolveItems(input.items, refs.toothSettings, current)
+    const stored = resolveItems(input.items, current)
     if (typeof stored === 'string') {
       throw validationError(TEETH_REFUSALS[stored], { field: 'items' })
     }

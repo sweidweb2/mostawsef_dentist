@@ -22,7 +22,6 @@ import {
   type PaymentUpdate,
   toCents,
   type ToothHistoryEntry,
-  type ToothSettings,
   type Work,
   type WorkBalance,
   type WorkInput,
@@ -37,7 +36,7 @@ export const workInclude = {
   // cuid ids grow with time: the order the items were added.
   items: {
     include: {
-      workCategory: { select: { id: true, name: true, chartColor: true } },
+      workCategory: { select: { id: true, name: true } },
       // Two-digit codes: text order is the FDI order.
       teeth: { select: { toothCode: true }, orderBy: { toothCode: 'asc' } },
     },
@@ -136,8 +135,6 @@ export type RefsCheck = {
   missing: (keyof WorkRefs)[]
   inactiveDoctor: boolean
   inactiveCategoryIds: string[]
-  /** Tooth settings of every category found. */
-  toothSettings: Record<string, ToothSettings>
 }
 
 /** An item as stored: its teeth and chart already checked by the service. */
@@ -417,7 +414,7 @@ export function createWorksRepository(): WorksRepository {
         categoryIds.length > 0
           ? prisma.workCategory.findMany({
               where: { id: { in: categoryIds } },
-              select: { id: true, isActive: true, toothSelection: true, quantityMode: true },
+              select: { id: true, isActive: true },
             })
           : [],
       ])
@@ -429,12 +426,6 @@ export function createWorksRepository(): WorksRepository {
         missing,
         inactiveDoctor: doctor?.isActive === false,
         inactiveCategoryIds: categories.filter((c) => !c.isActive).map((c) => c.id),
-        toothSettings: Object.fromEntries(
-          categories.map((c) => [
-            c.id,
-            { toothSelection: c.toothSelection, quantityMode: c.quantityMode },
-          ]),
-        ),
       }
     },
 

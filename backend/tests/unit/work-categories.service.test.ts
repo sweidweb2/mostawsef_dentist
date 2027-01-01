@@ -13,14 +13,10 @@ function fakeRepository(
 ): WorkCategoriesRepository {
   return {
     findPage: async () => ({ items: [], total: 0 }),
-    findById: async () => null,
     create: async (input) => ({
       id: 'w1',
       ...input,
       isActive: input.isActive ?? true,
-      toothSelection: input.toothSelection ?? 'NONE',
-      quantityMode: input.quantityMode ?? 'MANUAL',
-      chartColor: input.chartColor ?? null,
       createdAt: 'x',
       updatedAt: 'x',
     }),

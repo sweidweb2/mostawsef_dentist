@@ -26,17 +26,8 @@ export type TeethDialogState = {
   chartType: ChartType
   teeth: string[]
   color: string
-  /** REQUIRED: can't be saved without a tooth. */
-  isRequired: boolean
-  /** PER_TOOTH: tells the user the quantity follows the teeth. */
-  isPerTooth: boolean
   /** Saved teeth flash once when it opens. */
   hasSavedTeeth: boolean
-  /**
-   * The category no longer takes teeth (NONE) but the item kept old ones: they can be seen and
-   * cleared, not changed.
-   */
-  isLocked: boolean
 } | null
 
 type TeethDialogProps = {
@@ -79,26 +70,18 @@ export function TeethDialog({ state, onClose, onSave }: TeethDialogProps) {
     setPendingChart(null)
   }
 
-  const isMissing = state.isRequired && teeth.length === 0
-
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{t('teeth.dialogTitle', { name: state.categoryName })}</DialogTitle>
-          <DialogDescription>
-            {state.isLocked
-              ? t('teeth.lockedHint')
-              : state.isPerTooth
-                ? t('teeth.perToothHint')
-                : t('teeth.dialogDescription')}
-          </DialogDescription>
+          <DialogDescription>{t('teeth.dialogDescription')}</DialogDescription>
         </DialogHeader>
 
         <Tabs value={chartType} onValueChange={(v) => switchChart(v as ChartType)}>
           <TabsList aria-label={t('teeth.chartType')}>
             {CHART_TYPES.map((type) => (
-              <TabsTrigger key={type} value={type} disabled={state.isLocked}>
+              <TabsTrigger key={type} value={type}>
                 {t(`teeth.charts.${type}`)}
               </TabsTrigger>
             ))}
@@ -111,7 +94,6 @@ export function TeethDialog({ state, onClose, onSave }: TeethDialogProps) {
           chartType={chartType}
           value={teeth}
           onChange={setTeeth}
-          readOnly={state.isLocked}
           color={state.color}
           flashOnOpen={state.hasSavedTeeth && chartType === state.chartType}
           label={t('teeth.chartLabel', { name: state.categoryName })}
@@ -139,17 +121,12 @@ export function TeethDialog({ state, onClose, onSave }: TeethDialogProps) {
             {t('teeth.clear')}
           </Button>
         </div>
-        {isMissing ? (
-          <p role="status" className="text-sm text-destructive">
-            {t('teeth.requiredHint')}
-          </p>
-        ) : null}
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button type="button" disabled={isMissing} onClick={() => onSave({ chartType, teeth })}>
+          <Button type="button" onClick={() => onSave({ chartType, teeth })}>
             {t('teeth.save')}
           </Button>
         </DialogFooter>

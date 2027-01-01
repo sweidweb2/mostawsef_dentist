@@ -14,7 +14,6 @@ import type {
   ItemTeethRefusal,
   PaymentChange,
   PaymentRefusal,
-  ToothSettings,
   VisitPaymentInput,
   VisitRefusal,
   Work,
@@ -48,10 +47,7 @@ export type LinkRules = {
   visit: (appointment: { status: AppointmentStatus; visitCount: number }) => VisitRefusal | null
   payment: (change: PaymentChange) => PaymentRefusal | null
   /** The new work's items as they will be stored (teeth checked), or why they are refused. */
-  items: (
-    items: readonly WorkItemInput[],
-    settings: Record<string, ToothSettings>,
-  ) => StoredItem[] | ItemTeethRefusal
+  items: (items: readonly WorkItemInput[]) => StoredItem[] | ItemTeethRefusal
 }
 
 export type VisitsRepository = {
@@ -101,11 +97,11 @@ async function linkTx(
     const categoryIds = [...new Set(plan.work.items.map((item) => item.workCategoryId))]
     const categories = await tx.workCategory.findMany({
       where: { id: { in: categoryIds } },
-      select: { id: true, isActive: true, toothSelection: true, quantityMode: true },
+      select: { id: true, isActive: true },
     })
     if (categories.length < categoryIds.length) return { status: 'category-not-found' }
     if (categories.some((c) => !c.isActive)) return { status: 'category-inactive' }
-    const items = rules.items(plan.work.items, Object.fromEntries(categories.map((c) => [c.id, c])))
+    const items = rules.items(plan.work.items)
     if (typeof items === 'string') return { status: 'teeth-refused', reason: items }
     work = await createWorkTx(tx, {
       items,

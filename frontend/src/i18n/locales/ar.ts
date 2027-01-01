@@ -198,25 +198,6 @@ export const ar: Messages = {
     editDescription: 'عدّل الاسم أو السعر الافتراضي، أو احذف الفئة.',
     name: 'الاسم',
     priceUsd: 'السعر (دولار أمريكي)',
-    toothSelection: 'الأسنان على المخطط',
-    toothSelections: {
-      NONE: 'بدون أسنان',
-      OPTIONAL: 'الأسنان اختيارية',
-      REQUIRED: 'الأسنان مطلوبة',
-    },
-    toothSelectionHint:
-      'هل يُحدَّد هذا العمل على مخطط الأسنان (مثل الحشوات والتيجان: مطلوبة؛ التنظيف: بدون أسنان).',
-    quantityMode: 'الكمية',
-    quantityModes: {
-      MANUAL: 'تُكتب يدويًا',
-      PER_TOOTH: 'واحدة لكل سن',
-    },
-    quantityModeHint: 'واحدة لكل سن: الكمية هي عدد الأسنان المختارة. فقط مع «الأسنان مطلوبة».',
-    chartColor: 'اللون على المخطط',
-    chartColorDefault: 'استخدام اللون الافتراضي',
-    chartColorHint: 'لون أسنانه على المخططات.',
-    settingsNote:
-      'تُطبَّق هذه الإعدادات على الأعمال المحفوظة من الآن. تحتفظ الأعمال الحالية بأسنانها وكمياتها.',
     errors: {
       nameRequired: 'الاسم مطلوب',
       nameTooLong: 'الاسم طويل جدًا',
@@ -235,8 +216,6 @@ export const ar: Messages = {
     show: 'عرض أسنان {name}',
     dialogTitle: 'الأسنان · {name}',
     dialogDescription: 'اضغط على الأسنان التي أُجري عليها هذا العمل.',
-    perToothHint: 'اضغط على الأسنان التي أُجري عليها هذا العمل. الكمية هي عدد الأسنان.',
-    lockedHint: 'لم يعد هذا العمل يأخذ أسنانًا. يمكن فقط مسح أسنانه المحفوظة.',
     chartType: 'المخطط',
     charts: {
       ADULT: 'بالغ',
@@ -252,15 +231,9 @@ export const ar: Messages = {
     none: 'لا شيء',
     clear: 'مسح',
     save: 'حفظ الأسنان',
-    requiredHint: 'اختر سنًا واحدة على الأقل.',
-    pickHint: 'اختر أسنان هذا العمل.',
-    quantityFromTeeth: 'عدد الأسنان المختارة',
     switchTitle: 'تغيير المخطط؟',
     switchWarning: 'هذه الأسنان ليست على ذلك المخطط وسيُلغى اختيارها: {teeth}.',
     switchConfirm: 'تغيير',
-    dropTitle: 'إزالة الأسنان؟',
-    dropWarning: '{name} لا يأخذ أسنانًا. ستُزال الأسنان المختارة في هذا السطر.',
-    dropConfirm: 'إزالة الأسنان',
     patientTitle: 'الأسنان',
     patientDescription: 'الأسنان المعالجة ملوّنة. اختر سنًا لترى ما أُجري عليها.',
     historyHint: 'اختر سنًا لترى سجلها.',
@@ -281,9 +254,6 @@ export const ar: Messages = {
       firstMolar: 'الرحى الأولى',
       secondMolar: 'الرحى الثانية',
       thirdMolar: 'الرحى الثالثة',
-    },
-    errors: {
-      required: 'اختر أسنان {name}',
     },
   },
   analytics: {

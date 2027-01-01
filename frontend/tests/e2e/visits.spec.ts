@@ -21,9 +21,6 @@ const categories = [
     name: 'Filling',
     price: 100,
     isActive: true,
-    toothSelection: 'NONE' as const,
-    quantityMode: 'MANUAL' as const,
-    chartColor: null,
     createdAt: '',
     updatedAt: '',
   },
@@ -32,9 +29,6 @@ const categories = [
     name: 'Cleaning',
     price: 30,
     isActive: true,
-    toothSelection: 'NONE' as const,
-    quantityMode: 'MANUAL' as const,
-    chartColor: null,
     createdAt: '',
     updatedAt: '',
   },
@@ -43,9 +37,6 @@ const categories = [
     name: 'Crown',
     price: 200,
     isActive: true,
-    toothSelection: 'REQUIRED' as const,
-    quantityMode: 'PER_TOOTH' as const,
-    chartColor: '#0ea5e9',
     createdAt: '',
     updatedAt: '',
   },
@@ -87,7 +78,7 @@ function makeWork(id: string, categoryId: string, total: number, paid: number, b
       {
         id: `${id}-i0`,
         workCategoryId: category.id,
-        workCategory: { id: category.id, name: category.name, chartColor: null },
+        workCategory: { id: category.id, name: category.name },
         chartType: null,
         teeth: [],
         price: total,
@@ -205,16 +196,17 @@ test.describe('appointment visits: works of an appointment', () => {
     await dialog.getByRole('button', { name: 'Add work' }).click()
     const panel = dialog.getByRole('region', { name: 'Add work' })
 
-    // A category without teeth: no tooth button.
+    // Every picked work has a tooth button.
     await panel.locator('#visit-items-0-category').click()
     await page.getByRole('option', { name: 'Cleaning' }).click()
-    await expect(panel.getByTestId('visit-items-0-teeth')).toHaveCount(0)
+    await expect(panel.getByTestId('visit-items-0-teeth')).toBeVisible()
     // The category keeps a usable width in the narrow panel (its own line).
     const select = await panel.locator('#visit-items-0-category').boundingBox()
     expect(select!.width).toBeGreaterThan(250)
 
     await panel.locator('#visit-items-0-category').click()
     await page.getByRole('option', { name: 'Crown' }).click()
+    await panel.locator('#visit-items-0-quantity').fill('2')
     await panel.getByTestId('visit-items-0-teeth').click()
     const teeth = page.getByRole('dialog', { name: 'Teeth · Crown' })
     await expect(teeth.getByRole('tab', { name: 'Adult' })).toHaveAttribute('aria-selected', 'true')
@@ -222,7 +214,7 @@ test.describe('appointment visits: works of an appointment', () => {
     await teeth.locator('[data-tooth="46"]').click()
     await teeth.getByRole('button', { name: 'Save teeth' }).click()
 
-    // Back in the panel: the appointment dialog is still open, quantity = teeth.
+    // Back in the panel: the appointment dialog is still open, the typed quantity is kept.
     await expect(panel.locator('#visit-items-0-quantity')).toHaveValue('2')
     await expect(panel.getByTestId('visit-items-total')).toHaveText('$400')
     await panel.getByRole('button', { name: 'Add work' }).click()

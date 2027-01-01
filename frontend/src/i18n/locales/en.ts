@@ -203,26 +203,6 @@ export const en = {
     editDescription: 'Change the name or the default price, or delete the category.',
     name: 'Name',
     priceUsd: 'Price (USD)',
-    toothSelection: 'Teeth on the chart',
-    toothSelections: {
-      NONE: 'No teeth',
-      OPTIONAL: 'Teeth optional',
-      REQUIRED: 'Teeth required',
-    },
-    toothSelectionHint:
-      'Whether this work is marked on the tooth chart (e.g. fillings and crowns: required; cleaning: no teeth).',
-    quantityMode: 'Quantity',
-    quantityModes: {
-      MANUAL: 'Typed by hand',
-      PER_TOOTH: 'One per tooth',
-    },
-    quantityModeHint:
-      'One per tooth: the quantity is the number of teeth picked. Only with "Teeth required".',
-    chartColor: 'Colour on the chart',
-    chartColorDefault: 'Use the default',
-    chartColorHint: 'How its teeth look on the charts.',
-    settingsNote:
-      'These settings apply to works saved from now on. Existing works keep their teeth and quantities.',
     errors: {
       nameRequired: 'Name is required',
       nameTooLong: 'Name is too long',
@@ -241,8 +221,6 @@ export const en = {
     show: 'Show the teeth of {name}',
     dialogTitle: 'Teeth · {name}',
     dialogDescription: 'Tap the teeth this work was done on.',
-    perToothHint: 'Tap the teeth this work was done on. The quantity is the number of teeth.',
-    lockedHint: 'This work no longer takes teeth. Its saved teeth can only be cleared.',
     chartType: 'Chart',
     charts: {
       ADULT: 'Adult',
@@ -258,15 +236,9 @@ export const en = {
     none: 'None',
     clear: 'Clear',
     save: 'Save teeth',
-    requiredHint: 'Pick at least one tooth.',
-    pickHint: 'Pick the teeth for this work.',
-    quantityFromTeeth: 'The number of teeth picked',
     switchTitle: 'Switch the chart?',
     switchWarning: 'These teeth are not on that chart and will be unselected: {teeth}.',
     switchConfirm: 'Switch',
-    dropTitle: 'Remove the teeth?',
-    dropWarning: '{name} does not take teeth. The teeth picked on this row will be removed.',
-    dropConfirm: 'Remove teeth',
     patientTitle: 'Teeth',
     patientDescription: 'Treated teeth are coloured. Choose a tooth to see what was done on it.',
     historyHint: 'Choose a tooth to see its history.',
@@ -287,9 +259,6 @@ export const en = {
       firstMolar: 'first molar',
       secondMolar: 'second molar',
       thirdMolar: 'third molar',
-    },
-    errors: {
-      required: 'Pick the teeth for {name}',
     },
   },
   analytics: {

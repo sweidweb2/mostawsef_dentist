@@ -96,7 +96,7 @@ export function ItemTeethButton({ item, color }: { item: WorkItem; color?: strin
             value={item.teeth}
             readOnly
             flashOnOpen
-            color={color ?? item.workCategory.chartColor ?? DEFAULT_TOOTH_COLOR}
+            color={color ?? DEFAULT_TOOTH_COLOR}
             label={t('teeth.chartLabel', { name })}
           />
         </DialogContent>

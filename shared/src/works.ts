@@ -19,8 +19,7 @@ export type WorkSort = (typeof WORK_SORTS)[number]
 export type WorkItem = {
   id: string
   workCategoryId: string
-  /** `chartColor`: the category's colour on the tooth charts (null = default). */
-  workCategory: { id: string; name: string; chartColor: string | null }
+  workCategory: { id: string; name: string }
   price: number
   quantity: number
   /** `price × quantity`. */
@@ -58,7 +57,6 @@ export type Work = {
 export type WorkItemInput = {
   workCategoryId: string
   price: number
-  /** PER_TOOTH categories: the API sets it to the number of teeth. */
   quantity: number
   /** Needed with teeth; ignored without (stored as null). */
   chartType?: ChartType | null

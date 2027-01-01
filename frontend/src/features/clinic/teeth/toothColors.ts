@@ -1,10 +1,10 @@
 import type { Work } from '@/services/works'
 
-/** The selection colour when a category has none. */
+/** The selection colour of a single work item's chart. */
 export const DEFAULT_TOOTH_COLOR = '#3b82f6'
 
-/** Colours for categories without one of their own, so two items never look the same. */
-const FALLBACK_COLORS = [
+/** One colour per item on a chart of a whole work, so two items never look the same. */
+const ITEM_COLORS = [
   '#3b82f6',
   '#ef4444',
   '#10b981',
@@ -17,10 +17,5 @@ const FALLBACK_COLORS = [
 
 /** Each item's colour on a chart of the whole work. */
 export function itemColors(work: Pick<Work, 'items'>): Map<string, string> {
-  return new Map(
-    work.items.map((item, i) => [
-      item.id,
-      item.workCategory.chartColor ?? FALLBACK_COLORS[i % FALLBACK_COLORS.length]!,
-    ]),
-  )
+  return new Map(work.items.map((item, i) => [item.id, ITEM_COLORS[i % ITEM_COLORS.length]!]))
 }

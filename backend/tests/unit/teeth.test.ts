@@ -13,7 +13,6 @@ import {
   resolveItemTeeth,
   type SavedItemTeeth,
   toothKind,
-  type ToothSettings,
 } from '../../../shared/src/teeth.js'
 import {
   createWorkCategoryBodySchema,
@@ -21,11 +20,6 @@ import {
 } from '../../src/modules/work-categories/work-categories.schema.js'
 import { createWorkBodySchema } from '../../src/modules/works/works.schema.js'
 import { resolveItems } from '../../src/modules/works/works.service.js'
-
-const NONE: ToothSettings = { toothSelection: 'NONE', quantityMode: 'MANUAL' }
-const OPTIONAL: ToothSettings = { toothSelection: 'OPTIONAL', quantityMode: 'MANUAL' }
-const REQUIRED: ToothSettings = { toothSelection: 'REQUIRED', quantityMode: 'MANUAL' }
-const PER_TOOTH: ToothSettings = { toothSelection: 'REQUIRED', quantityMode: 'PER_TOOTH' }
 
 const saved = (teeth: string[], quantity = 1): SavedItemTeeth => ({
   chartType: teeth.length ? 'ADULT' : null,
@@ -77,13 +71,12 @@ describe('FDI codes and chart layout', () => {
 describe('resolveItemTeeth', () => {
   const resolve = (
     input: Parameters<typeof resolveItemTeeth>[0],
-    category: ToothSettings,
     previous: SavedItemTeeth | null = null,
-  ) => resolveItemTeeth(input, category, previous)
+  ) => resolveItemTeeth(input, previous)
 
   it('refuses invalid codes, duplicates, a missing chart and codes off the chart', () => {
     const refusal = (input: Parameters<typeof resolveItemTeeth>[0]) => {
-      const result = resolve(input, OPTIONAL)
+      const result = resolve(input)
       return result.ok ? null : result.reason
     }
     expect(refusal({ quantity: 1, chartType: 'ADULT', teeth: ['19'] })).toBe('invalid-code')
@@ -94,36 +87,15 @@ describe('resolveItemTeeth', () => {
     expect(refusal({ quantity: 1, chartType: 'MIXED', teeth: ['16', '55'] })).toBe(null)
   })
 
-  it('NONE takes no new teeth but keeps teeth saved before the setting changed', () => {
-    expect(resolve({ quantity: 1, chartType: 'ADULT', teeth: ['16'] }, NONE)).toEqual({
-      ok: false,
-      reason: 'teeth-not-allowed',
-    })
-    expect(resolve({ quantity: 1, teeth: [] }, NONE)).toMatchObject({ ok: true, teeth: [] })
-    // Saved under OPTIONAL, category now NONE: re-sent unchanged or omitted → kept.
-    expect(
-      resolve({ quantity: 1, chartType: 'ADULT', teeth: ['16'] }, NONE, saved(['16'])),
-    ).toMatchObject({ ok: true, teeth: ['16'] })
-    expect(resolve({ quantity: 1 }, NONE, saved(['16']))).toMatchObject({
-      ok: true,
-      teeth: ['16'],
-      chartType: 'ADULT',
-    })
-    // …but can't gain teeth, and can still be cleared.
-    expect(
-      resolve({ quantity: 1, chartType: 'ADULT', teeth: ['16', '26'] }, NONE, saved(['16'])),
-    ).toMatchObject({ ok: false })
-    expect(resolve({ quantity: 1, teeth: [] }, NONE, saved(['16']))).toMatchObject({ ok: true })
-  })
-
-  it('OPTIONAL allows teeth or none; no teeth stores no chart', () => {
-    expect(resolve({ quantity: 1, chartType: 'ADULT', teeth: [] }, OPTIONAL)).toEqual({
+  it('every item may take teeth or none; no teeth stores no chart', () => {
+    expect(resolve({ quantity: 1, chartType: 'ADULT', teeth: [] })).toEqual({
       ok: true,
       chartType: null,
       teeth: [],
       quantity: 1,
     })
-    expect(resolve({ quantity: 3, chartType: 'ADULT', teeth: ['26', '16'] }, OPTIONAL)).toEqual({
+    expect(resolve({ quantity: 1 })).toEqual({ ok: true, chartType: null, teeth: [], quantity: 1 })
+    expect(resolve({ quantity: 3, chartType: 'ADULT', teeth: ['26', '16'] })).toEqual({
       ok: true,
       chartType: 'ADULT',
       teeth: ['16', '26'],
@@ -131,42 +103,29 @@ describe('resolveItemTeeth', () => {
     })
   })
 
-  it('REQUIRED needs teeth on a new item or when clearing, not on an old item without any', () => {
-    expect(resolve({ quantity: 1, teeth: [] }, REQUIRED)).toMatchObject({
-      ok: false,
-      reason: 'teeth-required',
-    })
-    expect(resolve({ quantity: 1 }, REQUIRED)).toMatchObject({ ok: false })
-    expect(resolve({ quantity: 1, teeth: [] }, REQUIRED, saved(['16']))).toMatchObject({
-      ok: false,
-      reason: 'teeth-required',
-    })
-    // An item saved before the category required teeth stays editable without them.
-    expect(resolve({ quantity: 4, teeth: [] }, REQUIRED, saved([], 4))).toMatchObject({
+  it('the quantity is always the typed one, never the number of teeth', () => {
+    expect(resolve({ quantity: 9, chartType: 'ADULT', teeth: ['16', '26', '36'] })).toMatchObject({
       ok: true,
-      quantity: 4,
+      quantity: 9,
     })
+    expect(
+      resolve({ quantity: 7, chartType: 'ADULT', teeth: ['16', '26'] }, saved(['16'], 1)),
+    ).toMatchObject({ ok: true, quantity: 7 })
   })
 
-  it('PER_TOOTH sets the quantity to the number of teeth; MANUAL never does', () => {
-    expect(
-      resolve({ quantity: 9, chartType: 'ADULT', teeth: ['16', '26', '36'] }, PER_TOOTH),
-    ).toMatchObject({ ok: true, quantity: 3 })
-    expect(
-      resolve({ quantity: 9, chartType: 'ADULT', teeth: ['16', '26', '36'] }, REQUIRED),
-    ).toMatchObject({ ok: true, quantity: 9 })
-    // Old PER_TOOTH item without teeth keeps its typed quantity.
-    expect(resolve({ quantity: 5, teeth: [] }, PER_TOOTH, saved([], 5))).toMatchObject({
+  it('absent teeth keep the saved ones (and their chart); [] clears them', () => {
+    expect(resolve({ quantity: 2 }, saved(['16']))).toEqual({
       ok: true,
-      quantity: 5,
+      chartType: 'ADULT',
+      teeth: ['16'],
+      quantity: 2,
     })
-    // Teeth changed → synced; unchanged (saved under MANUAL) → stored quantity kept.
-    expect(
-      resolve({ quantity: 1, chartType: 'ADULT', teeth: ['16', '26'] }, PER_TOOTH, saved(['16'])),
-    ).toMatchObject({ quantity: 2 })
-    expect(
-      resolve({ quantity: 7, chartType: 'ADULT', teeth: ['16'] }, PER_TOOTH, saved(['16'], 1)),
-    ).toMatchObject({ quantity: 1 })
+    expect(resolve({ quantity: 1, teeth: [] }, saved(['16']))).toEqual({
+      ok: true,
+      chartType: null,
+      teeth: [],
+      quantity: 1,
+    })
   })
 
   it('resolveItems matches saved teeth by category and lets two items share a tooth', () => {
@@ -176,14 +135,13 @@ describe('resolveItemTeeth', () => {
     const result = resolveItems(
       [
         { workCategoryId: 'canal', price: 100, quantity: 1 },
-        { workCategoryId: 'crown', price: 300, quantity: 1, chartType: 'ADULT', teeth: ['16'] },
+        { workCategoryId: 'crown', price: 300, quantity: 2, chartType: 'ADULT', teeth: ['16'] },
       ],
-      { canal: OPTIONAL, crown: PER_TOOTH },
       current as never,
     )
     expect(result).toEqual([
       { workCategoryId: 'canal', price: 100, quantity: 1, chartType: 'ADULT', teeth: ['16'] },
-      { workCategoryId: 'crown', price: 300, quantity: 1, chartType: 'ADULT', teeth: ['16'] },
+      { workCategoryId: 'crown', price: 300, quantity: 2, chartType: 'ADULT', teeth: ['16'] },
     ])
   })
 })
@@ -201,26 +159,12 @@ describe('schemas', () => {
     expect(createWorkBodySchema.safeParse(work(['16', '16'])).success).toBe(false)
   })
 
-  it('category: PER_TOOTH only with REQUIRED; colour is #rrggbb or blank', () => {
-    const base = { name: 'Crown', price: 300 }
-    expect(
-      createWorkCategoryBodySchema.safeParse({
-        ...base,
-        toothSelection: 'OPTIONAL',
-        quantityMode: 'PER_TOOTH',
-      }).success,
-    ).toBe(false)
-    expect(
-      createWorkCategoryBodySchema.parse({
-        ...base,
-        toothSelection: 'REQUIRED',
-        quantityMode: 'PER_TOOTH',
-        chartColor: ' ',
-      }),
-    ).toMatchObject({ quantityMode: 'PER_TOOTH', chartColor: null })
-    expect(updateWorkCategoryBodySchema.safeParse({ chartColor: 'red' }).success).toBe(false)
-    expect(updateWorkCategoryBodySchema.parse({ chartColor: '#A1b2C3' })).toEqual({
-      chartColor: '#A1b2C3',
+  it('category: the removed tooth settings are ignored (older clients still save)', () => {
+    const old = { toothSelection: 'REQUIRED', quantityMode: 'PER_TOOTH', chartColor: '#A1b2C3' }
+    expect(createWorkCategoryBodySchema.parse({ name: 'Crown', price: 300, ...old })).toEqual({
+      name: 'Crown',
+      price: 300,
     })
+    expect(updateWorkCategoryBodySchema.parse({ price: 250, ...old })).toEqual({ price: 250 })
   })
 })

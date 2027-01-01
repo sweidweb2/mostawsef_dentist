@@ -27,11 +27,9 @@ describe.skipIf(!hasDb)('work item teeth (integration)', () => {
   const app = createApp({ config })
   let patientId = ''
   let doctorId = ''
-  /** REQUIRED + PER_TOOTH */
+  // Every category takes teeth (or none); quantities are always typed.
   let filling = ''
-  /** OPTIONAL + MANUAL */
   let canal = ''
-  /** NONE */
   let cleaning = ''
 
   async function clearClinic() {
@@ -60,21 +58,17 @@ describe.skipIf(!hasDb)('work item teeth (integration)', () => {
     const prisma = getPrisma()
     patientId = (await prisma.patient.create({ data: { fullName: 'Maya' } })).id
     doctorId = (await prisma.doctor.create({ data: { name: 'Dr. Rami' } })).id
-    const category = (name: string, price: number, extra: object) =>
+    const category = (name: string, price: number) =>
       request(app)
         .post('/api/v1/work-categories')
-        .send({ name, price, ...extra })
+        .send({ name, price })
         .then((res) => {
           expect(res.status).toBe(201)
           return res.body.id as string
         })
-    filling = await category('Filling', 50, {
-      toothSelection: 'REQUIRED',
-      quantityMode: 'PER_TOOTH',
-      chartColor: '#3b82f6',
-    })
-    canal = await category('Root canal', 200, { toothSelection: 'OPTIONAL' })
-    cleaning = await category('Cleaning', 30, {})
+    filling = await category('Filling', 50)
+    canal = await category('Root canal', 200)
+    cleaning = await category('Cleaning', 30)
   })
 
   afterAll(async () => {
@@ -82,9 +76,9 @@ describe.skipIf(!hasDb)('work item teeth (integration)', () => {
     await disconnectPrisma()
   })
 
-  it('saves teeth and chart; PER_TOOTH quantity is the number of teeth', async () => {
+  it('saves teeth and chart on any category; the quantity stays the typed one', async () => {
     const res = await createWork([
-      { workCategoryId: filling, price: 50, quantity: 9, chartType: 'ADULT', teeth: ['26', '16'] },
+      { workCategoryId: filling, price: 50, quantity: 2, chartType: 'ADULT', teeth: ['26', '16'] },
       { workCategoryId: cleaning, price: 30, quantity: 1 },
     ])
     expect(res.status).toBe(201)
@@ -115,8 +109,6 @@ describe.skipIf(!hasDb)('work item teeth (integration)', () => {
       ],
       [{ workCategoryId: filling, price: 50, quantity: 1, chartType: 'ADULT', teeth: ['55'] }],
       [{ workCategoryId: filling, price: 50, quantity: 1, teeth: ['16'] }],
-      [{ workCategoryId: filling, price: 50, quantity: 1, chartType: 'ADULT', teeth: [] }],
-      [{ workCategoryId: cleaning, price: 30, quantity: 1, chartType: 'ADULT', teeth: ['16'] }],
     ]
     for (const items of bad) expect((await createWork(items)).status).toBe(400)
     const prisma = getPrisma()
@@ -139,10 +131,10 @@ describe.skipIf(!hasDb)('work item teeth (integration)', () => {
     expect(kept.status).toBe(200)
     expect(teethOf(kept.body)).toEqual([['16'], ['16']])
 
-    // The filling can't lose its teeth (REQUIRED): refused, nothing written.
+    // A bad tooth refuses the whole edit: nothing written.
     const refused = await patchItems(work.id, [
       { workCategoryId: canal, price: 999, quantity: 1, teeth: [] },
-      { workCategoryId: filling, price: 50, quantity: 1, teeth: [] },
+      { workCategoryId: filling, price: 50, quantity: 1, chartType: 'ADULT', teeth: ['19'] },
     ])
     expect(refused.status).toBe(400)
     const after = await request(app).get(`/api/v1/works/${work.id}`)
@@ -156,9 +148,9 @@ describe.skipIf(!hasDb)('work item teeth (integration)', () => {
     expect(cleared.body.items[0]).toMatchObject({ teeth: [], chartType: null })
   })
 
-  it('more teeth raise the total; remaining follows and can go negative', async () => {
+  it('a typed quantity sets the total; remaining follows and can go negative', async () => {
     const { body: work } = await createWork([
-      { workCategoryId: filling, price: 50, quantity: 1, chartType: 'ADULT', teeth: ['16', '26'] },
+      { workCategoryId: filling, price: 50, quantity: 2, chartType: 'ADULT', teeth: ['16', '26'] },
     ])
     await request(app)
       .post(`/api/v1/works/${work.id}/payments`)
@@ -168,7 +160,7 @@ describe.skipIf(!hasDb)('work item teeth (integration)', () => {
       {
         workCategoryId: filling,
         price: 50,
-        quantity: 1,
+        quantity: 3,
         chartType: 'ADULT',
         teeth: ['16', '26', '36'],
       },
@@ -181,46 +173,6 @@ describe.skipIf(!hasDb)('work item teeth (integration)', () => {
     expect(fewer.body).toMatchObject({ total: 50, paid: 100, remaining: -50, balance: 'refund' })
   })
 
-  it('category settings changes never alter existing items', async () => {
-    const { body: work } = await createWork([
-      { workCategoryId: cleaning, price: 30, quantity: 3 },
-      { workCategoryId: canal, price: 200, quantity: 1, chartType: 'ADULT', teeth: ['16', '17'] },
-    ])
-    // Cleaning now needs teeth, per tooth; root canal no longer takes teeth.
-    await request(app)
-      .patch(`/api/v1/work-categories/${cleaning}`)
-      .send({ toothSelection: 'REQUIRED', quantityMode: 'PER_TOOTH' })
-      .expect(200)
-    await request(app)
-      .patch(`/api/v1/work-categories/${canal}`)
-      .send({ toothSelection: 'NONE' })
-      .expect(200)
-
-    const read = await request(app).get(`/api/v1/works/${work.id}`)
-    expect(read.body).toMatchObject({ total: 290 })
-
-    // Saving the work unchanged keeps the old cleaning (no teeth, quantity 3) and the canal teeth.
-    const saved = await patchItems(work.id, [
-      { workCategoryId: cleaning, price: 30, quantity: 3, teeth: [] },
-      { workCategoryId: canal, price: 200, quantity: 1, chartType: 'ADULT', teeth: ['16', '17'] },
-    ])
-    expect(saved.status).toBe(200)
-    expect(saved.body).toMatchObject({ total: 290 })
-    expect(saved.body.items[0]).toMatchObject({ quantity: 3, teeth: [] })
-    expect(saved.body.items[1]).toMatchObject({ teeth: ['16', '17'] })
-  })
-
-  it('PER_TOOTH needs REQUIRED, also when only one of the two settings changes', async () => {
-    await request(app)
-      .patch(`/api/v1/work-categories/${canal}`)
-      .send({ quantityMode: 'PER_TOOTH' })
-      .expect(400)
-    await request(app)
-      .patch(`/api/v1/work-categories/${filling}`)
-      .send({ toothSelection: 'OPTIONAL' })
-      .expect(400)
-  })
-
   it('a new work from an appointment checks its teeth too', async () => {
     const appointment = await request(app)
       .post('/api/v1/appointments')
@@ -231,12 +183,21 @@ describe.skipIf(!hasDb)('work item teeth (integration)', () => {
         .post(`/api/v1/appointments/${appointment.body.id}/visits`)
         .send({ newWork: { items } })
 
-    expect((await visit([{ workCategoryId: filling, price: 50, quantity: 1 }])).status).toBe(400)
+    const bad = [
+      {
+        workCategoryId: filling,
+        price: 50,
+        quantity: 1,
+        chartType: 'ADULT' as const,
+        teeth: ['55'],
+      },
+    ]
+    expect((await visit(bad)).status).toBe(400)
     const ok = await visit([
       { workCategoryId: filling, price: 50, quantity: 1, chartType: 'MIXED', teeth: ['16', '55'] },
     ])
     expect(ok.status).toBe(201)
-    expect(ok.body.work.items[0]).toMatchObject({ quantity: 2, teeth: ['16', '55'] })
+    expect(ok.body.work.items[0]).toMatchObject({ quantity: 1, teeth: ['16', '55'] })
   })
 
   it("lists a patient's treated teeth and one tooth's history; deletion rules unchanged", async () => {

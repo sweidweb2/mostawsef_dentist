@@ -9,18 +9,7 @@
 export const CHART_TYPES = ['ADULT', 'CHILD', 'MIXED'] as const
 export type ChartType = (typeof CHART_TYPES)[number]
 
-/** Whether a category's items take teeth: never, may, or must. */
-export const TOOTH_SELECTIONS = ['NONE', 'OPTIONAL', 'REQUIRED'] as const
-export type ToothSelection = (typeof TOOTH_SELECTIONS)[number]
-
-/** MANUAL: the quantity is typed. PER_TOOTH: it is the number of teeth (REQUIRED only). */
-export const QUANTITY_MODES = ['MANUAL', 'PER_TOOTH'] as const
-export type QuantityMode = (typeof QUANTITY_MODES)[number]
-
 export const TOOTH_CODE_PATTERN = /^([1-4][1-8]|[5-8][1-5])$/
-
-/** A category colour on the chart: `#rrggbb`. */
-export const CHART_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/
 
 const run = (quadrant: number, count: number, fromMidline: boolean) => {
   const codes = Array.from({ length: count }, (_, i) => `${quadrant}${i + 1}`)
@@ -104,9 +93,6 @@ export function chartTypeForAge(dateOfBirth: string | null | undefined, today: s
   return age <= 12 ? 'MIXED' : 'ADULT'
 }
 
-/** A category's tooth settings, as the item rule reads them. */
-export type ToothSettings = { toothSelection: ToothSelection; quantityMode: QuantityMode }
-
 /** An item's teeth as already stored (on an edit, matched by its category). */
 export type SavedItemTeeth = { chartType: ChartType | null; teeth: string[]; quantity: number }
 
@@ -115,37 +101,21 @@ export type SavedItemTeeth = { chartType: ChartType | null; teeth: string[]; qua
  * - `invalid-code`: not an FDI code;
  * - `duplicate`: a tooth twice;
  * - `chart-missing`: teeth without a chart type;
- * - `wrong-chart`: a tooth that isn't on its chart (a child tooth on ADULT, …);
- * - `teeth-required`: none, on a REQUIRED category (a new item, or clearing saved teeth);
- * - `teeth-not-allowed`: new teeth on a NONE category.
+ * - `wrong-chart`: a tooth that isn't on its chart (a child tooth on ADULT, …).
  */
-export type ItemTeethRefusal =
-  | 'invalid-code'
-  | 'duplicate'
-  | 'chart-missing'
-  | 'wrong-chart'
-  | 'teeth-required'
-  | 'teeth-not-allowed'
+export type ItemTeethRefusal = 'invalid-code' | 'duplicate' | 'chart-missing' | 'wrong-chart'
 
 export type ResolvedItemTeeth =
   | { ok: true; chartType: ChartType | null; teeth: string[]; quantity: number }
   | { ok: false; reason: ItemTeethRefusal }
 
-const sameTeeth = (a: readonly string[], b: readonly string[]) =>
-  a.length === b.length && sortTeeth(a).every((code, i) => code === sortTeeth(b)[i])
-
 /**
- * An item's teeth and quantity as they will be stored — or why they are refused.
+ * An item's teeth as they will be stored — or why they are refused. Every work item may take
+ * teeth (none is fine too); the quantity is always typed, never derived from the teeth.
  * - `teeth` absent keeps the saved teeth (and their chart); `[]` clears them.
- * - Teeth already saved stay valid even if the category's settings changed since: a NONE
- *   category keeps them, a REQUIRED one doesn't refuse an old item that never had any.
- * - PER_TOOTH: once the item has teeth, its quantity is their count — taken when the teeth
- *   change; an item whose teeth are unchanged keeps its stored quantity (a settings change
- *   alone never alters an item).
  */
 export function resolveItemTeeth(
   input: { chartType?: ChartType | null; teeth?: readonly string[]; quantity: number },
-  category: ToothSettings,
   saved: SavedItemTeeth | null,
 ): ResolvedItemTeeth {
   const sent = input.teeth !== undefined
@@ -161,21 +131,7 @@ export function resolveItemTeeth(
     }
   }
   if (teeth.length === 0) chartType = null
-
-  const unchanged = saved !== null && sameTeeth(teeth, saved.teeth) && chartType === saved.chartType
-  if (category.toothSelection === 'NONE' && teeth.length > 0 && !unchanged) {
-    return { ok: false, reason: 'teeth-not-allowed' }
-  }
-  const hadTeeth = saved !== null && saved.teeth.length > 0
-  if (category.toothSelection === 'REQUIRED' && teeth.length === 0 && (!saved || hadTeeth)) {
-    return { ok: false, reason: 'teeth-required' }
-  }
-
-  let quantity = input.quantity
-  if (category.quantityMode === 'PER_TOOTH' && teeth.length > 0) {
-    quantity = unchanged && saved ? saved.quantity : teeth.length
-  }
-  return { ok: true, chartType, teeth: sortTeeth(teeth), quantity }
+  return { ok: true, chartType, teeth: sortTeeth(teeth), quantity: input.quantity }
 }
 
 /** One time a tooth was treated: the item, its work and who did it. */

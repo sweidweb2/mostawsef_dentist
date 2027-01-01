@@ -536,6 +536,7 @@ export const en = {
     age: 'Age',
     visits: 'Visits',
     lastVisit: 'Last visit',
+    rowNumber: 'Row number',
     noMatch: 'No patients match these filters.',
     schedule: 'New appointment for {name}',
     patient: 'Patient',

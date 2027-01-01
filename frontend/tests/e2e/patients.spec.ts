@@ -285,6 +285,32 @@ test.describe('clinic: patients', () => {
     await expect(page.getByRole('button', { name: 'Page 3' })).toBeVisible()
   })
 
+  test('the table is framed, numbers its rows across pages and shows name initials', async ({
+    page,
+  }) => {
+    await mockPatientsApi(page)
+    await page.goto('/clinic/patients')
+    await expect(rows(page)).toHaveCount(20)
+
+    const table = page.getByRole('table', { name: 'Patients' })
+    const frame = table.locator('xpath=ancestor::div[contains(@class, "rounded-lg")][1]')
+    await expect(frame).toHaveCSS('border-top-width', '1px')
+    // A line between columns, none after the last one.
+    const cells = rows(page).first().locator('td')
+    await expect(cells.first()).toHaveCSS('border-inline-end-width', '1px')
+    await expect(cells.last()).toHaveCSS('border-inline-end-width', '0px')
+
+    await expect(cells.first()).toHaveText('1')
+    await expect(rows(page).nth(19).locator('td').first()).toHaveText('20')
+    // "Patient 01" → "P0": the first letter of each of the first two words.
+    await expect(rows(page).first().locator('[data-slot="avatar"]')).toHaveText('P0')
+
+    // Page 2 goes on counting.
+    await page.getByRole('button', { name: 'Page 2' }).click()
+    await expect(rows(page)).toHaveCount(5)
+    await expect(rows(page).first().locator('td').first()).toHaveText('21')
+  })
+
   test('finds a patient by combining name, mother, phone and date of birth', async ({ page }) => {
     const api = await mockPatientsApi(page)
     await page.goto('/clinic/patients')

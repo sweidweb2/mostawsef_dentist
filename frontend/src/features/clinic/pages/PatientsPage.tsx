@@ -182,6 +182,7 @@ export function PatientsPage() {
             <PatientsTable
               rows={result?.data}
               isLoading={patients.isFetching}
+              firstNumber={(page - 1) * limit + 1}
               hrefFor={(patient) => patientPath(patient.id)}
               onOpen={open}
               onSchedule={schedule}

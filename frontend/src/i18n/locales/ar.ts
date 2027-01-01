@@ -528,6 +528,7 @@ export const ar: Messages = {
     age: 'العمر',
     visits: 'الزيارات',
     lastVisit: 'آخر زيارة',
+    rowNumber: 'رقم السطر',
     noMatch: 'لا يوجد مرضى مطابقون لهذه الفلاتر.',
     schedule: 'موعد جديد لـ {name}',
     patient: 'المريض',

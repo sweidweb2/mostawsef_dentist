@@ -8,7 +8,7 @@ import type {
   ListDoctorsQuery,
   UpdateDoctorBody,
 } from './doctors.schema.js'
-import { buildMonthStats, monthRange } from './doctors.stats.js'
+import { buildMonthStats, buildWorkStats, monthRange } from './doctors.stats.js'
 import {
   type Doctor,
   type DoctorsMonthStats,
@@ -128,9 +128,9 @@ export function createDoctorsService(
 
     async workStats(id, { month }) {
       const { from, to } = monthRange(month)
-      const data = await repository.countWorkItems(id, from, to)
-      if (!data) throw doctorNotFound()
-      return { doctorId: id, month, data }
+      const items = await repository.findWorkItems(id, from, to)
+      if (!items) throw doctorNotFound()
+      return { doctorId: id, month, data: buildWorkStats(items, from, to) }
     },
   }
 }

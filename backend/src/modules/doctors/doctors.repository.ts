@@ -8,10 +8,12 @@ import {
   toDbTime,
 } from '../../database/index.js'
 import type { Prisma } from '../../generated/prisma/client.js'
+// A leaf file, not `works/index.js`: the works module imports this module (no cycle).
+import { moveWorkDaysTx } from '../works/works.days.js'
 import type {
   AppointmentCountRow,
   Doctor,
-  DoctorWorkCategoryStat,
+  DoctorWorkItemRow,
   DoctorWrite,
 } from './doctors.types.js'
 
@@ -59,7 +61,8 @@ export type DoctorsRepository = {
   /**
    * Writes `input` with `isActive: false`. Refused (`'has-upcoming'`) while the doctor has
    * appointments that haven't started, unless `deleteUpcoming`: then those appointments and their
-   * links to works are deleted in the same transaction (the works and payments stay).
+   * links to works are deleted in the same transaction (the works and payments stay; what they say
+   * was done in those appointments is dated `now.date` instead of a day that won't come).
    */
   deactivate: (
     id: string,
@@ -72,11 +75,11 @@ export type DoctorsRepository = {
   /** Appointment counts per doctor / day / status for `from <= date < to`. */
   countAppointments: (from: string, to: string) => Promise<AppointmentCountRow[]>
   /**
-   * The doctor's work items per category done in `from <= addedOn < to` (`YYYY-MM-DD`, the day
-   * each item was done — not when its work was opened), most done first; null when there is no
-   * such doctor.
+   * The doctor's work items with anything done in `from <= day < to` (`YYYY-MM-DD`): the item
+   * itself or one of its teeth added then — with every tooth's day, for `buildWorkStats`. null
+   * when there is no such doctor.
    */
-  countWorkItems: (id: string, from: string, to: string) => Promise<DoctorWorkCategoryStat[] | null>
+  findWorkItems: (id: string, from: string, to: string) => Promise<DoctorWorkItemRow[] | null>
 }
 
 export function createDoctorsRepository(): DoctorsRepository {
@@ -119,11 +122,33 @@ export function createDoctorsRepository(): DoctorsRepository {
         if (locked.length === 0) return null
         const upcoming = await tx.appointment.findMany({
           where: upcomingWhere(id, now),
-          select: { id: true, visits: { select: { workId: true } } },
+          select: { id: true, date: true },
+          orderBy: { id: 'asc' },
         })
         if (upcoming.length > 0 && !deleteUpcoming) return 'has-upcoming' as const
         const ids = upcoming.map((a) => a.id)
+        const workIds = new Map<string, string[]>()
         if (ids.length > 0) {
+          // Locked like any appointment write, before their works, so a parallel link or edit of
+          // one of them waits (and a new one can't be booked: the doctor is locked above).
+          await tx.$queryRaw`
+            SELECT "id" FROM "appointments" WHERE "id" = ANY(${ids}::text[]) ORDER BY "id" FOR UPDATE`
+          const links = await tx.visit.findMany({
+            where: { appointmentId: { in: ids } },
+            select: { appointmentId: true, workId: true },
+          })
+          for (const link of links) {
+            workIds.set(link.appointmentId, [...(workIds.get(link.appointmentId) ?? []), link.workId])
+          }
+          // A work planned in one of them stays (with its payments), but that day won't come: what
+          // it says was done there is done today, like a work recorded outside an appointment —
+          // never on a day in the future.
+          for (const appointment of upcoming) {
+            if (!workIds.has(appointment.id)) continue
+            await moveWorkDaysTx(tx, appointment.id, fromDbDate(appointment.date), now.date, {
+              ignoreAppointmentIds: ids,
+            })
+          }
           await tx.visit.deleteMany({ where: { appointmentId: { in: ids } } })
           await tx.appointment.deleteMany({ where: { id: { in: ids } } })
         }
@@ -134,7 +159,7 @@ export function createDoctorsRepository(): DoctorsRepository {
         })
         return {
           doctor: toDoctor(doctor),
-          deleted: upcoming.map((a) => ({ id: a.id, workIds: a.visits.map((v) => v.workId) })),
+          deleted: upcoming.map((a) => ({ id: a.id, workIds: workIds.get(a.id) ?? [] })),
         }
       })
     },
@@ -166,34 +191,31 @@ export function createDoctorsRepository(): DoctorsRepository {
         count: g._count._all,
       }))
     },
-    async countWorkItems(id, from, to) {
-      const [doctor, groups] = await Promise.all([
+    async findWorkItems(id, from, to) {
+      const range = { gte: toDbDate(from), lt: toDbDate(to) }
+      const [doctor, rows] = await Promise.all([
         prisma.doctor.count({ where: { id } }),
-        prisma.workItem.groupBy({
-          by: ['workCategoryId'],
+        // Bounded by what one doctor does in one period (a few hundred items at most).
+        prisma.workItem.findMany({
           where: {
             work: { doctorId: id },
-            addedOn: { gte: toDbDate(from), lt: toDbDate(to) },
+            OR: [{ addedOn: range }, { teeth: { some: { addedOn: range } } }],
           },
-          _sum: { quantity: true },
-          _count: { _all: true },
+          select: {
+            quantity: true,
+            addedOn: true,
+            workCategory: { select: { id: true, name: true } },
+            teeth: { select: { addedOn: true } },
+          },
         }),
       ])
       if (doctor === 0) return null
-      const categories = await prisma.workCategory.findMany({
-        where: { id: { in: groups.map((g) => g.workCategoryId) } },
-        select: { id: true, name: true },
-      })
-      const names = new Map(categories.map((c) => [c.id, c.name]))
-      return groups
-        .map((g) => ({
-          workCategoryId: g.workCategoryId,
-          name: names.get(g.workCategoryId) ?? '',
-          quantity: g._sum.quantity ?? 0,
-          // A category appears at most once per work, so items = works.
-          works: g._count._all,
-        }))
-        .sort((a, b) => b.quantity - a.quantity || a.name.localeCompare(b.name))
+      return rows.map((row) => ({
+        workCategory: row.workCategory,
+        quantity: row.quantity,
+        addedOn: fromDbDate(row.addedOn),
+        teeth: row.teeth.map((tooth) => fromDbDate(tooth.addedOn)),
+      }))
     },
   }
 }

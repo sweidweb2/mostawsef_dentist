@@ -343,7 +343,7 @@ export const en = {
       futureDay: 'This day hasn’t come yet: it can be settled from that day on.',
       refundDayTitle: 'More refunded than received',
       refundDayHint:
-        'Refunds this day were more than the payments, so the total is negative: the doctor gives back their share of the refunded money. A day like this has no lab.',
+        'Refunds this day were more than the payments, so the total is negative: the doctor gives back their share of the refunded money. Use the percent that money was settled at. A day like this has no lab.',
       todayOpenTitle: 'The day isn’t over',
       todayOpenHint:
         'Payments recorded later today will mark this settlement as changed; void it and settle again then.',

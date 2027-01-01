@@ -11,6 +11,8 @@ import {
 import type { Prisma } from '../../generated/prisma/client.js'
 import { lockActiveDoctor } from '../doctors/index.js'
 import { fileNumberTaken, lockActivePatient, newPatientData } from '../patients/index.js'
+// A leaf file (see there), so this module doesn't load the whole works module.
+import { moveWorkDaysTx } from '../works/works.days.js'
 import { lockAppointment } from './appointments.lock.js'
 import type { NewPatientBody } from './appointments.schema.js'
 import type {
@@ -188,41 +190,6 @@ async function guardTx(
   return guard?.checkSlot ? slotBusyTx(tx, slot, people, excludeId) : null
 }
 
-/**
- * The appointment moved from `from` to `to` (`YYYY-MM-DD`): the items and teeth of its works that
- * were done on its old day move with it, so what the works say was done in the appointment keeps
- * the appointment's date. A work also linked to another appointment on the old day keeps that day
- * (it may have been done there). Other days of the works are left as they are. The works' rows
- * are locked first (after the appointment's, the order a link takes them), so a parallel item
- * edit waits.
- */
-async function moveWorkDaysTx(
-  tx: Prisma.TransactionClient,
-  appointmentId: string,
-  from: string,
-  to: string,
-) {
-  const works = await tx.$queryRaw<{ id: string }[]>`
-    SELECT w."id" FROM "works" w
-    JOIN "visits" v ON v."workId" = w."id" AND v."appointmentId" = ${appointmentId}
-    WHERE NOT EXISTS (
-      SELECT 1 FROM "visits" o JOIN "appointments" a ON a."id" = o."appointmentId"
-      WHERE o."workId" = w."id" AND o."appointmentId" <> ${appointmentId}
-        AND a."date" = ${from}::date
-    )
-    ORDER BY w."id"
-    FOR UPDATE OF w`
-  if (works.length === 0) return
-  const ids = works.map((work) => work.id)
-  await tx.$executeRaw`
-    UPDATE "work_item_teeth" t SET "addedOn" = ${to}::date
-    FROM "work_items" i
-    WHERE t."workItemId" = i."id" AND i."workId" = ANY(${ids}) AND t."addedOn" = ${from}::date`
-  await tx.$executeRaw`
-    UPDATE "work_items" SET "addedOn" = ${to}::date
-    WHERE "workId" = ANY(${ids}) AND "addedOn" = ${from}::date`
-}
-
 export function createAppointmentsRepository(): AppointmentsRepository {
   return {
     async findInRange(from, to, doctorId) {
@@ -285,6 +252,7 @@ export function createAppointmentsRepository(): AppointmentsRepository {
         const refused = await guardTx(tx, guard, write, write, id, lockedDoctors)
         if (refused) return { current, result: refused }
         const row = await tx.appointment.update({ where: { id }, data: toData(write), include })
+        // What its works say was done in it keeps the appointment's date.
         if (write.date !== current.date) await moveWorkDaysTx(tx, id, current.date, write.date)
         return { current, result: toAppointment(row) }
       })

@@ -8,6 +8,7 @@ import {
   type Tx,
   workInclude,
 } from '../works/index.js'
+import { moveWorkDaysTx } from '../works/works.days.js'
 import type {
   AppointmentStatus,
   AppointmentWork,
@@ -57,8 +58,12 @@ export type VisitsRepository = {
    * patient/doctor change or link waits.
    */
   link: (appointmentId: string, plan: VisitPlan, rules: LinkRules) => Promise<LinkResult>
-  /** false when the link doesn't exist. */
-  unlink: (appointmentId: string, workId: string) => Promise<boolean>
+  /**
+   * false when the link doesn't exist. Unlinked from an appointment dated after `today`
+   * (`YYYY-MM-DD`), what the work says was done there is done today instead: that day hasn't come
+   * and the work no longer says it will be done then (see `moveWorkDaysTx`).
+   */
+  unlink: (appointmentId: string, workId: string, today: string) => Promise<boolean>
 }
 
 async function linkTx(
@@ -151,9 +156,17 @@ export function createVisitsRepository(): VisitsRepository {
       }
     },
 
-    async unlink(appointmentId, workId) {
-      const { count } = await prisma.visit.deleteMany({ where: { appointmentId, workId } })
-      return count > 0
+    async unlink(appointmentId, workId, today) {
+      return prisma.$transaction(async (tx) => {
+        // Locked like any link, so a parallel move of the appointment waits.
+        const appointment = await lockAppointment(tx, appointmentId)
+        if (!appointment) return false
+        if (appointment.date > today) {
+          await moveWorkDaysTx(tx, appointmentId, appointment.date, today, { workId })
+        }
+        const { count } = await tx.visit.deleteMany({ where: { appointmentId, workId } })
+        return count > 0
+      })
     },
   }
 }

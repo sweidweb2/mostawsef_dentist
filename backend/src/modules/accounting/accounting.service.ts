@@ -115,8 +115,10 @@ const toTotals = (t: Tally): AccountingTotals => ({
  *
  * A day whose refunds are more than what was received (a refund of money taken — and maybe
  * settled — on an earlier day) is settled too, with a negative total: the same split gives the
- * doctor a negative share, i.e. they give back their part of the refunded money, so over any run
- * of days the doctor's shares add up to their percent of the net money. Such a day has no lab.
+ * doctor a negative share, i.e. they give back their part of the refunded money. Split at the
+ * percent the refunded money was settled at, it is the exact mirror of that day's share (see
+ * `settlementShares`); the percent is the user's to choose, as on any day, since the API can't tell
+ * which earlier day a refund undoes. Such a day has no lab.
  */
 function buildSettlement(current: DoctorDay, body: CreateSettlementBody): NewSettlement {
   if (!current.doctor) throw notFound('Doctor not found')

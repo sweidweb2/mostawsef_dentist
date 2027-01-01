@@ -34,15 +34,19 @@ export type DoctorsMonthStats = {
 export type DoctorWorkCategoryStat = {
   workCategoryId: string
   name: string
-  /** Sum of the items' quantities (e.g. teeth filled). */
+  /**
+   * Sum of the quantities done in the month (e.g. teeth filled). An item with teeth spreads its
+   * quantity over the days its teeth were added, so its months add up to its quantity.
+   */
   quantity: number
-  /** Works that include the category (a category is on a work at most once). */
+  /** Works the category was done on in the month (a category is on a work at most once). */
   works: number
 }
 
 /**
- * A doctor's work items of one month, per category — by the day each item was done (an item added
- * to an older work counts in the month it was done, not the month the work was opened).
+ * A doctor's work items of one month, per category — by the day each item (or tooth) was done: an
+ * item added to an older work, or a tooth added to an older item, counts in the month it was done,
+ * not the month the work was opened.
  */
 export type DoctorWorkStats = {
   doctorId: string

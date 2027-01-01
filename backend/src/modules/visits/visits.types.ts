@@ -1,4 +1,5 @@
 export type { AppointmentStatus } from '../../../../shared/src/appointment-status.js'
+export { toDateKey } from '../../../../shared/src/dates.js'
 export type { ItemTeethRefusal } from '../../../../shared/src/teeth.js'
 export type {
   AppointmentWork,

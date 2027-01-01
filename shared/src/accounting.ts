@@ -86,18 +86,23 @@ export const DEFAULT_DOCTOR_PERCENT = 45
 export const centerPercentOf = (doctorPercent: number) =>
   Math.round((100 - doctorPercent) * 100) / 100
 
+/** Rounds half away from zero, so `-x` rounds to exactly `-(x rounded)`; never answers `-0`. */
+const roundSymmetric = (value: number) => (value < 0 ? -Math.round(-value) : Math.round(value)) || 0
+
 /**
  * The split of a day: `remaining = total - lab`, the doctor gets `doctorPercent` of it rounded to
- * the cent, the center the rest — so doctor + center is always exactly `remaining`.
+ * the cent, the center the rest — so doctor + center is always exactly `remaining`. A negative day
+ * (more refunded than received) splits as the exact mirror of the same positive amount, so a refund
+ * day at the same percent takes back precisely what the day it undoes gave.
  */
 export function settlementShares(total: number, lab: number, doctorPercent: number) {
   const remaining = Math.round(total * 100) - Math.round(lab * 100)
   // Percent in hundredths (45.5 → 4550) so the product stays an exact integer.
-  const doctor = Math.round((remaining * Math.round(doctorPercent * 100)) / 10_000)
+  const doctor = roundSymmetric((remaining * Math.round(doctorPercent * 100)) / 10_000)
   return {
     remaining: remaining / 100,
     doctorAmount: doctor / 100,
-    centerAmount: (remaining - doctor) / 100,
+    centerAmount: (remaining - doctor || 0) / 100,
   }
 }
 

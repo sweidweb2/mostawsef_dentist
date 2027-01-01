@@ -6,6 +6,7 @@ import type { CreateVisitBody } from './visits.schema.js'
 import {
   type AppointmentWorks,
   MAX_VISITS_PER_APPOINTMENT,
+  toDateKey,
   type VisitRefusal,
   visitRefusal,
   type VisitResult,
@@ -65,6 +66,8 @@ export function createVisitsService(
   repository: VisitsRepository,
   /** Activity engine (omitted in unit tests). Ids only, never amounts or patient data. */
   activity?: ActivityLogger,
+  /** Clock for "an appointment that hasn't come yet" on an unlink (the clinic's local day). */
+  now: () => Date = () => new Date(),
 ): VisitsService {
   return {
     async list(appointmentId) {
@@ -104,7 +107,7 @@ export function createVisitsService(
     },
 
     async remove(appointmentId, workId) {
-      if (!(await repository.unlink(appointmentId, workId))) {
+      if (!(await repository.unlink(appointmentId, workId, toDateKey(now())))) {
         throw notFound('This work is not in this appointment', 'VISIT_NOT_FOUND')
       }
       await activity?.record({

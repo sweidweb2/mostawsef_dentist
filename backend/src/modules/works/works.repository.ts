@@ -406,7 +406,10 @@ export type DeleteResult = {
  */
 export const TIMELINE_LIMIT = 500
 
-/** Most tooth rows read for one patient's chart (52 teeth × a handful of items, with room). */
+/**
+ * Most tooth rows read for one patient's chart tooltips (52 teeth × a handful of items, with room).
+ * The chart's teeth and counts don't depend on it.
+ */
 export const PATIENT_TEETH_LIMIT = 2000
 
 export type WorksRepository = {
@@ -686,14 +689,18 @@ export function createWorksRepository(): WorksRepository {
       }
     },
 
-    // One read for the whole chart: every tooth of the patient's items, newest first, with what
-    // the tooltip shows. A patient has at most 52 teeth and a handful of items on each; the cap
-    // only keeps a runaway record from building an unbounded answer.
+    // Two reads for the whole chart: every treated tooth with its exact count, and the newest tooth
+    // rows with what the tooltip shows. A patient has at most 52 teeth and a handful of items on
+    // each; the cap only keeps a runaway record from building an unbounded answer.
     async findPatientTeeth(patientId) {
-      const [exists, rows] = await Promise.all([
+      const where = { workItem: { work: { patientId } } }
+      const [exists, counts, rows] = await Promise.all([
         prisma.patient.count({ where: { id: patientId } }),
+        // Every treated tooth and its exact count: at most one row per tooth (52), whatever the
+        // cap below leaves out.
+        prisma.workItemTooth.groupBy({ by: ['toothCode'], where, _count: { _all: true } }),
         prisma.workItemTooth.findMany({
-          where: { workItem: { work: { patientId } } },
+          where,
           select: {
             toothCode: true,
             addedOn: true,
@@ -715,10 +722,14 @@ export function createWorksRepository(): WorksRepository {
       ])
       if (exists === 0) return null
       const treatments: Record<string, ToothTreatments> = {}
+      for (const count of counts) {
+        treatments[count.toothCode] = { latest: [], total: count._count._all }
+      }
+      // The newest rows fill each tooth's tooltip; past the cap a tooth keeps its total and its
+      // place on the chart, and a click on it still lists all of its history.
       for (const row of rows) {
-        const entry = (treatments[row.toothCode] ??= { latest: [], total: 0 })
-        entry.total += 1
-        if (entry.latest.length < TOOTH_TOOLTIP_LIMIT) {
+        const entry = treatments[row.toothCode]
+        if (entry && entry.latest.length < TOOTH_TOOLTIP_LIMIT) {
           entry.latest.push({
             workItemId: row.workItem.id,
             workId: row.workItem.work.id,

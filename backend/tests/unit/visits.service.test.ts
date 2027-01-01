@@ -93,4 +93,16 @@ describe('visits service', () => {
     await service.remove('a1', 'w1')
     await expectAppError(service.remove('a1', 'w2'), 404, 'VISIT_NOT_FOUND')
   })
+
+  it("unlinks on the clinic's local day (a future appointment's items come back to it)", async () => {
+    const days: string[] = []
+    const { repo } = fakeRepository(created)
+    repo.unlink = async (_id, _workId, today) => {
+      days.push(today)
+      return true
+    }
+    const service = createVisitsService(repo, undefined, () => new Date(2026, 0, 5, 23, 30))
+    await service.remove('a1', 'w1')
+    expect(days).toEqual(['2026-01-05'])
+  })
 })

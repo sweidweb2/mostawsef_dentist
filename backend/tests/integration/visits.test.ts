@@ -320,6 +320,13 @@ describe.skipIf(!hasDb)('appointment visits API (integration)', () => {
     expect(upcoming.status).toBe(201)
     const workId = await newWork()
     expect((await request(app).post(visits(upcoming.body.id)).send({ workId })).status).toBe(201)
+    // A work planned in the upcoming appointment: its items are dated tomorrow.
+    const planned = await request(app)
+      .post(visits(upcoming.body.id))
+      .send({ newWork: { items: [{ ...item(100), chartType: 'ADULT', teeth: ['16'] }] } })
+    expect(planned.status).toBe(201)
+    const plannedId = planned.body.work.id as string
+    expect(await itemDays(plannedId)).toEqual({ [categoryId]: [tomorrow, tomorrow] })
 
     const count = await request(app).get(`/api/v1/doctors/${doctorId}/upcoming`)
     expect(count.body).toEqual({ count: 1 })
@@ -341,6 +348,10 @@ describe.skipIf(!hasDb)('appointment visits API (integration)', () => {
     expect(await prisma.appointment.count({ where: { id: appointmentId } })).toBe(1)
     expect(await prisma.work.count({ where: { id: workId } })).toBe(1)
     expect(await prisma.visit.count({ where: { workId } })).toBe(0)
+    // The planned work stays, done today instead of on a day that won't come.
+    expect(await itemDays(plannedId)).toEqual({ [categoryId]: [dayKey(0), dayKey(0)] })
+    const timeline = await request(app).get(`/api/v1/works/${plannedId}/timeline`)
+    expect(timeline.body.days.map((d: { date: string }) => d.date)).toEqual([dayKey(0)])
 
     // A doctor without upcoming appointments is simply deactivated.
     const other = await request(app)
@@ -440,6 +451,60 @@ describe.skipIf(!hasDb)('appointment visits API (integration)', () => {
     expect(timeline.body.days.map((d: { date: string }) => d.date)).toEqual([earlier])
   })
 
+  it('a work created in an appointment moves with it, even when linked to another that day', async () => {
+    const created = await request(app)
+      .post(visits())
+      .send({ newWork: { items: [item(100)] } })
+    const ownWork = created.body.work.id as string
+    const sameDay = await newAppointment('COMPLETED', ['11:00', '11:30'])
+    expect((await request(app).post(visits(sameDay)).send({ workId: ownWork })).status).toBe(201)
+
+    const earlier = dayKey(-3)
+    const moved = await request(app)
+      .patch(`/api/v1/appointments/${appointmentId}`)
+      .send({ date: earlier })
+    expect(moved.status).toBe(200)
+    expect(await itemDays(ownWork)).toEqual({ [categoryId]: [earlier] })
+    const timeline = await request(app).get(`/api/v1/works/${ownWork}/timeline`)
+    expect(timeline.body.days[0].date).toBe(earlier)
+    expect(timeline.body.days[0].events[0]).toMatchObject({ kind: 'opened' })
+    expect(timeline.body.days[0].events[0].items).toHaveLength(1)
+
+    // Moving the one it was only linked to leaves its items alone (done in the other one).
+    const later = await request(app)
+      .patch(`/api/v1/appointments/${sameDay}`)
+      .send({ date: dayKey(-2) })
+    expect(later.status).toBe(200)
+    expect(await itemDays(ownWork)).toEqual({ [categoryId]: [earlier] })
+  })
+
+  it('unlinking a work from an appointment that has not come dates its items today', async () => {
+    const tomorrow = dayKey(1)
+    const upcoming = await request(app).post('/api/v1/appointments').send({
+      patientId,
+      doctorId,
+      date: tomorrow,
+      startTime: '10:00',
+      endTime: '10:30',
+    })
+    const planned = await request(app)
+      .post(visits(upcoming.body.id))
+      .send({ newWork: { items: [item(100)] } })
+    const plannedId = planned.body.work.id as string
+    expect(await itemDays(plannedId)).toEqual({ [categoryId]: [tomorrow] })
+
+    expect((await request(app).delete(`${visits(upcoming.body.id)}/${plannedId}`)).status).toBe(204)
+    expect(await itemDays(plannedId)).toEqual({ [categoryId]: [dayKey(0)] })
+
+    // A past appointment keeps its day: the work was done then.
+    const done = await request(app)
+      .post(visits())
+      .send({ newWork: { items: [item(100)] } })
+    const doneId = done.body.work.id as string
+    expect((await request(app).delete(`${visits()}/${doneId}`)).status).toBe(204)
+    expect(await itemDays(doneId)).toEqual({ [categoryId]: [yesterday] })
+  })
+
   it("a refunded work's total can't rise above what stays paid", async () => {
     const workId = await newWork()
     const pay = (body: Record<string, unknown>) =>
@@ -485,6 +550,37 @@ describe.skipIf(!hasDb)('appointment visits API (integration)', () => {
       { workCategoryId: categoryId, name: 'Filling', quantity: 3, works: 1 },
     ])
     expect((await stats(dayKey(0).slice(0, 7))).body.data).toEqual([])
+  })
+
+  it('counts teeth added to an older item in the month they were added', async () => {
+    const longAgo = dayKey(-40)
+    const res = await request(app).post('/api/v1/appointments').send({
+      patientId,
+      doctorId,
+      date: longAgo,
+      startTime: '10:00',
+      endTime: '10:30',
+      status: 'COMPLETED',
+    })
+    const teeth = (codes: string[]) => ({ ...item(100, codes.length), chartType: 'ADULT', teeth: codes })
+    const created = await request(app)
+      .post(visits(res.body.id))
+      .send({ newWork: { items: [teeth(['16', '17'])] } })
+    expect(created.status).toBe(201)
+    // Three more teeth today, from the patient page.
+    const more = await request(app)
+      .patch(`/api/v1/works/${created.body.work.id}`)
+      .send({ items: [teeth(['16', '17', '26', '27', '36'])] })
+    expect(more.status).toBe(200)
+
+    const stats = (month: string) =>
+      request(app).get(`/api/v1/doctors/${doctorId}/work-stats`).query({ month })
+    expect((await stats(longAgo.slice(0, 7))).body.data).toEqual([
+      { workCategoryId: categoryId, name: 'Filling', quantity: 2, works: 1 },
+    ])
+    expect((await stats(dayKey(0).slice(0, 7))).body.data).toEqual([
+      { workCategoryId: categoryId, name: 'Filling', quantity: 3, works: 1 },
+    ])
   })
 
   it(`rows restored from a backup older than "addedOn" get their work's day`, async () => {

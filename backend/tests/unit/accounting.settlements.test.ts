@@ -41,6 +41,26 @@ describe('settlementShares', () => {
     })
   })
 
+  it('splits a negative day as the exact mirror of the positive one (no -0)', () => {
+    // 0.01 at 50%: the half cent goes to the doctor either way, so the refund takes it back.
+    for (const [total, pct] of [
+      [0.01, 50],
+      [0.03, 50],
+      [333.33, 45],
+      [101.01, 33.33],
+      [0.01, 0],
+    ] as const) {
+      const paid = settlementShares(total, 0, pct)
+      const refunded = settlementShares(-total, 0, pct)
+      expect(refunded.doctorAmount + paid.doctorAmount).toBe(0)
+      expect(refunded.centerAmount + paid.centerAmount).toBe(0)
+    }
+    const tiny = settlementShares(-0.01, 0, 50)
+    expect(Object.is(tiny.doctorAmount, -0.01)).toBe(true)
+    expect(Object.is(tiny.centerAmount, 0)).toBe(true)
+    expect(Object.is(settlementShares(-0.01, 0, 0).doctorAmount, 0)).toBe(true)
+  })
+
   it('the center percent is the rest of 100, kept to two decimals', () => {
     expect(centerPercentOf(45)).toBe(55)
     expect(centerPercentOf(45.5)).toBe(54.5)

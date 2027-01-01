@@ -159,13 +159,8 @@ export const routes: RouteObject[] = [
               return { Component: AccountingPeriodPage }
             },
           },
-          {
-            path: 'works',
-            lazy: async () => {
-              const { WorksPage } = await import('@/features/clinic/pages/WorksPage')
-              return { Component: WorksPage }
-            },
-          },
+          // The works page is gone (works live on the patient page): old links land on patients.
+          { path: 'works', loader: () => redirect(CLINIC_PATHS.patients) },
           {
             path: 'analytics',
             lazy: async () => {

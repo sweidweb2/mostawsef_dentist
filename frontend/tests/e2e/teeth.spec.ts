@@ -158,10 +158,14 @@ async function mockApi(page: Page) {
         store.works.unshift(work)
         return route.fulfill({ status: 201, json: work })
       }
-      return route.fulfill({ json: page1(store.works) })
+      const patientId = url.searchParams.get('patientId')
+      return route.fulfill({
+        json: page1(store.works.filter((w) => !patientId || w.patientId === patientId)),
+      })
     }
     const index = store.works.findIndex((w) => w.id === workId)
     const work = store.works[index]!
+    if (sub === 'timeline') return route.fulfill({ json: { workId, days: [] } })
     if (sub === 'payments')
       return route.fulfill({ json: { data: [], meta: { page: 1, limit: 20, total: 0 } } })
     if (method === 'PATCH') {
@@ -202,16 +206,17 @@ async function mockApi(page: Page) {
   return store
 }
 
-const sheet = (page: Page) => page.locator('[data-slot="sheet-content"]')
+/** The chosen work's body card on the patient's Works tab. */
+const sheet = (page: Page) =>
+  page.locator('[data-slot="card"]', { has: page.locator('#work-body-title') })
 const tooth = (scope: ReturnType<Page['locator']>, code: string) =>
   scope.locator(`[data-tooth="${code}"]`)
 
-async function startNewWork(page: Page, patient: RegExp) {
-  await page.goto('/clinic/works')
+/** "New work" on the patient's Works tab (the patient is already chosen). */
+async function startNewWork(page: Page, patientId: keyof typeof patients) {
+  await page.goto(`/clinic/patients/${patientId}?tab=works`)
   await page.getByRole('button', { name: 'New work' }).click()
   const dialog = page.getByRole('dialog', { name: 'New work' })
-  await dialog.getByPlaceholder('Search name, file no. or phone').fill(patient.source.slice(0, 4))
-  await dialog.getByRole('button', { name: patient }).click()
   await dialog.getByRole('combobox', { name: 'Doctor' }).click()
   await page.getByRole('option', { name: 'Dr. Sami' }).click()
   return dialog
@@ -219,7 +224,7 @@ async function startNewWork(page: Page, patient: RegExp) {
 
 /** A new work with two rows: Filling and Cleaning (both take teeth). */
 async function startWorkWithTwoRows(page: Page) {
-  const dialog = await startNewWork(page, /Lina Haddad/)
+  const dialog = await startNewWork(page, 'p1')
   await dialog.locator('#work-items-0-category').click()
   await page.getByRole('option', { name: 'Filling' }).click()
   await dialog.getByRole('button', { name: 'Add another work' }).click()
@@ -245,7 +250,7 @@ test.describe('clinic: tooth chart on work items', () => {
 
   test('any work takes teeth; the quantity stays typed; saved with its chart', async ({ page }) => {
     const store = await mockApi(page)
-    const dialog = await startNewWork(page, /Lina Haddad/)
+    const dialog = await startNewWork(page, 'p1')
 
     // No work picked yet: no tooth button. Once picked, every work has one.
     await expect(dialog.getByTestId('work-items-0-teeth')).toHaveCount(0)
@@ -289,7 +294,7 @@ test.describe('clinic: tooth chart on work items', () => {
     page,
   }) => {
     await mockApi(page)
-    const dialog = await startNewWork(page, /Sara Child/)
+    const dialog = await startNewWork(page, 'p2')
     await dialog.getByRole('combobox', { name: 'Work' }).click()
     await page.getByRole('option', { name: 'Root canal' }).click()
     await dialog.getByTestId('work-items-0-teeth').click()
@@ -315,7 +320,7 @@ test.describe('clinic: tooth chart on work items', () => {
     page,
   }) => {
     const store = await mockApi(page)
-    await page.goto('/clinic/works?work=w1')
+    await page.goto('/clinic/patients/p1?tab=works&work=w1')
 
     // Sheet: teeth per item, and one chart for the work where both items share tooth 16.
     await expect(sheet(page)).toContainText('Teeth: 16, 26')
@@ -387,13 +392,15 @@ test.describe('clinic: tooth chart on work items', () => {
     await expect(card).toContainText('Nothing recorded on this tooth yet.')
     await chart.locator('[data-tooth="26"]').click()
     await card.getByRole('link', { name: /Filling/ }).click()
-    await expect(page).toHaveURL(/\/clinic\/works\?patientId=p1&work=w1/)
+    // The work opens in this patient's Works tab.
+    await expect(page).toHaveURL(/\/clinic\/patients\/p1\?tab=works&work=w1$/)
+    await expect(sheet(page).getByRole('heading', { level: 2 })).toContainText('Filling')
   })
 
   test('works on a phone: the chart scrolls sideways instead of shrinking', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 740 })
     await mockApi(page)
-    const dialog = await startNewWork(page, /Lina Haddad/)
+    const dialog = await startNewWork(page, 'p1')
     await dialog.getByRole('combobox', { name: 'Work' }).click()
     await page.getByRole('option', { name: 'Filling' }).click()
     await dialog.getByTestId('work-items-0-teeth').click()
@@ -465,7 +472,7 @@ test.describe('clinic: tooth chart on work items', () => {
     await mockApi(page)
     await page.goto('/clinic/settings')
     await page.getByRole('radio', { name: 'العربية' }).click()
-    await page.goto('/clinic/works?work=w1')
+    await page.goto('/clinic/patients/p1?tab=works&work=w1')
 
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
     const overview = sheet(page).locator('svg[role="group"]')

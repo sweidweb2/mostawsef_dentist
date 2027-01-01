@@ -13,7 +13,8 @@ import {
 } from '../../../shared/src/works'
 
 /**
- * Clinic works (public): table coloured by balance → side sheet with payment CRUD → work CRUD.
+ * Clinic works (public), on the patient page: the works list → the chosen work with payment
+ * CRUD → work CRUD.
  * The API is a stateful fake that applies the same money rules as the server; clock fixed.
  */
 
@@ -193,6 +194,28 @@ async function mockWorksApi(page: Page, options: MockOptions = {}) {
     isActive: !options.inactiveCategoryIds?.includes(c.id),
   }))
 
+  // Anything else the patient page asks for: an empty list. Registered first, so the routes
+  // below win.
+  await page.route('**/api/v1/**', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ json: { data: [], meta: { page: 1, limit: 20, total: 0 } } })
+      : route.fallback(),
+  )
+  await page.route(/\/api\/v1\/patients\/(p\d)(\?.*)?$/, (route) => {
+    const id = new URL(route.request().url()).pathname.split('/').pop() as keyof typeof patients
+    return route.fulfill({
+      json: {
+        ...patients[id],
+        motherName: null,
+        dateOfBirth: null,
+        bloodType: null,
+        isActive: true,
+        createdAt: '',
+        updatedAt: '',
+        balance: { due: 0, refund: 0 },
+      },
+    })
+  })
   await page.route(/\/api\/v1\/doctors(\?.*)?$/, (route) =>
     route.fulfill({
       json: {
@@ -224,8 +247,8 @@ async function mockWorksApi(page: Page, options: MockOptions = {}) {
         store.works.unshift(work)
         return route.fulfill({ status: 201, json: work })
       }
-      const balance = url.searchParams.get('balance')
-      const rows = store.works.filter((w) => !balance || w.balance === balance)
+      const patientId = url.searchParams.get('patientId')
+      const rows = store.works.filter((w) => !patientId || w.patientId === patientId)
       return route.fulfill({ json: pageOf(rows, url) })
     }
 
@@ -236,6 +259,7 @@ async function mockWorksApi(page: Page, options: MockOptions = {}) {
         json: { code: 'WORK_NOT_FOUND', message: 'Work not found' },
       })
 
+    if (sub === 'timeline') return route.fulfill({ json: { workId, days: [] } })
     if (sub !== 'payments') {
       if (method === 'PATCH') {
         const input = body() as { items?: ItemInput[] }
@@ -309,50 +333,53 @@ async function mockWorksApi(page: Page, options: MockOptions = {}) {
   return store
 }
 
-/** CSS, not role: the table stays readable behind the (modal) sheet, in any language. */
-const rows = (page: Page) => page.locator('table tbody tr')
-const sheet = (page: Page) => page.locator('[data-slot="sheet-content"]')
+/** The patient's works list (one button per work) and the chosen work's body card. */
+const list = (page: Page) =>
+  page.getByRole('list', { name: 'Works of this patient' }).getByRole('button')
+const body = (page: Page) =>
+  page.locator('[data-slot="card"]', { has: page.locator('#work-body-title') })
 
-test.describe('clinic: works', () => {
+/** A patient's Works tab, optionally with one work chosen. */
+async function openWorks(page: Page, patientId: keyof typeof patients, workId?: string) {
+  await page.goto(`/clinic/patients/${patientId}?tab=works${workId ? `&work=${workId}` : ''}`)
+  await expect(list(page).first()).toBeVisible()
+}
+
+test.describe('clinic: works on the patient page', () => {
   test.beforeEach(async ({ page }) => {
     await page.clock.setFixedTime(NOW)
   })
 
-  test('lists works coloured by balance and filters them', async ({ page }) => {
-    await mockWorksApi(page)
-    await page.goto('/clinic/works')
-
-    await expect(rows(page)).toHaveCount(3)
-    await expect(rows(page).nth(0)).toHaveAttribute('data-balance', 'due')
-    await expect(rows(page).nth(0)).toContainText('To pay $40')
-    await expect(rows(page).nth(1)).toHaveAttribute('data-balance', 'refund')
-    await expect(rows(page).nth(1)).toContainText('Refund $30')
-    await expect(rows(page).nth(2)).toHaveAttribute('data-balance', 'settled')
-    await expect(rows(page).nth(2)).toContainText('Paid')
-
-    await page.getByRole('combobox', { name: 'Balance' }).click()
-    await page.getByRole('option', { name: 'Refund' }).click()
-    await expect(page).toHaveURL(/balance=refund/)
-    await expect(rows(page)).toHaveCount(1)
-    await expect(rows(page).first()).toContainText('Omar Khaled')
-  })
-
-  test('a row opens the sheet; payments are capped at what is left and update the totals', async ({
+  test('the old works page is gone: its links land on patients, and the bar has no Works', async ({
     page,
   }) => {
     await mockWorksApi(page)
-    await page.goto('/clinic/works')
-    await rows(page).first().click()
+    await page.goto('/clinic/works?work=w1')
+    await expect(page).toHaveURL(/\/clinic\/patients$/)
+    const nav = page.getByRole('navigation', { name: 'Clinic' })
+    await expect(nav.getByRole('link')).toHaveText([
+      'Appointments',
+      'Patients',
+      'Accounting',
+      'Analytics',
+      'Settings',
+    ])
+  })
 
-    await expect(page).toHaveURL(/work=w1/)
-    await expect(sheet(page)).toContainText('Filling')
-    await expect(sheet(page)).toContainText('Lina Haddad')
-    await expect(sheet(page)).toContainText('Up to $40')
-    await expect(sheet(page).getByRole('list', { name: 'Payments of this work' })).toContainText(
+  test('payments are capped at what is left and update the work and the list', async ({ page }) => {
+    await mockWorksApi(page)
+    await openWorks(page, 'p1')
+
+    // Only this patient's works; the first is shown.
+    await expect(list(page)).toHaveCount(1)
+    await expect(list(page).first()).toHaveAttribute('data-balance', 'due')
+    await expect(body(page)).toContainText('Filling')
+    await expect(body(page)).toContainText('Up to $40')
+    await expect(body(page).getByRole('list', { name: 'Payments of this work' })).toContainText(
       'Cash',
     )
 
-    const add = sheet(page).getByRole('form', { name: 'Add payment' })
+    const add = body(page).getByRole('form', { name: 'Add payment' })
     const amount = add.getByLabel('Amount (USD)')
 
     // More than what is left: refused before reaching the server.
@@ -368,33 +395,33 @@ test.describe('clinic: works', () => {
 
     await add.getByLabel('Date').fill(TODAY)
     await add.getByRole('button', { name: 'Add payment' }).click()
-    await expect(sheet(page)).toContainText('Up to $25')
-    const payments = sheet(page).getByRole('list', { name: 'Payments of this work' })
+    await expect(body(page)).toContainText('Up to $25')
+    const payments = body(page).getByRole('list', { name: 'Payments of this work' })
     await expect(payments.getByRole('listitem')).toHaveCount(2)
-    await expect(rows(page).first()).toContainText('To pay $25')
+    await expect(list(page).first()).toContainText('To pay $25')
 
     // Paying the rest settles the work: no more payment form.
-    await sheet(page)
+    await body(page)
       .getByRole('form', { name: 'Add payment' })
       .getByLabel('Amount (USD)')
       .fill('25')
-    await sheet(page)
+    await body(page)
       .getByRole('form', { name: 'Add payment' })
       .getByRole('button', { name: 'Add payment' })
       .click()
-    await expect(sheet(page)).toContainText('Fully paid')
-    await expect(sheet(page).getByRole('form', { name: 'Add payment' })).toHaveCount(0)
-    await expect(rows(page).first()).toHaveAttribute('data-balance', 'settled')
+    await expect(body(page)).toContainText('Fully paid')
+    await expect(body(page).getByRole('form', { name: 'Add payment' })).toHaveCount(0)
+    await expect(list(page).first()).toHaveAttribute('data-balance', 'settled')
 
     // Lowering a payment opens the balance again.
     await payments
       .getByRole('button', { name: /^Edit payment of/ })
       .first()
       .click()
-    const edit = sheet(page).getByRole('form', { name: 'Edit payment' })
+    const edit = body(page).getByRole('form', { name: 'Edit payment' })
     await edit.getByLabel('Amount (USD)').fill('5')
     await edit.getByRole('button', { name: 'Save' }).click()
-    await expect(sheet(page)).toContainText('Up to $20')
+    await expect(body(page)).toContainText('Up to $20')
 
     // Deleting one too.
     await payments
@@ -403,40 +430,37 @@ test.describe('clinic: works', () => {
       .click()
     await payments.getByRole('button', { name: 'Confirm delete' }).click()
     await expect(payments.getByRole('listitem')).toHaveCount(2)
-
-    await page.keyboard.press('Escape')
-    await expect(page).not.toHaveURL(/work=/)
   })
 
-  test('in Arabic the page reads right-to-left and the sheet opens from the left', async ({
-    page,
-  }) => {
+  test('in Arabic the works tab is translated, the list at the right', async ({ page }) => {
     await mockWorksApi(page)
     await page.goto('/clinic/settings')
     await page.getByRole('radio', { name: 'العربية' }).click()
-    await page.goto('/clinic/works')
+    await page.goto('/clinic/patients/p1?tab=works')
 
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
-    await expect(page.getByRole('heading', { level: 1, name: 'إدارة الأعمال' })).toBeVisible()
-    await expect(rows(page).first()).toContainText('للدفع')
-    await rows(page).first().click()
-    await expect(sheet(page)).toHaveAttribute('data-side', 'left')
-    await expect(sheet(page)).toContainText('الدفعات')
-    await expect(sheet(page)).toContainText('$40')
+    const works = page.getByRole('list', { name: 'أعمال هذا المريض' }).getByRole('button')
+    await expect(works.first()).toContainText('للدفع')
+    await expect(body(page)).toContainText('الدفعات')
+    await expect(body(page)).toContainText('$40')
+    const listBox = await works.first().boundingBox()
+    const bodyBox = await body(page).boundingBox()
+    expect(listBox!.x).toBeGreaterThan(bodyBox!.x)
   })
 
   test('a refund work records the refund it owes, capped at what was overpaid', async ({
     page,
   }) => {
     await mockWorksApi(page)
-    await page.goto('/clinic/works?work=w2')
+    await openWorks(page, 'p2', 'w2')
+    const w2 = list(page).filter({ hasText: 'Cleaning' })
 
-    await expect(sheet(page)).toContainText('Refund due')
-    await expect(sheet(page)).toContainText('Paid $30 more than the total')
-    await expect(sheet(page).getByRole('form', { name: 'Add payment' })).toHaveCount(0)
+    await expect(body(page)).toContainText('Refund due')
+    await expect(body(page)).toContainText('Paid $30 more than the total')
+    await expect(body(page).getByRole('form', { name: 'Add payment' })).toHaveCount(0)
 
     // The refund form starts at the full amount owed back, and can't go above it.
-    const refund = sheet(page).getByRole('form', { name: 'Record refund' })
+    const refund = body(page).getByRole('form', { name: 'Record refund' })
     await expect(refund.getByLabel('Refund (USD)')).toHaveValue('30')
     await expect(refund).toContainText('Up to $30')
     await refund.getByLabel('Refund (USD)').fill('30.01')
@@ -448,14 +472,14 @@ test.describe('clinic: works', () => {
     await refund.getByRole('button', { name: 'Record refund' }).click()
 
     // Settled; both rows stay in the history, the refund shown as money going back.
-    await expect(sheet(page)).toContainText('Fully paid')
-    await expect(sheet(page).getByRole('form', { name: 'Record refund' })).toHaveCount(0)
-    const payments = sheet(page).getByRole('list', { name: 'Payments of this work' })
+    await expect(body(page)).toContainText('Fully paid')
+    await expect(body(page).getByRole('form', { name: 'Record refund' })).toHaveCount(0)
+    const payments = body(page).getByRole('list', { name: 'Payments of this work' })
     await expect(payments.getByRole('listitem')).toHaveCount(2)
     await expect(payments.getByRole('listitem').first()).toContainText('−$30')
     await expect(payments.getByRole('listitem').first()).toContainText('Refund')
     await expect(payments.getByRole('listitem').first()).toContainText('Cash back')
-    await expect(rows(page).nth(1)).toHaveAttribute('data-balance', 'settled')
+    await expect(w2).toHaveAttribute('data-balance', 'settled')
 
     // The original payment can't drop below what was already refunded.
     await payments
@@ -467,7 +491,7 @@ test.describe('clinic: works', () => {
     await expect(payments.getByRole('listitem')).toHaveCount(2)
 
     // Its payment rows, not its net paid, keep it from being deleted.
-    await sheet(page).getByRole('button', { name: 'Edit work' }).click()
+    await body(page).getByRole('button', { name: 'Edit work' }).click()
     const edit = page.getByRole('dialog', { name: 'Edit work' })
     await expect(edit.getByRole('button', { name: 'Delete' })).toHaveCount(0)
     await edit.getByRole('button', { name: 'Cancel' }).click()
@@ -478,24 +502,21 @@ test.describe('clinic: works', () => {
       .first()
       .click()
     await payments.getByRole('button', { name: 'Confirm delete' }).click()
-    await expect(sheet(page)).toContainText('Paid $30 more than the total')
-    await expect(rows(page).nth(1)).toHaveAttribute('data-balance', 'refund')
+    await expect(body(page)).toContainText('Paid $30 more than the total')
+    await expect(w2).toHaveAttribute('data-balance', 'refund')
   })
 
   test('creates a work at the list price, then lowering its total below paid turns it blue', async ({
     page,
   }) => {
     await mockWorksApi(page)
-    await page.goto('/clinic/works')
+    await openWorks(page, 'p1')
     await page.getByRole('button', { name: 'New work' }).click()
 
     const dialog = page.getByRole('dialog', { name: 'New work' })
     await dialog.getByRole('button', { name: 'Create' }).click()
-    await expect(dialog).toContainText('Choose a patient')
     await expect(dialog).toContainText('Choose a work')
 
-    await dialog.getByPlaceholder('Search name, file no. or phone').fill('lina')
-    await dialog.getByRole('button', { name: /Lina Haddad/ }).click()
     await dialog.getByRole('combobox', { name: 'Work' }).click()
     await page.getByRole('option', { name: 'Cleaning' }).click()
     await expect(dialog.locator('#work-items-0-price')).toHaveValue('30.5')
@@ -504,15 +525,15 @@ test.describe('clinic: works', () => {
     await page.getByRole('option', { name: 'Dr. Sami' }).click()
     await dialog.getByRole('button', { name: 'Create' }).click()
 
-    // The new work opens in the sheet.
+    // The new work is chosen and shown.
     await expect(page).toHaveURL(/work=new1/)
-    await expect(sheet(page)).toContainText('Cleaning')
-    const add = sheet(page).getByRole('form', { name: 'Add payment' })
+    await expect(body(page)).toContainText('Cleaning')
+    const add = body(page).getByRole('form', { name: 'Add payment' })
     await add.getByLabel('Amount (USD)').fill('30.5')
     await add.getByRole('button', { name: 'Add payment' }).click()
-    await expect(sheet(page)).toContainText('Fully paid')
+    await expect(body(page)).toContainText('Fully paid')
 
-    await sheet(page).getByRole('button', { name: 'Edit work' }).click()
+    await body(page).getByRole('button', { name: 'Edit work' }).click()
     const edit = page.getByRole('dialog', { name: 'Edit work' })
     await edit.locator('#work-items-0-price').fill('20')
     await expect(edit).toContainText('The difference becomes a refund')
@@ -526,9 +547,12 @@ test.describe('clinic: works', () => {
     await expect(confirm).toContainText('Refund due')
     await confirm.getByRole('button', { name: 'Save the new total' }).click()
 
-    await expect(sheet(page)).toContainText('Refund due')
-    await expect(sheet(page)).toContainText('$10.50')
-    await expect(rows(page).first()).toHaveAttribute('data-balance', 'refund')
+    await expect(body(page)).toContainText('Refund due')
+    await expect(body(page)).toContainText('$10.50')
+    await expect(list(page).filter({ hasText: 'Cleaning' })).toHaveAttribute(
+      'data-balance',
+      'refund',
+    )
   })
 
   test('inactive doctors and works are not offered for a new work; an old work keeps its own', async ({
@@ -542,7 +566,7 @@ test.describe('clinic: works', () => {
       ],
       inactiveCategoryIds: ['c1'],
     })
-    await page.goto('/clinic/works')
+    await openWorks(page, 'p1')
 
     await page.getByRole('button', { name: 'New work' }).click()
     const create = page.getByRole('dialog', { name: 'New work' })
@@ -556,8 +580,7 @@ test.describe('clinic: works', () => {
     await expect(create).toBeHidden()
 
     // The old work still shows, and may keep, its inactive doctor and work.
-    await rows(page).first().click()
-    await sheet(page).getByRole('button', { name: 'Edit work' }).click()
+    await body(page).getByRole('button', { name: 'Edit work' }).click()
     const edit = page.getByRole('dialog', { name: 'Edit work' })
     await expect(edit.getByRole('combobox', { name: 'Doctor' })).toContainText('Dr. Sami')
     await expect(edit.getByRole('combobox', { name: 'Work' })).toContainText('Filling')
@@ -576,12 +599,10 @@ test.describe('clinic: works', () => {
       }
     })
     await mockWorksApi(page)
-    await page.goto('/clinic/works')
+    await openWorks(page, 'p1')
     await page.getByRole('button', { name: 'New work' }).click()
     const dialog = page.getByRole('dialog', { name: 'New work' })
 
-    await dialog.getByPlaceholder('Search name, file no. or phone').fill('lina')
-    await dialog.getByRole('button', { name: /Lina Haddad/ }).click()
     await dialog.getByRole('combobox', { name: 'Doctor' }).click()
     await page.getByRole('option', { name: 'Dr. Sami' }).click()
 
@@ -618,9 +639,8 @@ test.describe('clinic: works', () => {
       },
     ])
     await expect(
-      sheet(page).getByRole('heading', { name: /Filling\W*×2\W*\+ Cleaning/ }),
+      body(page).getByRole('heading', { name: /Filling\W*×2\W*\+ Cleaning/ }),
     ).toBeVisible()
-    await expect(sheet(page)).toContainText('Cleaning')
-    await expect(sheet(page)).toContainText('$225')
+    await expect(body(page)).toContainText('$225')
   })
 })

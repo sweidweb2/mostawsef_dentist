@@ -312,26 +312,27 @@ test.describe('appointment visits: works of an appointment', () => {
     expect(api.deletes).toEqual(['w1'])
   })
 
-  test('deleting a work in Works also removes it from its appointment', async ({ page }) => {
+  test("deleting a work on the patient's page also removes it from its appointment", async ({
+    page,
+  }) => {
     const work = makeWork('w1', 'c2', 30, 0)
     const api = await mockApi(page, appointment(), [work])
     api.linked.push(work)
     let works = [work]
-    // The Works page: every work (the appointment panel's own queries go to the mock above).
+    // The patient's works (the panel and the patient page), emptied by the delete below.
     await page.route(/\/api\/v1\/works(\?.*)?$/, (route) =>
-      new URL(route.request().url()).searchParams.get('patientId')
-        ? route.fallback()
-        : route.fulfill({
-            json: { data: works, meta: { page: 1, limit: 20, total: works.length } },
-          }),
+      route.fulfill({ json: { data: works, meta: { page: 1, limit: 20, total: works.length } } }),
     )
-    await page.route(/\/api\/v1\/works\/w1(\/payments)?(\?.*)?$/, (route) => {
+    await page.route(/\/api\/v1\/works\/w1(\/payments|\/timeline)?(\?.*)?$/, (route) => {
       const req = route.request()
       if (req.method() === 'DELETE') {
         // Like the server: the work goes, and so do its links to appointments.
         works = []
         api.linked = []
         return route.fulfill({ status: 204, body: '' })
+      }
+      if (req.url().includes('/timeline')) {
+        return route.fulfill({ json: { workId: 'w1', days: [] } })
       }
       return req.url().includes('/payments')
         ? route.fulfill({ json: { data: [], meta: { page: 1, limit: 20, total: 0 } } })
@@ -345,8 +346,7 @@ test.describe('appointment visits: works of an appointment', () => {
     await dialog.getByRole('button', { name: 'Cancel' }).click()
 
     const nav = page.getByRole('navigation', { name: 'Clinic' })
-    await nav.getByRole('link', { name: 'Works' }).click()
-    await page.locator('table tbody tr').first().click()
+    await page.goto('/clinic/patients/p1?tab=works&work=w1')
     await page.getByRole('button', { name: 'Edit work' }).click()
     const edit = page.getByRole('dialog', { name: 'Edit work' })
     await edit.getByRole('button', { name: 'Delete' }).click()

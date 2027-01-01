@@ -14,15 +14,12 @@ import { queryKeys } from '@/lib/query'
 import type { Patient } from '@/services/patients'
 import { getPatientTeeth, listToothHistory } from '@/services/works'
 
-import { CLINIC_PATHS } from '../paths'
+import { patientWorkPath } from '../paths'
 import { formatTimestampDay } from '../patients/format'
 import { ToothChart } from './ToothChart'
 import { toothName } from './toothNames'
 
 const HISTORY_PER_PAGE = 10
-
-const workPath = (patientId: string, workId: string) =>
-  `${CLINIC_PATHS.works}?${new URLSearchParams({ patientId, work: workId }).toString()}`
 
 /**
  * The patient's teeth: treated ones coloured; clicking a tooth lists what was done on it.
@@ -111,7 +108,7 @@ function ToothHistory({ patientId, tooth }: { patientId: string; tooth: string }
             {result.data.map((entry) => (
               <li key={entry.workItemId}>
                 <Link
-                  to={workPath(patientId, entry.workId)}
+                  to={patientWorkPath(patientId, entry.workId)}
                   className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 hover:bg-muted/50"
                 >
                   <span className="font-medium">{entry.workCategory.name}</span>

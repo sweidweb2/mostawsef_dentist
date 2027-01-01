@@ -1,48 +1,28 @@
 import { useState } from 'react'
-import { keepPreviousData, queryOptions, usePrefetchQuery, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
-import {
-  ChevronLeft,
-  ChevronRight,
-  FileQuestion,
-  Pencil,
-  Stethoscope,
-  Trash2,
-  User,
-} from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { ChevronLeft, ChevronRight, Pencil, Trash2 } from 'lucide-react'
 
 import { AsyncState } from '@/components/feedback'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Separator } from '@/components/ui/separator'
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useI18n } from '@/i18n'
 import { queryKeys } from '@/lib/query'
-import { ApiError } from '@/services/api'
-import { deletePayment, getWork, listPayments, type Payment, type Work } from '@/services/works'
+import { deletePayment, listPayments, type Payment, type Work } from '@/services/works'
 
-import { patientPath } from '../paths'
-import { formatDateKey, formatTimestampDay } from '../patients/format'
+import { formatDateKey } from '../patients/format'
 import { formatPrice } from '../settings/price'
 import { itemColors } from '../teeth/toothColors'
 import { teethList } from '../teeth/toothNames'
-import { ItemTeethButton, WorkTeethOverview } from '../teeth/WorkTeeth'
+import { ItemTeethButton } from '../teeth/WorkTeeth'
 import { BALANCE_TONE } from './balance'
 import { PaymentForm } from './PaymentForm'
 import { useWorkCache } from './useWorkCache'
-import { workTitle } from './workItems'
 
 const PAYMENTS_PER_PAGE = 20
 
-/** One page of a work's payments — shared by the list and the sheet's prefetch (same key). */
+/** One page of a work's payments. */
 const paymentsQuery = (workId: string, page: number) => {
   const params = { page, limit: PAYMENTS_PER_PAGE }
   return queryOptions({
@@ -52,152 +32,6 @@ const paymentsQuery = (workId: string, page: number) => {
     // reloading. Payment writes invalidate it (useWorkCache), which always reloads.
     staleTime: 10_000,
   })
-}
-
-type WorkSheetProps = {
-  /** The open work; null = closed. */
-  workId: string | null
-  onClose: () => void
-  onEdit: (work: Work) => void
-}
-
-/** A work's details and its payments (add / edit / delete), in a side sheet. */
-export function WorkSheet({ workId, onClose, onEdit }: WorkSheetProps) {
-  const { dir } = useI18n()
-  // Keep the last id while the sheet slides out, so its content doesn't vanish mid-animation.
-  const [shownId, setShownId] = useState(workId)
-  if (workId && workId !== shownId) setShownId(workId)
-
-  return (
-    <Sheet open={workId !== null} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent
-        // The sheet sits at the reading end: right in English, left in Arabic.
-        side={dir === 'rtl' ? 'left' : 'right'}
-        className="w-full gap-0 overflow-y-auto data-[side=left]:sm:max-w-lg data-[side=right]:sm:max-w-lg"
-      >
-        {shownId ? <WorkSheetBody workId={shownId} onEdit={onEdit} /> : null}
-      </SheetContent>
-    </Sheet>
-  )
-}
-
-function WorkSheetBody({ workId, onEdit }: { workId: string; onEdit: (work: Work) => void }) {
-  const { t, intl } = useI18n()
-  const work = useQuery({
-    queryKey: queryKeys.works.detail(workId),
-    queryFn: ({ signal }) => getWork(workId, signal),
-  })
-  // The id is known up front: load the first payments page alongside the work, not after it.
-  usePrefetchQuery(paymentsQuery(workId, 1))
-
-  if (work.error instanceof ApiError && work.error.status === 404) {
-    return (
-      <>
-        <SheetHeader>
-          <SheetTitle>{t('works.notFound')}</SheetTitle>
-          <SheetDescription>{t('works.notFoundHint')}</SheetDescription>
-        </SheetHeader>
-        <FileQuestion className="mx-auto size-8 text-muted-foreground" aria-hidden />
-      </>
-    )
-  }
-
-  const data = work.data
-  return (
-    <>
-      <SheetHeader className="pe-12">
-        <SheetTitle>{data ? workTitle(data) : t('works.details')}</SheetTitle>
-        <SheetDescription>
-          {data ? formatTimestampDay(data.createdAt, intl) : t('common.loading')}
-        </SheetDescription>
-      </SheetHeader>
-
-      <AsyncState
-        isLoading={work.isPending}
-        error={work.isFetching ? undefined : (work.error ?? undefined)}
-        onRetry={() => void work.refetch()}
-        loadingFallback={<WorkSheetSkeleton />}
-      >
-        {data ? (
-          <div className="flex flex-col gap-5 px-4 pb-6">
-            <div className="flex flex-col gap-1.5 text-sm">
-              <Link
-                to={patientPath(data.patientId)}
-                className="flex w-fit items-center gap-2 font-medium hover:underline"
-              >
-                <User className="size-4 text-muted-foreground" aria-hidden />
-                {data.patient.fullName}
-                {data.patient.fileNumber && (
-                  <bdi dir="ltr" className="text-xs text-muted-foreground">
-                    #{data.patient.fileNumber}
-                  </bdi>
-                )}
-              </Link>
-              <p className="flex items-center gap-2 text-muted-foreground">
-                <Stethoscope className="size-4" aria-hidden />
-                {data.doctor.name}
-              </p>
-            </div>
-
-            <ItemsList work={data} />
-
-            <WorkTeethOverview work={data} />
-
-            <MoneySummary work={data} />
-
-            <Button variant="outline" className="w-fit" onClick={() => onEdit(data)}>
-              <Pencil aria-hidden />
-              {t('works.editWork')}
-            </Button>
-
-            <Separator />
-
-            <section aria-labelledby="work-payments" className="flex flex-col gap-4">
-              <h3 id="work-payments" className="font-medium">
-                {t('works.payments.title')}
-              </h3>
-              <PaymentStatus work={data} />
-              {data.balance === 'due' ? <PaymentForm key={data.paid} work={data} /> : null}
-              {data.balance === 'refund' ? (
-                <PaymentForm key={data.paid} work={data} type="REFUND" />
-              ) : null}
-              <PaymentsList work={data} />
-            </section>
-          </div>
-        ) : null}
-      </AsyncState>
-      <span className="sr-only" aria-live="polite">
-        {data ? `${t('works.remaining')}: ${formatPrice(data.remaining, intl)}` : ''}
-      </span>
-    </>
-  )
-}
-
-/** Same shape as the loaded panel (people, money, edit, payments), so nothing jumps when it fills. */
-function WorkSheetSkeleton() {
-  const { t } = useI18n()
-  return (
-    <div
-      role="status"
-      aria-busy="true"
-      aria-label={t('common.loading')}
-      className="flex flex-col gap-5 px-4 pb-6"
-    >
-      <div className="flex flex-col gap-1.5">
-        <Skeleton className="h-5 w-48" />
-        <Skeleton className="h-5 w-36" />
-      </div>
-      <div className="grid grid-cols-3 gap-2">
-        {Array.from({ length: 3 }, (_, i) => (
-          <Skeleton key={i} className="h-14 w-full" />
-        ))}
-      </div>
-      <Skeleton className="h-8 w-28" />
-      <Separator />
-      <Skeleton className="h-5 w-24" />
-      <Skeleton className="h-32 w-full" />
-    </div>
-  )
 }
 
 /** The record's works: each with its quantity, unit price and amount. */

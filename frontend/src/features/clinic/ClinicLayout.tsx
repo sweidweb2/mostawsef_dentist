@@ -1,13 +1,5 @@
 import { cn } from 'cn'
-import {
-  CalendarDays,
-  ChartColumn,
-  ClipboardList,
-  type LucideIcon,
-  Settings,
-  Users,
-  Wallet,
-} from 'lucide-react'
+import { CalendarDays, ChartColumn, type LucideIcon, Settings, Users, Wallet } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router-dom'
 
 import { LocaleBoundary, type MessageKey, useI18n } from '@/i18n'
@@ -20,7 +12,6 @@ const NAV_ITEMS: readonly ClinicNavItem[] = [
   { to: CLINIC_PATHS.appointments, label: 'clinic.nav.appointments', icon: CalendarDays },
   { to: CLINIC_PATHS.patients, label: 'clinic.nav.patients', icon: Users },
   { to: CLINIC_PATHS.accounting, label: 'clinic.nav.accounting', icon: Wallet },
-  { to: CLINIC_PATHS.works, label: 'clinic.nav.works', icon: ClipboardList },
   { to: CLINIC_PATHS.analytics, label: 'clinic.nav.analytics', icon: ChartColumn },
   { to: CLINIC_PATHS.settings, label: 'clinic.nav.settings', icon: Settings },
 ]
@@ -52,7 +43,7 @@ function ClinicShell() {
         aria-label={t('clinic.nav.label')}
         className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur supports-[backdrop-filter]:bg-background/80"
       >
-        <ul className="mx-auto grid h-16 max-w-xl grid-cols-6">
+        <ul className="mx-auto grid h-16 max-w-xl grid-cols-5">
           {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
             <li key={to} className="flex">
               <NavLink

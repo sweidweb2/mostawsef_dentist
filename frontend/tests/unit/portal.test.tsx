@@ -184,7 +184,6 @@ describe('clinic (public)', () => {
       'Appointments',
       'Patients',
       'Accounting',
-      'Works',
       'Analytics',
       'Settings',
     ])

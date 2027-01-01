@@ -8,7 +8,6 @@ export const CLINIC_PATHS = {
   appointments: `${CLINIC_HOME}/appointments`,
   patients: `${CLINIC_HOME}/patients`,
   accounting: `${CLINIC_HOME}/accounting`,
-  works: `${CLINIC_HOME}/works`,
   analytics: `${CLINIC_HOME}/analytics`,
   settings: `${CLINIC_HOME}/settings`,
 } as const
@@ -19,6 +18,10 @@ export const accountingPeriodPath = (period: string) =>
 
 /** Details page of one patient. */
 export const patientPath = (id: string) => `${CLINIC_PATHS.patients}/${encodeURIComponent(id)}`
+
+/** One work, opened in its patient's Works tab (works live on the patient page). */
+export const patientWorkPath = (patientId: string, workId: string) =>
+  `${patientPath(patientId)}?${new URLSearchParams({ tab: 'works', work: workId }).toString()}`
 
 /** Router state that opens the calendar's new-appointment dialog with this patient chosen. */
 export type ScheduleForState = { scheduleFor: PatientOption }

@@ -49,9 +49,9 @@ function dayIcon(day: WorkTimelineDay): LucideIcon {
 /**
  * A work's story as a vertical pipeline, newest first: the upcoming appointments (latest on top),
  * a "now" node with where the money stands, then the days that happened, newest to oldest — one
- * node per day (payments and refunds, the appointments it was done in, the day it was opened),
- * each with the money paid by the end of that day. The API answers oldest first; the order is
- * turned here, for display only.
+ * node per day (payments and refunds, the appointments it was done in, the day it was opened).
+ * Paid / total is not repeated here: the money boxes and the list card show it. The API answers
+ * oldest first; the order is turned here, for display only.
  */
 export function WorkTimeline({ work }: { work: Work }) {
   const { t } = useI18n()
@@ -155,7 +155,6 @@ function DayNode({
   isLast?: boolean
 }) {
   const { t, intl } = useI18n()
-  const hasMoney = day.events.some((event) => event.kind === 'payment')
 
   return (
     <li className="relative flex flex-col gap-2 pb-5 ps-11" data-date={day.date}>
@@ -183,7 +182,6 @@ function DayNode({
           </li>
         ))}
       </ul>
-      {hasMoney ? <PaidProgress paid={day.paidToDate} total={work.total} /> : null}
     </li>
   )
 }
@@ -297,29 +295,6 @@ function EventCard({ event, work }: { event: WorkTimelineEvent; work: Work }) {
   )
 }
 
-/** How much of the total was paid by the end of the day, as text and a thin bar. */
-function PaidProgress({ paid, total }: { paid: number; total: number }) {
-  const { t, intl } = useI18n()
-  const percent = total > 0 ? Math.min(100, Math.max(0, (paid / total) * 100)) : 100
-  return (
-    <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-      <span className="tabular-nums">
-        {t('workPanel.timeline.paidToDate', {
-          paid: formatPrice(paid, intl),
-          total: formatPrice(total, intl),
-        })}
-      </span>
-      {/* Fills from the reading start: left in English, right in Arabic. */}
-      <span aria-hidden className="h-1.5 w-full max-w-64 overflow-hidden rounded-full bg-muted">
-        <span
-          className="block h-full rounded-full bg-action-success"
-          style={{ width: `${percent}%` }}
-        />
-      </span>
-    </div>
-  )
-}
-
 /** Where the money stands today, between what happened and what is to come. */
 function NowNode({ work, isLast }: { work: Work; isLast: boolean }) {
   const { t, intl } = useI18n()
@@ -357,7 +332,6 @@ function NowNode({ work, isLast }: { work: Work; isLast: boolean }) {
           {label}
         </Badge>
       </p>
-      <PaidProgress paid={work.paid} total={work.total} />
     </li>
   )
 }

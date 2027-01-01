@@ -401,7 +401,6 @@ export const ar: Messages = {
       appointment: 'موعد',
       payment: 'دفعة مستلمة',
       refund: 'مبلغ مُعاد',
-      paidToDate: 'المدفوع حتى الآن: {paid} من {total}',
       today: 'اليوم',
       upcoming: 'قادم',
       now: 'الآن',

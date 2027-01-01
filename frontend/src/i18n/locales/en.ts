@@ -407,7 +407,6 @@ export const en = {
       appointment: 'Appointment',
       payment: 'Payment received',
       refund: 'Refund given',
-      paidToDate: 'Paid so far: {paid} of {total}',
       today: 'Today',
       upcoming: 'Upcoming',
       now: 'Now',

@@ -701,7 +701,7 @@ test.describe('clinic: patients', () => {
     await expect(events.nth(0)).toContainText('Cash')
     await expect(events.nth(1)).toContainText('Completed')
     await expect(events.nth(2)).toContainText('Work opened')
-    await expect(days.nth(2)).toContainText('Paid so far: $60 of $100')
+    await expect(timeline).not.toContainText('Paid so far')
 
     // Choosing another work shows it; the choice is in the URL and survives a reload.
     await list.nth(1).click()

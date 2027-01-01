@@ -53,58 +53,27 @@ const toPatient = (row: Row): Patient => ({
   updatedAt: row.updatedAt.toISOString(),
 })
 
-const ORDER_BY: Record<
-  Exclude<PatientSort, 'fileNumber'>,
-  Prisma.PatientOrderByWithRelationInput[]
-> = {
+const ORDER_BY: Record<PatientSort, Prisma.PatientOrderByWithRelationInput[]> = {
   name: [{ fullName: 'asc' }, { id: 'asc' }],
   newest: [{ createdAt: 'desc' }, { id: 'asc' }],
   oldest: [{ createdAt: 'asc' }, { id: 'asc' }],
-}
-
-/** File numbers in paper order: numbers by value (`9` before `10`, `F-9` before `F-10`). */
-const fileNumberOrder = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
-
-/**
- * One page of the matching patients' ids in file-number order. The database sorts text letter by
- * letter (`10` before `9`), so the ids and file numbers are sorted here — two short columns, one
- * row per patient of the clinic.
- */
-async function idsByFileNumber(
-  where: Prisma.PatientWhereInput,
-  query: { page: number; limit: number },
-): Promise<string[]> {
-  const rows = await prisma.patient.findMany({ where, select: { id: true, fileNumber: true } })
-  // Patients without a file number come last, by id like the ties.
-  const byFile = (a: string | null, b: string | null) =>
-    a === null || b === null
-      ? Number(a === null) - Number(b === null)
-      : fileNumberOrder.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0)
-  rows.sort(
-    (a, b) => byFile(a.fileNumber, b.fileNumber) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-  )
-  const { skip, take } = pageArgs(query)
-  return rows.slice(skip, skip + take).map((row) => row.id)
+  // Paper order (`9` before `10`, `F-9` before `F-10`): the column's numeric ICU collation (see
+  // the `patient_file_number_numeric_order` migration) sorts it, with its index. Patients without
+  // a file number come last, by id.
+  fileNumber: [{ fileNumber: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
 }
 
 /** A page of patient rows (with their completed-visit count) in the query's order. */
-async function pageRows(where: Prisma.PatientWhereInput, query: ListPatientsQuery) {
-  const rowSelect = {
-    ...select,
-    _count: { select: { appointments: { where: { status: 'COMPLETED' as const } } } },
-  }
-  if (query.sort !== 'fileNumber') {
-    return prisma.patient.findMany({
-      where,
-      select: rowSelect,
-      orderBy: ORDER_BY[query.sort],
-      ...pageArgs(query),
-    })
-  }
-  const ids = await idsByFileNumber(where, query)
-  const rows = await prisma.patient.findMany({ where: { id: { in: ids } }, select: rowSelect })
-  const position = new Map(ids.map((id, i) => [id, i]))
-  return rows.sort((a, b) => position.get(a.id)! - position.get(b.id)!)
+function pageRows(where: Prisma.PatientWhereInput, query: ListPatientsQuery) {
+  return prisma.patient.findMany({
+    where,
+    select: {
+      ...select,
+      _count: { select: { appointments: { where: { status: 'COMPLETED' as const } } } },
+    },
+    orderBy: ORDER_BY[query.sort],
+    ...pageArgs(query),
+  })
 }
 
 /** Every word must appear somewhere in the column (any order, case-insensitive). */

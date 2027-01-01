@@ -90,7 +90,8 @@ export function MoneySummary({ work }: { work: Work }) {
         <dt className="text-xs text-muted-foreground">{t('works.paid')}</dt>
         <dd className="font-semibold tabular-nums">{money(work.paid)}</dd>
       </div>
-      <div className={cn('rounded-lg border p-2', tone.card)}>
+      {/* Only the amount is coloured; the box stays plain like the other two. */}
+      <div className="rounded-lg border p-2">
         <dt className={cn('text-xs text-muted-foreground', tone.text)}>
           {isRefund ? t('works.refundDue') : t('works.leftToPay')}
         </dt>

@@ -515,6 +515,16 @@ export const en = {
     },
   },
   patients: {
+    duePayments: {
+      title: 'Payments due',
+      summary: 'Works left to pay: {count}',
+      left: 'Left {amount} of {total}',
+      open: 'Open',
+      openWork: 'Open {name} in Works',
+      record: 'Record payment',
+      recordFor: 'Record a payment for {name}',
+      more: 'More works to pay are in the Works tab: {count}',
+    },
     title: 'Patients',
     description: 'Every patient of the clinic. Open one to see their details and visits.',
     find: 'Find a patient',

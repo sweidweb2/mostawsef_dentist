@@ -212,7 +212,23 @@ async function mockWorksApi(page: Page, options: MockOptions = {}) {
         isActive: true,
         createdAt: '',
         updatedAt: '',
-        balance: { due: 0, refund: 0 },
+        visits: {
+          total: 0,
+          byStatus: { PENDING: 0, COMPLETED: 0, MISSED: 0, CANCELLED: 0 },
+          firstVisit: null,
+          lastVisit: null,
+          nextVisit: null,
+        },
+        // Like the API: summed from the patient's works.
+        balance: store.works
+          .filter((w) => w.patientId === id)
+          .reduce(
+            (sum, w) => ({
+              due: sum.due + Math.max(0, w.remaining),
+              refund: sum.refund + Math.max(0, -w.remaining),
+            }),
+            { due: 0, refund: 0 },
+          ),
       },
     })
   })
@@ -248,7 +264,10 @@ async function mockWorksApi(page: Page, options: MockOptions = {}) {
         return route.fulfill({ status: 201, json: work })
       }
       const patientId = url.searchParams.get('patientId')
-      const rows = store.works.filter((w) => !patientId || w.patientId === patientId)
+      const balance = url.searchParams.get('balance')
+      const rows = store.works.filter(
+        (w) => (!patientId || w.patientId === patientId) && (!balance || w.balance === balance),
+      )
       return route.fulfill({ json: pageOf(rows, url) })
     }
 
@@ -642,5 +661,112 @@ test.describe('clinic: works on the patient page', () => {
       body(page).getByRole('heading', { name: /Filling\W*×2\W*\+ Cleaning/ }),
     ).toBeVisible()
     await expect(body(page)).toContainText('$225')
+  })
+})
+
+test.describe('clinic: payments due on the patient overview', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.clock.setFixedTime(NOW)
+  })
+
+  const due = (page: Page) => page.getByRole('region', { name: 'Payments due' })
+
+  test('one work owing: its form is open, capped at what is left, and paying it all hides it', async ({
+    page,
+  }) => {
+    const store = await mockWorksApi(page)
+    await page.goto('/clinic/patients/p1')
+
+    await expect(due(page)).toContainText('Works left to pay: 1')
+    await expect(due(page)).toContainText('Owes $40')
+    // On the patient page only the badge is coloured: this card and the main info card (which
+    // knows the patient owes) keep the plain card background. The patients table tints rows.
+    const plainCard = await page.evaluate(() => {
+      const probe = document.createElement('div')
+      probe.className = 'bg-card'
+      document.body.append(probe)
+      const color = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return color
+    })
+    await expect(due(page)).toHaveCSS('background-color', plainCard)
+    const mainInfo = page.locator('[data-slot="card"][data-balance="due"]')
+    await expect(mainInfo).toHaveCSS('background-color', plainCard)
+    const row = due(page).locator('[data-work="w1"]')
+    await expect(row).toContainText('Filling')
+    await expect(row).toContainText('Left $40 of $100')
+    await expect(row.getByRole('button', { name: 'Record a payment for Filling' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+
+    const add = row.getByRole('form', { name: 'Add payment' })
+    const amount = add.getByLabel('Amount (USD)')
+    // Nothing, more than what is left, or a future date: refused before reaching the server.
+    await add.getByRole('button', { name: 'Add payment' }).click()
+    await expect(add).toContainText('Amount is required')
+    await amount.fill('40.01')
+    await add.getByRole('button', { name: 'Add payment' }).click()
+    await expect(add).toContainText('At most $40')
+    await amount.fill('15')
+    await add.getByLabel('Date').fill('2026-12-25')
+    await add.getByRole('button', { name: 'Add payment' }).click()
+    await expect(add).toContainText('Date cannot be in the future')
+    expect(store.payments.filter((p) => p.workId === 'w1')).toHaveLength(1)
+
+    await add.getByLabel('Date').fill(TODAY)
+    await add.getByRole('button', { name: 'Add payment' }).click()
+    await expect(row).toContainText('Left $25 of $100')
+    await expect(due(page)).toContainText('Owes $25')
+    // A fresh form, with the new limit.
+    await expect(row.getByRole('form', { name: 'Add payment' })).toContainText('Up to $25')
+    await expect(row.getByLabel('Amount (USD)')).toHaveValue('')
+    expect(store.payments.filter((p) => p.workId === 'w1')).toHaveLength(2)
+
+    await row.getByLabel('Amount (USD)').fill('25')
+    await row.getByRole('button', { name: 'Add payment' }).click()
+    // Fully paid: nothing owed any more, so the section goes away.
+    await expect(due(page)).toHaveCount(0)
+    expect(store.works.find((w) => w.id === 'w1')?.balance).toBe('settled')
+  })
+
+  test('several works owing: each opens its own form; a link opens the work', async ({ page }) => {
+    const store = await mockWorksApi(page)
+    store.works.push(makeWork('w4', 'p1', 'c2', 30.5, 0))
+    await page.goto('/clinic/patients/p1')
+
+    await expect(due(page)).toContainText('Works left to pay: 2')
+    await expect(due(page)).toContainText('Owes $70.50')
+    await expect(due(page).getByRole('form')).toHaveCount(0)
+
+    const cleaning = due(page).locator('[data-work="w4"]')
+    await cleaning.getByRole('button', { name: 'Record a payment for Cleaning' }).click()
+    await expect(due(page).getByRole('form')).toHaveCount(1)
+    await expect(cleaning.getByRole('form', { name: 'Add payment' })).toContainText('Up to $30.50')
+    await cleaning.getByRole('button', { name: 'Cancel' }).click()
+    await expect(due(page).getByRole('form')).toHaveCount(0)
+
+    await due(page).getByRole('link', { name: 'Open Filling in Works' }).click()
+    await expect(page).toHaveURL(/\/clinic\/patients\/p1\?tab=works&work=w1$/)
+    await expect(body(page).getByRole('heading', { level: 2 })).toContainText('Filling')
+  })
+
+  test('nothing owed (a refund due and a settled work): no section', async ({ page }) => {
+    await mockWorksApi(page)
+    await page.goto('/clinic/patients/p2')
+    await expect(page.getByRole('heading', { level: 1, name: /Omar Khaled/ })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Visit summary' })).toBeVisible()
+    await expect(due(page)).toHaveCount(0)
+  })
+
+  test('in Arabic the section is translated', async ({ page }) => {
+    await mockWorksApi(page)
+    await page.goto('/clinic/settings')
+    await page.getByRole('radio', { name: 'العربية' }).click()
+    await page.goto('/clinic/patients/p1')
+    const section = page.getByRole('region', { name: 'دفعات مستحقة' })
+    // Amounts are isolated left-to-right inside the Arabic sentence.
+    await expect(section).toContainText(/المتبقي ⁦\$40⁩ من ⁦\$100⁩/)
+    await expect(section.getByRole('button', { name: 'تسجيل دفعة لـ Filling' })).toBeVisible()
   })
 })

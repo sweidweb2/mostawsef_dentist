@@ -51,6 +51,7 @@ import { dateSortOptions } from '../sortOptions'
 import { PatientTeeth } from '../teeth/PatientTeeth'
 import { BALANCE_TONE, patientBalanceOf } from '../works/balance'
 import { PatientBalanceBadges } from '../works/PatientBalanceBadges'
+import { PatientDuePayments } from '../works/PatientDuePayments'
 import { PatientWorks } from '../works/PatientWorks'
 
 const statusOptions = (t: Translate): FilterOption[] =>
@@ -186,6 +187,8 @@ export function PatientDetailsPage() {
         {/* Works, teeth and visits only need the id from the URL: they load alongside the
             patient. A failed patient load shows its error (with retry) in every tab. */}
         <TabsContent value="overview" className="flex flex-col gap-6">
+          {/* First, when money is owed: record a payment without opening the Works tab. */}
+          <PatientDuePayments patientId={patientId} />
           <AsyncState
             isLoading={patient.isPending}
             error={patient.isFetching ? undefined : (patient.error ?? undefined)}
@@ -283,10 +286,9 @@ function PatientInfo({ patient }: { patient: PatientDetails }) {
         />
       </section>
 
-      <Card
-        data-balance={patientBalanceOf(patient.balance)}
-        className={cn('border', BALANCE_TONE[patientBalanceOf(patient.balance)].card)}
-      >
+      {/* Not tinted: on the patient page the balance shows as badges only (the patients table
+          colours its rows). */}
+      <Card data-balance={patientBalanceOf(patient.balance)}>
         <CardHeader className="flex flex-row flex-wrap items-center gap-2">
           <CardTitle>
             <h2>{t('patients.mainInfo')}</h2>

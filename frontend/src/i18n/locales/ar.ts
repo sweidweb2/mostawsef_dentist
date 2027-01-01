@@ -507,6 +507,16 @@ export const ar: Messages = {
     },
   },
   patients: {
+    duePayments: {
+      title: 'دفعات مستحقة',
+      summary: 'أعمال متبقٍّ دفعها: {count}',
+      left: 'المتبقي {amount} من {total}',
+      open: 'فتح',
+      openWork: 'فتح {name} في الأعمال',
+      record: 'تسجيل دفعة',
+      recordFor: 'تسجيل دفعة لـ {name}',
+      more: 'أعمال أخرى للدفع في تبويب الأعمال: {count}',
+    },
     title: 'المرضى',
     description: 'جميع مرضى العيادة. افتح أي مريض لعرض بياناته وزياراته.',
     find: 'البحث عن مريض',

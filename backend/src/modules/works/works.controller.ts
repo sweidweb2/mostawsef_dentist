@@ -5,6 +5,7 @@ import type { IdParams } from '../_shared/fields.schema.js'
 import type {
   CreatePaymentBody,
   CreateWorkBody,
+  DeleteWorkQuery,
   ListPaymentsQuery,
   ListWorksQuery,
   PatientTeethQuery,
@@ -40,8 +41,8 @@ export function createWorksController(service: WorksService) {
     async update(req: Req<{ params: IdParams; body: UpdateWorkBody }>, res: Response) {
       res.status(200).json(await service.update(req.params.id, req.body))
     },
-    async remove(req: Req<{ params: IdParams }>, res: Response) {
-      await service.remove(req.params.id)
+    async remove(req: Req<{ params: IdParams; query: DeleteWorkQuery }>, res: Response) {
+      await service.remove(req.params.id, req.query)
       res.status(204).end()
     },
     async listPayments(req: Req<{ params: IdParams; query: ListPaymentsQuery }>, res: Response) {

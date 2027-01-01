@@ -26,6 +26,7 @@ const work: Work = {
   remaining: 60,
   balance: 'due',
   paymentCount: 1,
+  appointmentCount: 0,
   patientId: 'p1',
   doctorId: 'd1',
   patient: { id: 'p1', fullName: 'Lina Haddad', fileNumber: 'F-1' },
@@ -40,6 +41,7 @@ const work: Work = {
       amount: 100,
       chartType: null,
       teeth: [],
+      addedOn: '2026-12-20',
     },
   ],
   createdAt: 'x',
@@ -75,7 +77,7 @@ function fakeRepository(overrides: Partial<WorksRepository> = {}): WorksReposito
     }),
     create: async () => work,
     update: async (id) => (id === 'w1' ? work : 'not-found'),
-    delete: async () => ({ unlinkedAppointmentIds: [] }),
+    delete: async () => ({ payments: [], appointmentIds: [] }),
     findPaymentsPage: async (workId) => (workId === 'w1' ? { items: [], total: 0 } : null),
     findTimeline: async () => null,
     findToothHistory: async () => ({ items: [], total: 0 }),
@@ -380,34 +382,62 @@ describe('works service', () => {
     ])
   })
 
-  it('logs each appointment a deleted work is removed from', async () => {
+  it('deletes a work with its payments and links, logging each (ids and types only)', async () => {
     const record = vi.fn(async (_entry: unknown) => {})
-    const service = createWorksService(
-      fakeRepository({ delete: async () => ({ unlinkedAppointmentIds: ['a1', 'a2'] }) }),
-      { record },
-      NOW,
-    )
-    await service.remove('w1')
+    const del = vi.fn<WorksRepository['delete']>(async () => ({
+      payments: [
+        { id: 'p1', type: 'PAYMENT' },
+        { id: 'p2', type: 'REFUND' },
+      ],
+      appointmentIds: ['a1', 'a2'],
+    }))
+    const service = createWorksService(fakeRepository({ delete: del }), { record }, NOW)
+    await service.remove('w1', { payments: 2, cents: 2000 })
+    expect(del).toHaveBeenCalledWith('w1', { payments: 2, cents: 2000 })
     expect(record.mock.calls.map(([entry]) => entry)).toEqual([
+      expect.objectContaining({
+        action: 'payment.delete',
+        entityId: 'p1',
+        meta: { workId: 'w1', type: 'PAYMENT', reason: 'work-deleted' },
+      }),
+      expect.objectContaining({ action: 'payment.delete', entityId: 'p2' }),
       expect.objectContaining({
         action: 'visit.delete',
         entityId: 'a1',
-        meta: expect.objectContaining({ workId: 'w1' }),
+        meta: { workId: 'w1', reason: 'work-deleted' },
       }),
       expect.objectContaining({ action: 'visit.delete', entityId: 'a2' }),
-      expect.objectContaining({ action: 'work.delete', entityId: 'w1' }),
+      expect.objectContaining({
+        action: 'work.delete',
+        entityId: 'w1',
+        meta: { payments: 2, appointments: 2 },
+      }),
     ])
   })
 
-  it('keeps a work that has payments', async () => {
+  it('refuses the delete when the payments changed since they were shown (409)', async () => {
     const record = vi.fn(async () => {})
     const service = createWorksService(
-      fakeRepository({ delete: async () => 'has-payments' }),
+      fakeRepository({ delete: async () => 'payments-changed' }),
       { record },
       NOW,
     )
-    expect(await failureOf(service.remove('w1'))).toEqual([409, 'WORK_HAS_PAYMENTS'])
+    expect(await failureOf(service.remove('w1', { payments: 0, cents: 0 }))).toEqual([
+      409,
+      'WORK_PAYMENTS_CHANGED',
+    ])
     expect(record).not.toHaveBeenCalled()
+  })
+
+  it('dates new items on the clinic day for direct creates and edits', async () => {
+    const create = vi.fn<WorksRepository['create']>(async () => work)
+    const update = vi.fn<WorksRepository['update']>(async () => work)
+    const service = createWorksService(fakeRepository({ create, update }), undefined, NOW)
+    const items = [{ workCategoryId: 'c1', price: 100, quantity: 1 }]
+    await service.create({ patientId: 'p1', doctorId: 'd1', items })
+    await service.update('w1', { items })
+    expect(create.mock.calls[0]![1]).toBe('2026-12-23')
+    expect(update.mock.calls[0]![2]).toBe('2026-12-23')
   })
 
   it('accepts a payment up to what is left, refuses one above it', async () => {

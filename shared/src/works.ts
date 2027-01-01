@@ -29,6 +29,11 @@ export type WorkItem = {
   chartType: ChartType | null
   /** FDI codes (`'16'`, `'55'`), sorted; empty when none. */
   teeth: string[]
+  /**
+   * Wall-clock `YYYY-MM-DD` the item was done: the appointment's date when added from one, else
+   * the day it was recorded. Kept while the item stays on the work.
+   */
+  addedOn: string
 }
 
 export type Work = {
@@ -41,9 +46,11 @@ export type Work = {
   balance: WorkBalance
   /**
    * Payment and refund rows recorded (not money). Any at all keep the work with its patient and
-   * doctor and stop its deletion — even when refunds brought `paid` back to 0.
+   * doctor — even when refunds brought `paid` back to 0. Deleting the work deletes them too.
    */
   paymentCount: number
+  /** Appointments the work is linked to (all of them lose it when it is deleted). */
+  appointmentCount: number
   patientId: string
   doctorId: string
   patient: { id: string; fullName: string; fileNumber: string | null }
@@ -86,7 +93,7 @@ export function itemsTotal(items: readonly { price: number; quantity: number }[]
 
 export type WorksPage = Page<Work>
 
-/** One tooth's treatments for a patient, newest first. */
+/** One tooth's treatments for a patient, newest first (by the day the tooth was done). */
 export type ToothHistoryPage = Page<ToothHistoryEntry>
 
 /** The patient's teeth that have any treatment recorded, sorted. */
@@ -121,6 +128,26 @@ export type PaymentInput = {
 export type PaymentUpdate = Partial<Omit<PaymentInput, 'type'>>
 
 export type PaymentsPage = Page<Payment>
+
+/**
+ * `DELETE /works/:id` query: the payments the confirmation showed. The delete is refused when the
+ * work's payments changed since (`WORK_PAYMENTS_CHANGED`), so nobody deletes money unseen.
+ */
+export type DeleteWorkQuery = {
+  /** `paymentCount` as shown. */
+  payments: number
+  /** Net paid (`paid`) in whole cents as shown. */
+  cents: number
+}
+
+/** What deleting a work removed with it. */
+export type DeletedWork = {
+  workId: string
+  /** Payment and refund rows deleted with the work. */
+  paymentCount: number
+  /** The appointments it was linked to. */
+  appointmentIds: string[]
+}
 
 /** A payment write answers with the work's new totals so the screen updates in one round trip. */
 export type PaymentResult = { payment: Payment | null; work: Work }
@@ -212,12 +239,22 @@ export type WorkTimelineAppointment = {
   doctor: { id: string; name: string }
 }
 
+/** Items (or teeth of an item) done on a day after the work was opened. */
+export type WorkTimelineItem = {
+  workCategory: { id: string; name: string }
+  /** The teeth added that day (all of a new item's teeth); empty for an item without teeth. */
+  teeth: string[]
+  /** The item itself is new that day (else only teeth were added to it). */
+  isNew: boolean
+}
+
 /**
- * One thing that happened to a work: it was opened (its items recorded), it was done in an
- * appointment, or money changed hands (a payment or a refund).
+ * One thing that happened to a work: it was opened (its items recorded), items were added to it
+ * later, it was done in an appointment, or money changed hands (a payment or a refund).
  */
 export type WorkTimelineEvent =
   | { kind: 'opened'; at: string }
+  | { kind: 'items-added'; items: WorkTimelineItem[] }
   | { kind: 'visit'; appointment: WorkTimelineAppointment }
   | { kind: 'payment'; payment: Payment }
 
@@ -225,7 +262,7 @@ export type WorkTimelineEvent =
 export type WorkTimelineDay = {
   /** Wall-clock `YYYY-MM-DD`. */
   date: string
-  /** Opened first, then appointments by start time, then payments as recorded. */
+  /** Opened first, then items added, appointments by start time, then payments as recorded. */
   events: WorkTimelineEvent[]
   /** Net paid (payments − refunds) by the end of this day. */
   paidToDate: number

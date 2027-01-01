@@ -166,7 +166,7 @@ describe.skipIf(!hasDb)('doctors and price list API (integration)', () => {
             total: 0,
             remaining: 0,
             createdAt,
-            items: { create: items.map((i) => ({ ...i, price: 0 })) },
+            items: { create: items.map((i) => ({ ...i, price: 0, addedOn: createdAt })) },
           },
         })
       await addWork(rami.id, new Date(2025, 2, 1, 9), [

@@ -12,10 +12,8 @@ import { PaymentForm } from '../works/PaymentForm'
 import { workTitle } from '../works/workItems'
 
 type AppointmentPaymentsProps = {
-  /** The patient's works with money left to pay (any doctor), oldest first as the API lists. */
+  /** The appointment's works with money left to pay, in the works list's order. */
   works: Work[]
-  /** More owing works than `works` holds (counted only). */
-  more: number
   isLoading: boolean
   /** Its section is the one the panel shows. */
   active: boolean
@@ -26,13 +24,13 @@ type AppointmentPaymentsProps = {
 }
 
 /**
- * Payments of the appointment's patient, a section of its side panel: every work with money left
- * to pay, each opening a payment step (`AppointmentPaymentStep`). A work paid in full drops out as
- * the lists reload; with nothing left, the section's icon locks.
+ * Payments of the appointment, a section of its side panel: each of its works with money left to
+ * pay, each opening a payment step (`AppointmentPaymentStep`). A work paid in full drops out (the
+ * step writes its new totals into the list); with nothing left, the section's icon locks. Older
+ * debts of the patient are paid from the patient's page.
  */
 export function AppointmentPayments({
   works,
-  more,
   isLoading,
   active,
   panelId,
@@ -51,7 +49,7 @@ export function AppointmentPayments({
         <>
           <p className="text-sm text-muted-foreground">
             {t('appointments.payments.summary', {
-              count: formatNumber(works.length + more),
+              count: formatNumber(works.length),
               amount: formatPrice(left, intl),
             })}
           </p>
@@ -90,11 +88,6 @@ export function AppointmentPayments({
               )
             })}
           </ul>
-          {more > 0 ? (
-            <p className="text-xs text-muted-foreground">
-              {t('appointments.payments.more', { count: formatNumber(more) })}
-            </p>
-          ) : null}
         </>
       )}
     </SidePanelSection>
@@ -103,6 +96,10 @@ export function AppointmentPayments({
 
 type AppointmentPaymentStepProps = {
   work: Work
+  /** The open appointment's works list (left out of the reload: `onPaid` patches it). */
+  listKey: readonly unknown[]
+  /** The work's new totals once the payment is saved. */
+  onPaid: (work: Work) => void
   /** Back to the appointment (Cancel, back, or once the payment is saved). */
   onBack: () => void
   /** Closes the whole side panel. */
@@ -110,7 +107,13 @@ type AppointmentPaymentStepProps = {
 }
 
 /** A step of the side panel: one payment for one work (its own form, not inside the appointment's). */
-export function AppointmentPaymentStep({ work, onBack, onClose }: AppointmentPaymentStepProps) {
+export function AppointmentPaymentStep({
+  work,
+  listKey,
+  onPaid,
+  onBack,
+  onClose,
+}: AppointmentPaymentStepProps) {
   const { t, intl } = useI18n()
   const name = workTitle(work)
   return (
@@ -128,7 +131,15 @@ export function AppointmentPaymentStep({ work, onBack, onClose }: AppointmentPay
         onClose={onClose}
       />
       <SidePanelBody>
-        <PaymentForm work={work} onDone={onBack} onCancel={onBack} />
+        <PaymentForm
+          work={work}
+          patchedKey={listKey}
+          onDone={(saved) => {
+            onPaid(saved)
+            onBack()
+          }}
+          onCancel={onBack}
+        />
       </SidePanelBody>
     </section>
   )

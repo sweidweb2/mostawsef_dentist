@@ -7,6 +7,7 @@ import {
   CircleDot,
   ClipboardPlus,
   HandCoins,
+  ListPlus,
   type LucideIcon,
   Undo2,
   Wallet,
@@ -38,10 +39,14 @@ const STATUS_TONE: Record<AppointmentStatus, string> = {
   CANCELLED: 'border-border bg-muted text-muted-foreground',
 }
 
-/** The day's node icon: what matters most that day (opened, then a visit, then money). */
+/**
+ * The day's node icon: what matters most that day (opened, then items added, then a visit, then
+ * money).
+ */
 function dayIcon(day: WorkTimelineDay): LucideIcon {
   const kinds = new Set(day.events.map((event) => event.kind))
   if (kinds.has('opened')) return ClipboardPlus
+  if (kinds.has('items-added')) return ListPlus
   if (kinds.has('visit')) return CalendarCheck
   return Wallet
 }
@@ -178,7 +183,7 @@ function DayNode({
       <ul className="flex flex-col gap-2">
         {day.events.map((event) => (
           <li key={eventKey(event)}>
-            <EventCard event={event} work={work} />
+            <EventCard event={event} work={work} date={day.date} />
           </li>
         ))}
       </ul>
@@ -186,14 +191,28 @@ function DayNode({
   )
 }
 
-const eventKey = (event: WorkTimelineEvent) =>
-  event.kind === 'opened'
-    ? 'opened'
-    : event.kind === 'visit'
-      ? `visit-${event.appointment.id}`
-      : `payment-${event.payment.id}`
+function eventKey(event: WorkTimelineEvent) {
+  switch (event.kind) {
+    case 'opened':
+    case 'items-added':
+      return event.kind
+    case 'visit':
+      return `visit-${event.appointment.id}`
+    case 'payment':
+      return `payment-${event.payment.id}`
+  }
+}
 
-function EventCard({ event, work }: { event: WorkTimelineEvent; work: Work }) {
+function EventCard({
+  event,
+  work,
+  date,
+}: {
+  event: WorkTimelineEvent
+  work: Work
+  /** The day the event is on (the opening day lists the items done by then). */
+  date: string
+}) {
   const { t, intl } = useI18n()
   const card = 'flex flex-col gap-1.5 rounded-lg border bg-card p-3 text-sm'
 
@@ -211,16 +230,47 @@ function EventCard({ event, work }: { event: WorkTimelineEvent; work: Work }) {
           })}
         </p>
         <ul aria-label={t('workPanel.items')} className="flex flex-wrap gap-1.5">
-          {work.items.map((item) => (
-            <li key={item.id}>
+          {/* Items added on later days show on those days instead. */}
+          {work.items
+            .filter((item) => item.addedOn <= date)
+            .map((item) => (
+              <li key={item.id}>
+                <Badge variant="outline" className="h-auto py-0.5 whitespace-normal">
+                  {item.workCategory.name}
+                  {item.quantity > 1 ? (
+                    <>
+                      {' '}
+                      <bdi dir="ltr">×{item.quantity}</bdi>
+                    </>
+                  ) : null}
+                  {item.teeth.length > 0 ? (
+                    <bdi dir="ltr" className="text-muted-foreground tabular-nums">
+                      {' '}
+                      · {teethList(item.teeth)}
+                    </bdi>
+                  ) : null}
+                </Badge>
+              </li>
+            ))}
+        </ul>
+      </div>
+    )
+  }
+
+  if (event.kind === 'items-added') {
+    return (
+      <div className={card} data-event="items-added">
+        <p className="flex items-center gap-2 font-medium">
+          <ListPlus className="size-4 text-muted-foreground" aria-hidden />
+          {t('workPanel.timeline.itemsAdded')}
+        </p>
+        <ul aria-label={t('workPanel.timeline.itemsAdded')} className="flex flex-wrap gap-1.5">
+          {event.items.map((item) => (
+            <li key={item.workCategory.id}>
               <Badge variant="outline" className="h-auto py-0.5 whitespace-normal">
-                {item.workCategory.name}
-                {item.quantity > 1 ? (
-                  <>
-                    {' '}
-                    <bdi dir="ltr">×{item.quantity}</bdi>
-                  </>
-                ) : null}
+                {item.isNew
+                  ? item.workCategory.name
+                  : t('workPanel.timeline.moreTeeth', { name: item.workCategory.name })}
                 {item.teeth.length > 0 ? (
                   <bdi dir="ltr" className="text-muted-foreground tabular-nums">
                     {' '}

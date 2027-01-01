@@ -1,4 +1,5 @@
 import { type FormEvent, useState } from 'react'
+import type { QueryKey } from '@tanstack/react-query'
 import { z } from 'zod'
 
 import { Field, FieldDescription, FieldError, FieldLabel, Form } from '@/components/forms'
@@ -48,9 +49,11 @@ type PaymentFormProps = {
   payment?: Payment
   /** Kind of a new row (default: a payment). An edited row keeps its own type. */
   type?: PaymentType
-  /** After the server accepted the write. */
-  onDone?: () => void
+  /** After the server accepted the write: the work with its new totals. */
+  onDone?: (work: Work) => void
   onCancel?: () => void
+  /** A list the caller updates itself from `onDone` (left out of the reload). */
+  patchedKey?: QueryKey
 }
 
 /**
@@ -63,6 +66,7 @@ export function PaymentForm({
   type = 'PAYMENT',
   onDone,
   onCancel,
+  patchedKey,
 }: PaymentFormProps) {
   const { t, intl, toastError } = useI18n()
   const syncCache = useWorkCache()
@@ -110,13 +114,13 @@ export function PaymentForm({
       const result = payment
         ? await updatePayment(work.id, payment.id, input)
         : await createPayment(work.id, { ...input, type: kind })
-      syncCache(result.work)
+      syncCache(result.work, undefined, patchedKey)
       if (!payment) {
         setAmount('')
         setNotes('')
         setPaidAt(today)
       }
-      onDone?.()
+      onDone?.(result.work)
     } catch (error) {
       toastError(error, 'works.payments.toast.saveFailed')
     } finally {

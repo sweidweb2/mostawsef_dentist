@@ -41,8 +41,9 @@ describe.skipIf(!hasDb)('works with items (integration)', () => {
     quantity,
   })
 
-  const createWork = (items: ReturnType<typeof item>[]) =>
-    request(app).post('/api/v1/works').send({ patientId, doctorId, items })
+  const createWork = (
+    items: (ReturnType<typeof item> & { chartType?: string; teeth?: string[] })[],
+  ) => request(app).post('/api/v1/works').send({ patientId, doctorId, items })
 
   beforeAll(async () => {
     await migrateTestDatabase()
@@ -92,6 +93,56 @@ describe.skipIf(!hasDb)('works with items (integration)', () => {
     expect(lowered.body).toMatchObject({ total: 120, paid: 150, remaining: -30, balance: 'refund' })
     expect(lowered.body.items).toHaveLength(2)
     expect(await getPrisma().workItem.count({ where: { workId: work.id } })).toBe(2)
+  })
+
+  it('edits items in place: kept items and teeth keep their day, new ones are done today', async () => {
+    const { body: work } = await createWork([
+      { ...item(filling, 100), chartType: 'ADULT', teeth: ['16'] },
+    ])
+    const prisma = getPrisma()
+    // Done five days ago.
+    const earlier = new Date(`${dayKey(-5)}T00:00:00.000Z`)
+    await prisma.workItem.updateMany({ where: { workId: work.id }, data: { addedOn: earlier } })
+    await prisma.workItemTooth.updateMany({
+      where: { workItem: { workId: work.id } },
+      data: { addedOn: earlier },
+    })
+
+    const res = await request(app)
+      .patch(`/api/v1/works/${work.id}`)
+      .send({
+        items: [
+          { ...item(filling, 90, 2), chartType: 'ADULT', teeth: ['16', '17'] },
+          item(cleaning, 30.5),
+        ],
+      })
+    expect(res.status).toBe(200)
+    expect(res.body.total).toBe(210.5)
+    const [kept, added] = res.body.items
+    // The same row, updated in place: its day stays.
+    expect(kept).toMatchObject({
+      id: work.items[0].id,
+      price: 90,
+      quantity: 2,
+      addedOn: dayKey(-5),
+    })
+    expect(added).toMatchObject({ workCategoryId: cleaning, addedOn: dayKey(0) })
+    const teeth = await prisma.workItemTooth.findMany({
+      where: { workItemId: kept.id },
+      orderBy: { toothCode: 'asc' },
+    })
+    expect(teeth.map((t) => [t.toothCode, t.addedOn.toISOString().slice(0, 10)])).toEqual([
+      ['16', dayKey(-5)],
+      ['17', dayKey(0)],
+    ])
+
+    // Removing a tooth and an item deletes just those rows.
+    const trimmed = await request(app)
+      .patch(`/api/v1/works/${work.id}`)
+      .send({ items: [{ ...item(filling, 90), chartType: 'ADULT', teeth: ['17'] }] })
+    expect(trimmed.status).toBe(200)
+    expect(trimmed.body.items).toMatchObject([{ id: kept.id, teeth: ['17'], addedOn: dayKey(-5) }])
+    expect(await prisma.workItem.count({ where: { workId: work.id } })).toBe(1)
   })
 
   it('the timeline groups the work by day: appointments, opening, payments, money so far', async () => {

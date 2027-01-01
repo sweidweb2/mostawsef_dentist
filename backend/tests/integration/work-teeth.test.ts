@@ -226,12 +226,23 @@ describe.skipIf(!hasDb)('work item teeth (integration)', () => {
         .status,
     ).toBe(400)
 
-    // A used category still can't be deleted; a work with payments still can't be deleted.
+    // A used category still can't be deleted.
     expect((await request(app).delete(`/api/v1/work-categories/${canal}`)).status).toBe(409)
+    // A work with payments is deleted with them — only if they are still what was shown.
     await request(app)
       .post(`/api/v1/works/${first.id}/payments`)
       .send({ amount: 10, paidAt: today() })
-    expect((await request(app).delete(`/api/v1/works/${first.id}`)).status).toBe(409)
+    const stale = await request(app)
+      .delete(`/api/v1/works/${first.id}`)
+      .query({ payments: 0, cents: 0 })
+    expect(stale.status).toBe(409)
+    expect(stale.body.code).toBe('WORK_PAYMENTS_CHANGED')
     expect(await getPrisma().workItemTooth.count()).toBe(3)
+    const gone = await request(app)
+      .delete(`/api/v1/works/${first.id}`)
+      .query({ payments: 1, cents: 1000 })
+    expect(gone.status).toBe(204)
+    expect(await getPrisma().payment.count({ where: { workId: first.id } })).toBe(0)
+    expect(await getPrisma().workItemTooth.count()).toBeLessThan(3)
   })
 })

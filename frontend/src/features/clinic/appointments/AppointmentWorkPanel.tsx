@@ -2,16 +2,8 @@ import { type FormEvent, useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-  Form,
-} from '@/components/forms'
+import { Field, FieldError, FieldGroup, FieldLabel, Form } from '@/components/forms'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -24,9 +16,10 @@ import { type Translate, useI18n } from '@/i18n'
 import { type FieldErrors, parseForm } from '@/lib/form'
 import { queryKeys } from '@/lib/query'
 import type { Appointment } from '@/services/appointments'
-import { addAppointmentWork, type CreateVisitInput } from '@/services/visits'
+import { addAppointmentWork } from '@/services/visits'
 import { listWorks, type Work } from '@/services/works'
 
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import {
   SidePanelBody,
   SidePanelFooter,
@@ -36,37 +29,30 @@ import {
 import { useUnsavedChanges } from '../components/useUnsavedChanges'
 import { formatTimestampDay } from '../patients/format'
 import { formatPrice } from '../settings/price'
-import { useWorkCategories } from '../settings/useWorkCategories'
 import { TeethPanelStep, type TeethRequest } from '../teeth/TeethDialog'
 import { useWorkCache } from '../works/useWorkCache'
-import { emptyItem, type ItemDraft, parseItems, workTitle } from '../works/workItems'
-import { WorkItemsField } from '../works/WorkItemsField'
+import { useWorkForm } from '../works/useWorkForm'
+import { workTitle } from '../works/workItems'
 
 type Mode = 'existing' | 'new'
-
-type FormField = 'workId' | 'items'
-
-type FormValues = { mode: Mode; workId: string }
 
 /** The most one request loads: a patient's works list for the picker (the API's page cap). */
 const PATIENT_WORKS_LIMIT = 100
 
 /** Built per language: an existing work must be chosen. */
-const formSchema = (t: Translate) =>
-  z.object({ mode: z.enum(['existing', 'new']), workId: z.string() }).superRefine((v, ctx) => {
-    if (v.mode === 'existing' && !v.workId) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['workId'],
-        message: t('appointments.works.errors.chooseWork'),
-      })
-    }
-  })
+const linkSchema = (t: Translate) =>
+  z.object({ workId: z.string().min(1, t('appointments.works.errors.chooseWork')) })
 
 type AppointmentWorkPanelProps = {
   appointment: Appointment
   /** Works already in the appointment (left out of the picker). */
   linkedIds: string[]
+  /** The visit already has its own work: a new one is a separate bill, asked for on purpose. */
+  hasOwnWork: boolean
+  /** The open appointment's works list (patched by the caller, left out of the reload). */
+  listKey: readonly unknown[]
+  /** A work was linked (`createdHere` false) or created here (true). */
+  onAdded: (work: Work, createdHere: boolean) => void
   /** Back to the appointment (Cancel, back, or once the work is added). */
   onBack: () => void
   /** Closes the whole side panel. */
@@ -75,17 +61,20 @@ type AppointmentWorkPanelProps = {
 
 /**
  * "Add work", a step of the appointment's side panel: link one of the patient's works with this
- * appointment's doctor, or create a new one (always for that doctor). Payments are taken in the
- * panel's own Payments section. A row's teeth open as a further step.
+ * appointment's doctor, or create one (always for that doctor, its items done on the
+ * appointment's day). Once the visit has its own work, creating another is a "Separate work",
+ * confirmed first. Payments are taken in the panel's own Payments section.
  */
 export function AppointmentWorkPanel({
   appointment,
   linkedIds,
+  hasOwnWork,
+  listKey,
+  onAdded,
   onBack,
   onClose,
 }: AppointmentWorkPanelProps) {
   const { t, intl, toastError } = useI18n()
-  const { categories } = useWorkCategories()
   const syncCache = useWorkCache()
   const money = (n: number) => formatPrice(n, intl)
 
@@ -102,54 +91,72 @@ export function AppointmentWorkPanel({
   })
   const candidates = (patientWorks.data?.data ?? []).filter((w) => !linkedIds.includes(w.id))
 
-  const [values, setValues] = useState<FormValues>({ mode: 'existing', workId: '' })
-  const [items, setItems] = useState<ItemDraft[]>(() => [emptyItem()])
-  const [errors, setErrors] = useState<FieldErrors<FormField>>({})
-  const [isBusy, setIsBusy] = useState(false)
+  const [mode, setMode] = useState<Mode>('existing')
+  const [workId, setWorkId] = useState('')
+  const [errors, setErrors] = useState<FieldErrors<'workId'>>({})
+  const [isLinking, setIsLinking] = useState(false)
   const [teethRequest, setTeethRequest] = useState<TeethRequest | null>(null)
-  const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) =>
-    setValues((prev) => ({ ...prev, [key]: value }))
+  /** "Separate work" was picked and waits for the confirmation. */
+  const [askSeparate, setAskSeparate] = useState(false)
 
-  // Nothing to pick: start on "New work".
+  const created = useWorkForm({
+    target: { kind: 'create' },
+    fixed: {
+      patient: { ...appointment.patient, phone: null },
+      doctor: appointment.doctor,
+    },
+    save: async (input) =>
+      (
+        await addAppointmentWork(appointment.id, {
+          newWork: { items: input.items },
+          separate: hasOwnWork,
+        })
+      ).work,
+    onSaved: (work) => {
+      onAdded(work, true)
+      syncCache(work, undefined, listKey)
+      onBack()
+    },
+    idPrefix: 'visit',
+    onPickTeeth: setTeethRequest,
+    resetKey: appointment.id,
+  })
+
+  // Nothing to pick and no work of the visit yet: start on "New work".
   const hasCandidates = candidates.length > 0
   useEffect(() => {
-    if (patientWorks.isSuccess && !hasCandidates) set('mode', 'new')
-  }, [patientWorks.isSuccess, hasCandidates])
+    if (patientWorks.isSuccess && !hasCandidates && !hasOwnWork) setMode('new')
+  }, [patientWorks.isSuccess, hasCandidates, hasOwnWork])
 
-  const isExisting = values.mode === 'existing'
-  // Anything typed or picked (the automatic switch to "New work" is not an edit).
-  const isDirty =
-    values.workId !== '' ||
-    items.length !== 1 ||
-    items[0]?.workCategoryId !== '' ||
-    (items[0]?.teeth.length ?? 0) > 0
+  const isExisting = mode === 'existing'
+  const isBusy = isLinking || created.isBusy
+  const isDirty = workId !== '' || (!isExisting && created.isDirty)
   const unsaved = useUnsavedChanges(isDirty && !isBusy)
   const back = () => (isDirty && unsaved ? unsaved.confirmDiscard(onBack) : onBack())
 
-  async function submit(event: FormEvent) {
+  function pickMode(next: Mode) {
+    // A second work of the visit is a separate bill: asked first.
+    if (next === 'new' && hasOwnWork) setAskSeparate(true)
+    else setMode(next)
+  }
+
+  async function link(event: FormEvent) {
     event.preventDefault()
-    const parsed = parseForm(formSchema(t), values)
-    const parsedItems = isExisting ? null : parseItems(items, t)
-    const itemsError = parsedItems && 'error' in parsedItems ? parsedItems.error : undefined
-    if (!parsed.success || itemsError) {
-      setErrors({ ...(parsed.success ? {} : parsed.fieldErrors), items: itemsError })
+    const parsed = parseForm(linkSchema(t), { workId })
+    if (!parsed.success) {
+      setErrors(parsed.fieldErrors)
       return
     }
     setErrors({})
-    const v = parsed.data
-    const payment = null
-    const input: CreateVisitInput =
-      parsedItems && 'items' in parsedItems
-        ? { newWork: { items: parsedItems.items }, payment }
-        : { workId: v.workId, payment }
-    setIsBusy(true)
+    setIsLinking(true)
     try {
-      const { work } = await addAppointmentWork(appointment.id, input)
-      syncCache(work)
+      const { work } = await addAppointmentWork(appointment.id, { workId: parsed.data.workId })
+      onAdded(work, false)
+      syncCache(work, undefined, listKey)
       onBack()
     } catch (error) {
       toastError(error, 'appointments.works.toast.saveFailed')
-      setIsBusy(false)
+      setIsLinking(false)
     }
   }
 
@@ -163,12 +170,14 @@ export function AppointmentWorkPanel({
     return `${workTitle(work)} · ${formatTimestampDay(work.createdAt, intl)} · ${balance}`
   }
 
+  const newLabel = hasOwnWork ? t('appointments.works.separate') : t('appointments.works.new')
+
   return (
     <>
       <SidePanelStep active={teethRequest === null}>
         <section aria-label={t('appointments.works.add')} className="flex min-h-0 flex-1 flex-col">
           <Form
-            onSubmit={(e) => void submit(e)}
+            onSubmit={(e) => (isExisting ? void link(e) : created.submit(e))}
             noValidate
             className="min-h-0 flex-1 gap-0"
             aria-label={t('appointments.works.add')}
@@ -182,24 +191,24 @@ export function AppointmentWorkPanel({
               onBack={back}
               onClose={onClose}
             >
-              <Tabs value={values.mode} onValueChange={(mode) => set('mode', mode as Mode)}>
+              <Tabs value={mode} onValueChange={(next) => pickMode(next as Mode)}>
                 <TabsList className="w-full">
                   <TabsTrigger value="existing" disabled={!hasCandidates}>
                     {t('appointments.works.existing')}
                   </TabsTrigger>
-                  <TabsTrigger value="new">{t('appointments.works.new')}</TabsTrigger>
+                  <TabsTrigger value="new">{newLabel}</TabsTrigger>
                 </TabsList>
               </Tabs>
             </SidePanelHeader>
             <SidePanelBody>
-              <FieldGroup>
-                {isExisting ? (
+              {isExisting ? (
+                <FieldGroup>
                   <Field data-invalid={Boolean(errors.workId) || undefined}>
                     <FieldLabel htmlFor="visit-work">{t('appointments.works.work')}</FieldLabel>
                     <Select
                       items={workItems}
-                      value={values.workId || null}
-                      onValueChange={(v) => set('workId', (v as string | null) ?? '')}
+                      value={workId || null}
+                      onValueChange={(v) => setWorkId((v as string | null) ?? '')}
                     >
                       <SelectTrigger
                         id="visit-work"
@@ -224,31 +233,22 @@ export function AppointmentWorkPanel({
                     </Select>
                     <FieldError>{errors.workId}</FieldError>
                   </Field>
-                ) : (
-                  <>
-                    {patientWorks.isSuccess && !hasCandidates ? (
-                      <p className="text-sm text-muted-foreground">
-                        {t('appointments.works.noOtherWorks')}
-                      </p>
-                    ) : null}
-                    <WorkItemsField
-                      id="visit-items"
-                      value={items}
-                      onChange={setItems}
-                      categories={categories}
-                      patientId={appointment.patientId}
-                      error={errors.items}
-                      onPickTeeth={setTeethRequest}
-                    />
-
-                    <Field>
-                      <FieldLabel htmlFor="visit-doctor">{t('works.doctor')}</FieldLabel>
-                      <Input id="visit-doctor" value={appointment.doctor.name} readOnly disabled />
-                      <FieldDescription>{t('appointments.works.doctorFixed')}</FieldDescription>
-                    </Field>
-                  </>
-                )}
-              </FieldGroup>
+                  {patientWorks.isSuccess && !hasCandidates ? (
+                    <p className="text-sm text-muted-foreground">
+                      {t('appointments.works.noOtherWorks')}
+                    </p>
+                  ) : null}
+                </FieldGroup>
+              ) : (
+                <>
+                  {patientWorks.isSuccess && !hasCandidates && !hasOwnWork ? (
+                    <p className="text-sm text-muted-foreground">
+                      {t('appointments.works.noOtherWorks')}
+                    </p>
+                  ) : null}
+                  {created.fields}
+                </>
+              )}
             </SidePanelBody>
             <SidePanelFooter>
               <span />
@@ -273,6 +273,17 @@ export function AppointmentWorkPanel({
           />
         </SidePanelStep>
       ) : null}
+      <ConfirmDialog
+        open={askSeparate}
+        title={t('appointments.works.separateConfirm.title')}
+        description={t('appointments.works.separateConfirm.description')}
+        confirmLabel={t('appointments.works.separateConfirm.confirm')}
+        onConfirm={() => {
+          setAskSeparate(false)
+          setMode('new')
+        }}
+        onCancel={() => setAskSeparate(false)}
+      />
     </>
   )
 }

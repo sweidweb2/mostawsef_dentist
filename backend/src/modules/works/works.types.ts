@@ -31,6 +31,7 @@ export type {
   WorkTimelineAppointment,
   WorkTimelineDay,
   WorkTimelineEvent,
+  WorkTimelineItem,
 } from '../../../../shared/src/works.js'
 export type { PatientTeeth, ToothHistoryPage } from '../../../../shared/src/works.js'
 export {

@@ -78,6 +78,15 @@ export const createWorkBodySchema = z.object(workFields)
 /** Any field; `items` replaces the whole list. */
 export const updateWorkBodySchema = createWorkBodySchema.partial().refine(...atLeastOneField)
 
+/**
+ * `DELETE /works/:id`: the payments the confirmation showed (count and net paid in cents). The
+ * delete is refused when they changed since, so nobody deletes money they weren't shown.
+ */
+export const deleteWorkQuerySchema = z.object({
+  payments: z.coerce.number().int().min(0),
+  cents: z.coerce.number().int(),
+})
+
 export const listPaymentsQuerySchema = paginationQuerySchema
 
 const notesSchema = optionalText(500)
@@ -119,6 +128,7 @@ export type PatientTeethQuery = z.infer<typeof patientTeethQuerySchema>
 export type ListWorksQuery = z.infer<typeof listWorksQuerySchema>
 export type CreateWorkBody = z.infer<typeof createWorkBodySchema>
 export type UpdateWorkBody = z.infer<typeof updateWorkBodySchema>
+export type DeleteWorkQuery = z.infer<typeof deleteWorkQuerySchema>
 export type ListPaymentsQuery = z.infer<typeof listPaymentsQuerySchema>
 export type CreatePaymentBody = z.infer<typeof createPaymentBodySchema>
 export type UpdatePaymentBody = z.infer<typeof updatePaymentBodySchema>

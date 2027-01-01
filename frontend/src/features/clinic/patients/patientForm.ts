@@ -1,4 +1,8 @@
+import { z } from 'zod'
+
+import type { Translate } from '@/i18n'
 import type { BloodType, NewPatientInput } from '@/services/appointments'
+import type { Patient } from '@/services/patients'
 
 import { toDateKey } from '../appointments/status'
 
@@ -43,3 +47,30 @@ export function toPatientInput(value: PatientFieldsState): NewPatientInput {
 /** A birth date is today at the latest (blank is fine). */
 export const isBirthDateValid = (dateOfBirth: string, now = new Date()) =>
   dateOfBirth === '' || dateOfBirth <= toDateKey(now)
+
+/** A saved patient's own fields as the form shows them (blanks for what isn't recorded). */
+export const patientFieldsOf = (patient: Patient): PatientFieldsState => ({
+  fullName: patient.fullName,
+  fileNumber: patient.fileNumber ?? '',
+  phone: patient.phone ?? '',
+  motherName: patient.motherName ?? '',
+  dateOfBirth: patient.dateOfBirth ?? '',
+  bloodType: patient.bloodType ?? '',
+})
+
+/** A patient's own fields, checked (built per language: the messages are what the form shows). */
+export const patientFieldsSchema = (t: Translate) =>
+  z.object({
+    fullName: z
+      .string()
+      .trim()
+      .min(1, t('appointments.errors.fullNameRequired'))
+      .max(120, t('appointments.errors.nameTooLong')),
+    fileNumber: z.string().trim().max(40),
+    phone: z.string().max(40, t('appointments.errors.phoneTooLong')),
+    motherName: z.string().max(120, t('appointments.errors.nameTooLong')),
+    dateOfBirth: z
+      .string()
+      .refine((v) => isBirthDateValid(v), t('appointments.errors.birthDateFuture')),
+    bloodType: z.string(),
+  })

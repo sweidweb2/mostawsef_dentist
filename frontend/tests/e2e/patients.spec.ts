@@ -57,6 +57,7 @@ const works: Work[] = [
     remaining: 40,
     balance: 'due',
     paymentCount: 1,
+    appointmentCount: 0,
     patientId: 'p1',
     doctorId: 'd1',
     patient: { id: 'p1', fullName: 'Patient 01', fileNumber: 'F-001' },
@@ -68,6 +69,7 @@ const works: Work[] = [
         workCategory: { id: 'c1', name: 'Filling' },
         chartType: null,
         teeth: [],
+        addedOn: '2026-01-01',
         price: 100,
         quantity: 1,
         amount: 100,
@@ -83,6 +85,7 @@ const works: Work[] = [
     remaining: 0,
     balance: 'settled',
     paymentCount: 1,
+    appointmentCount: 0,
     patientId: 'p1',
     doctorId: 'd1',
     patient: { id: 'p1', fullName: 'Patient 01', fileNumber: 'F-001' },
@@ -94,6 +97,7 @@ const works: Work[] = [
         workCategory: { id: 'c2', name: 'Cleaning' },
         chartType: null,
         teeth: [],
+        addedOn: '2026-01-01',
         price: 50,
         quantity: 1,
         amount: 50,
@@ -611,8 +615,8 @@ test.describe('clinic: patients', () => {
     await page.route(/\/api\/v1\/works\/w\d\/payments(\?.*)?$/, (route) =>
       route.fulfill({ json: { data: [], meta: { page: 1, limit: 20, total: 0 } } }),
     )
-    // w1: opened and done in an appointment on Dec 1 (with a payment), one more appointment to
-    // come after today (Dec 22). w2: only its opening day.
+    // w1: opened and done in an appointment on Dec 1 (with a payment), more teeth added on Dec 10,
+    // one more appointment to come after today (Dec 22). w2: only its opening day.
     const visit = (id: string, date: string, status: 'COMPLETED' | 'PENDING') => ({
       kind: 'visit',
       appointment: {
@@ -647,6 +651,19 @@ test.describe('clinic: patients', () => {
                   createdAt: '',
                   updatedAt: '',
                 },
+              },
+            ],
+          },
+          {
+            date: '2026-12-10',
+            paidToDate: 60,
+            events: [
+              {
+                kind: 'items-added',
+                items: [
+                  { workCategory: { id: 'c1', name: 'Filling' }, teeth: ['17'], isNew: false },
+                  { workCategory: { id: 'c3', name: 'Crown' }, teeth: [], isNew: true },
+                ],
               },
             ],
           },
@@ -685,16 +702,21 @@ test.describe('clinic: patients', () => {
 
     const timeline = body.getByRole('list', { name: 'Timeline of this work' })
     const days = timeline.locator(':scope > li')
-    // Newest first: the appointment still to come, "now" (where the money stands), then Dec 1
-    // with its events newest first (payment, appointment, opened).
-    await expect(days).toHaveCount(3)
+    // Newest first: the appointment still to come, "now" (where the money stands), Dec 10 with the
+    // items added that day, then Dec 1 with its events newest first (payment, appointment, opened).
+    await expect(days).toHaveCount(4)
     await expect(days.nth(0)).toHaveAttribute('data-date', '2026-12-28')
     await expect(days.nth(0)).toContainText('Upcoming')
     await expect(days.nth(0)).toContainText('Pending')
     await expect(days.nth(1)).toHaveAttribute('data-now', '')
     await expect(days.nth(1)).toContainText('Left to pay $40')
-    await expect(days.nth(2)).toHaveAttribute('data-date', '2026-12-01')
-    const events = days.nth(2).locator('[data-event]')
+    const added = days.nth(2).locator('[data-event="items-added"]')
+    await expect(days.nth(2)).toHaveAttribute('data-date', '2026-12-10')
+    await expect(added).toContainText('Items added')
+    await expect(added).toContainText('Filling · more teeth')
+    await expect(added).toContainText('Crown')
+    await expect(days.nth(3)).toHaveAttribute('data-date', '2026-12-01')
+    const events = days.nth(3).locator('[data-event]')
     await expect(events).toHaveCount(3)
     await expect(events.nth(0)).toHaveAttribute('data-event', 'PAYMENT')
     await expect(events.nth(0)).toContainText('+$60')

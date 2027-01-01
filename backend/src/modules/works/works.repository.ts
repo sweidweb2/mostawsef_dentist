@@ -44,8 +44,8 @@ export const workInclude = {
     },
     orderBy: { id: 'asc' },
   },
-  // Payment and refund rows: a fully refunded work (net paid 0) still has them.
-  _count: { select: { payments: true } },
+  // Payment and refund rows (a fully refunded work, net paid 0, still has them), and links.
+  _count: { select: { payments: true, visits: true } },
 } satisfies Prisma.WorkInclude
 
 type WorkRow = Prisma.WorkGetPayload<{ include: typeof workInclude }>
@@ -59,6 +59,7 @@ export const toWork = (row: WorkRow): Work => {
     remaining,
     balance: balanceOf(remaining),
     paymentCount: row._count.payments,
+    appointmentCount: row._count.visits,
     patientId: row.patientId,
     doctorId: row.doctorId,
     patient: row.patient,
@@ -72,6 +73,7 @@ export const toWork = (row: WorkRow): Work => {
       amount: (centsOf(item.price) * item.quantity) / 100,
       chartType: item.chartType,
       teeth: item.teeth.map((tooth) => tooth.toothCode),
+      addedOn: fromDbDate(item.addedOn),
     })),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -156,17 +158,79 @@ const itemRow = (item: StoredItem) => ({
   chartType: item.teeth.length > 0 ? item.chartType : null,
 })
 
-/** Inserts the items and their teeth (two statements, whatever the count). */
-async function createItemsTx(tx: Tx, workId: string, items: readonly StoredItem[]) {
+/**
+ * Inserts the items and their teeth, done on `day` (`YYYY-MM-DD`) — two statements, whatever the
+ * count.
+ */
+async function createItemsTx(tx: Tx, workId: string, items: readonly StoredItem[], day: string) {
+  const addedOn = toDbDate(day)
   const rows = await tx.workItem.createManyAndReturn({
-    data: items.map((item) => ({ ...itemRow(item), workId })),
+    data: items.map((item) => ({ ...itemRow(item), workId, addedOn })),
     select: { id: true, workCategoryId: true },
   })
   const idOf = new Map(rows.map((row) => [row.workCategoryId, row.id]))
   const teeth = items.flatMap((item) =>
-    item.teeth.map((toothCode) => ({ workItemId: idOf.get(item.workCategoryId)!, toothCode })),
+    item.teeth.map((toothCode) => ({
+      workItemId: idOf.get(item.workCategoryId)!,
+      toothCode,
+      addedOn,
+    })),
   )
   if (teeth.length > 0) await tx.workItemTooth.createMany({ data: teeth })
+}
+
+/**
+ * Brings the work's items to `items` in place, matched by category: removed items go (their teeth
+ * with them), kept items take the new price / quantity / chart and lose or gain teeth, new items
+ * are inserted. Rows that stay keep their `addedOn`; new items and teeth are done on `day`.
+ * A kept item is updated only when it changed — at most `MAX_WORK_ITEMS` rows, usually none.
+ */
+async function syncItemsTx(tx: Tx, workId: string, items: readonly StoredItem[], day: string) {
+  const current = await tx.workItem.findMany({
+    where: { workId },
+    select: {
+      id: true,
+      workCategoryId: true,
+      price: true,
+      quantity: true,
+      chartType: true,
+      teeth: { select: { id: true, toothCode: true } },
+    },
+  })
+  const wanted = new Map(items.map((item) => [item.workCategoryId, item]))
+  const removedIds = current.filter((row) => !wanted.has(row.workCategoryId)).map((row) => row.id)
+  if (removedIds.length > 0) await tx.workItem.deleteMany({ where: { id: { in: removedIds } } })
+
+  const addedOn = toDbDate(day)
+  const goneTeeth: string[] = []
+  const newTeeth: { workItemId: string; toothCode: string; addedOn: Date }[] = []
+  for (const row of current) {
+    const item = wanted.get(row.workCategoryId)
+    if (!item) continue
+    const next = itemRow(item)
+    const changed =
+      centsOf(row.price) !== toCents(item.price) ||
+      row.quantity !== next.quantity ||
+      row.chartType !== next.chartType
+    if (changed) {
+      await tx.workItem.update({
+        where: { id: row.id },
+        data: { price: next.price, quantity: next.quantity, chartType: next.chartType },
+      })
+    }
+    const had = new Set(row.teeth.map((tooth) => tooth.toothCode))
+    const keeps = new Set(item.teeth)
+    for (const tooth of row.teeth) if (!keeps.has(tooth.toothCode)) goneTeeth.push(tooth.id)
+    for (const toothCode of item.teeth) {
+      if (!had.has(toothCode)) newTeeth.push({ workItemId: row.id, toothCode, addedOn })
+    }
+  }
+  if (goneTeeth.length > 0) await tx.workItemTooth.deleteMany({ where: { id: { in: goneTeeth } } })
+  if (newTeeth.length > 0) await tx.workItemTooth.createMany({ data: newTeeth })
+
+  const kept = new Set(current.map((row) => row.workCategoryId))
+  const added = items.filter((item) => !kept.has(item.workCategoryId))
+  if (added.length > 0) await createItemsTx(tx, workId, added, day)
 }
 
 export type PaymentWrite =
@@ -180,8 +244,11 @@ export type PaymentWriteResult =
   | { status: 'payment-not-found' }
   | { status: 'refused'; reason: PaymentRefusal }
 
-/** Inserts a work with its items (nothing paid yet) inside the caller's transaction. */
-export async function createWorkTx(tx: Tx, input: WorkWrite): Promise<Work> {
+/**
+ * Inserts a work with its items (nothing paid yet) inside the caller's transaction. The items are
+ * done on `day` (`YYYY-MM-DD`).
+ */
+export async function createWorkTx(tx: Tx, input: WorkWrite, day: string): Promise<Work> {
   const total = itemsCents(input.items)
   const { id } = await tx.work.create({
     data: {
@@ -193,7 +260,7 @@ export async function createWorkTx(tx: Tx, input: WorkWrite): Promise<Work> {
     },
     select: { id: true },
   })
-  await createItemsTx(tx, id, input.items)
+  await createItemsTx(tx, id, input.items, day)
   return toWork(await tx.work.findUniqueOrThrow({ where: { id }, include: workInclude }))
 }
 
@@ -332,12 +399,29 @@ export async function writePaymentTx(
   return { status: 'ok', payment: payment ? toPayment(payment) : null, work: toWork(updated) }
 }
 
+/** An item as the timeline sees it: the day it was done, and each tooth's day. */
+export type TimelineItem = {
+  workCategory: { id: string; name: string }
+  addedOn: string
+  teeth: { toothCode: string; addedOn: string }[]
+}
+
 /** What a work's timeline is built from (see `buildTimeline` in the service). */
 export type TimelineSource = {
   createdAt: Date
+  /** The date of the appointment the work was created in, if any (its real opening day). */
+  openedOn: string | null
+  /** In the order they were added. */
+  items: TimelineItem[]
   /** Oldest first (as recorded). */
   payments: Payment[]
   appointments: WorkTimelineAppointment[]
+}
+
+/** What deleting a work removed with it. */
+export type DeleteResult = {
+  payments: { id: string; type: PaymentType }[]
+  appointmentIds: string[]
 }
 
 /**
@@ -355,23 +439,28 @@ export type WorksRepository = {
    * `'doctor-inactive'` when the doctor was deactivated since the service checked (looked at
    * under a share lock on the doctor, so a parallel deactivation can't slip in between).
    */
-  create: (input: WorkWrite) => Promise<Work | 'doctor-inactive'>
+  /** The items are done on `day` (`YYYY-MM-DD`). */
+  create: (input: WorkWrite, day: string) => Promise<Work | 'doctor-inactive'>
   /**
-   * `items` replaces the list and recomputes `total`, keeping `remaining = total - paid` (may go
+   * `items` brings the list to these (in place, by category: see `syncItemsTx`; new items and
+   * teeth are done on `day`) and recomputes `total`, keeping `remaining = total - paid` (may go
    * negative = refund). The patient and doctor can't change while the work is in appointments
    * or has payments. A newly chosen doctor must still be active (as in `create`).
    */
   update: (
     id: string,
     input: Partial<WorkWrite>,
+    day: string,
   ) => Promise<Work | 'not-found' | 'has-visits' | 'has-payments' | 'doctor-inactive'>
   /**
-   * Removes the work's links to appointments with it (`unlinkedAppointmentIds`); refused while
-   * it has payments.
+   * Deletes the work with its payments and its links to appointments, under its row lock.
+   * `'payments-changed'` (nothing deleted) when its payments are no longer `expected` — the count
+   * and net paid the user was shown.
    */
   delete: (
     id: string,
-  ) => Promise<{ unlinkedAppointmentIds: string[] } | 'not-found' | 'has-payments'>
+    expected: { payments: number; cents: number },
+  ) => Promise<DeleteResult | 'not-found' | 'payments-changed'>
   /** Every item of the patient that included the tooth, newest work first. */
   findToothHistory: (
     patientId: string,
@@ -447,14 +536,14 @@ export function createWorksRepository(): WorksRepository {
       }
     },
 
-    async create(input) {
+    async create(input, day) {
       return prisma.$transaction(async (tx) => {
         if (!(await lockActiveDoctor(tx, input.doctorId))) return 'doctor-inactive' as const
-        return createWorkTx(tx, input)
+        return createWorkTx(tx, input, day)
       })
     },
 
-    async update(id, input) {
+    async update(id, input, day) {
       return prisma.$transaction(async (tx) => {
         if (!(await lockWork(tx, id))) return 'not-found' as const
         const current = await tx.work.findUniqueOrThrow({
@@ -485,9 +574,7 @@ export function createWorksRepository(): WorksRepository {
           doctorId: input.doctorId,
         }
         if (input.items !== undefined) {
-          // Their teeth go with them (cascade) and are written again from the resolved items.
-          await tx.workItem.deleteMany({ where: { workId: id } })
-          await createItemsTx(tx, id, input.items)
+          await syncItemsTx(tx, id, input.items, day)
           const total = itemsCents(input.items)
           data.total = toDbMoney(total)
           data.remaining = toDbMoney(total - centsOf(current.paid))
@@ -496,19 +583,33 @@ export function createWorksRepository(): WorksRepository {
       })
     },
 
-    // Under the work's row lock (payments and links take it too): payments block the delete;
-    // links to appointments are removed with the work.
-    async delete(id) {
+    // Under the work's row lock (payments and links take it too), so what was checked is what
+    // goes. Payments are deleted explicitly (their relation stays `Restrict`: nothing else may drop
+    // money rows); items and teeth go by cascade.
+    async delete(id, expected) {
       return prisma.$transaction(async (tx) => {
         if (!(await lockWork(tx, id))) return 'not-found' as const
-        if ((await tx.payment.count({ where: { workId: id } })) > 0) return 'has-payments' as const
-        const links = await tx.visit.findMany({
-          where: { workId: id },
-          select: { appointmentId: true },
-        })
-        await tx.visit.deleteMany({ where: { workId: id } })
+        const [payments, links] = await Promise.all([
+          tx.payment.findMany({
+            where: { workId: id },
+            select: { id: true, type: true, amount: true },
+          }),
+          tx.visit.findMany({ where: { workId: id }, select: { appointmentId: true } }),
+        ])
+        const netCents = payments.reduce(
+          (sum, p) => sum + (p.type === 'REFUND' ? -centsOf(p.amount) : centsOf(p.amount)),
+          0,
+        )
+        if (payments.length !== expected.payments || netCents !== expected.cents) {
+          return 'payments-changed' as const
+        }
+        if (payments.length > 0) await tx.payment.deleteMany({ where: { workId: id } })
+        if (links.length > 0) await tx.visit.deleteMany({ where: { workId: id } })
         await tx.work.delete({ where: { id } })
-        return { unlinkedAppointmentIds: links.map((link) => link.appointmentId) }
+        return {
+          payments: payments.map((p) => ({ id: p.id, type: p.type })),
+          appointmentIds: links.map((link) => link.appointmentId),
+        }
       })
     },
 
@@ -518,6 +619,7 @@ export function createWorksRepository(): WorksRepository {
         prisma.workItemTooth.findMany({
           where,
           select: {
+            addedOn: true,
             workItem: {
               select: {
                 id: true,
@@ -533,16 +635,22 @@ export function createWorksRepository(): WorksRepository {
               },
             },
           },
-          orderBy: [{ workItem: { work: { createdAt: 'desc' } } }, { id: 'asc' }],
+          // The day the tooth was done, newest first; the work's recording time breaks ties.
+          orderBy: [
+            { addedOn: 'desc' },
+            { workItem: { work: { createdAt: 'desc' } } },
+            { id: 'asc' },
+          ],
           ...pageArgs({ page, limit }),
         }),
         prisma.workItemTooth.count({ where }),
       ])
       return {
-        items: rows.map(({ workItem: item }) => ({
+        items: rows.map(({ addedOn, workItem: item }) => ({
           workItemId: item.id,
           workId: item.work.id,
           createdAt: item.work.createdAt.toISOString(),
+          addedOn: fromDbDate(addedOn),
           // An item with teeth always has its chart (the service stores both together).
           chartType: item.chartType ?? 'ADULT',
           workCategory: item.workCategory,
@@ -571,12 +679,21 @@ export function createWorksRepository(): WorksRepository {
         where: { id: workId },
         select: {
           createdAt: true,
+          items: {
+            select: {
+              addedOn: true,
+              workCategory: { select: { id: true, name: true } },
+              teeth: { select: { toothCode: true, addedOn: true }, orderBy: { toothCode: 'asc' } },
+            },
+            orderBy: { id: 'asc' },
+          },
           payments: {
             orderBy: [{ paidAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
             take: TIMELINE_LIMIT,
           },
           visits: {
             select: {
+              createdHere: true,
               appointment: {
                 select: {
                   id: true,
@@ -595,8 +712,18 @@ export function createWorksRepository(): WorksRepository {
         },
       })
       if (!row) return null
+      const origin = row.visits.find((visit) => visit.createdHere)
       return {
         createdAt: row.createdAt,
+        openedOn: origin ? fromDbDate(origin.appointment.date) : null,
+        items: row.items.map((item) => ({
+          workCategory: item.workCategory,
+          addedOn: fromDbDate(item.addedOn),
+          teeth: item.teeth.map((tooth) => ({
+            toothCode: tooth.toothCode,
+            addedOn: fromDbDate(tooth.addedOn),
+          })),
+        })),
         payments: row.payments.map(toPayment),
         appointments: row.visits.map(({ appointment: a }) => ({
           id: a.id,

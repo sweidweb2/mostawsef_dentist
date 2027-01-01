@@ -140,6 +140,8 @@ export type ToothHistoryEntry = {
   workId: string
   /** When the work was recorded. */
   createdAt: string
+  /** Wall-clock `YYYY-MM-DD` the tooth was done (the list's order, newest first). */
+  addedOn: string
   chartType: ChartType
   workCategory: { id: string; name: string }
   doctor: { id: string; name: string }

@@ -8,8 +8,13 @@ import { useI18n } from '@/i18n'
 type FormActionsProps = {
   /** Edit mode: "Save" instead of "Create". */
   isEdit: boolean
-  /** Shows the two-step delete button (asks once, then deletes). */
+  /** Shows the delete button: it asks once ("Confirm delete"), then calls this. */
   onDelete?: () => void
+  /**
+   * The caller asks with its own confirmation (a dialog that says what goes): Delete calls
+   * `onDelete` at once instead of turning into "Confirm delete".
+   */
+  confirmsDelete?: boolean
   onCancel: () => void
   /** Disables the buttons while a save or delete runs. */
   isBusy?: boolean
@@ -24,6 +29,7 @@ type FormActionsProps = {
 export function FormActions({
   isEdit,
   onDelete,
+  confirmsDelete = false,
   onCancel,
   isBusy,
   cancelDisabled,
@@ -40,7 +46,12 @@ export function FormActions({
             {t('common.confirmDelete')}
           </Button>
         ) : (
-          <Button type="button" variant="ghost" onClick={() => setConfirmDelete(true)}>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={isBusy}
+            onClick={() => (confirmsDelete ? onDelete() : setConfirmDelete(true))}
+          >
             <Trash2 aria-hidden />
             {t('common.delete')}
           </Button>

@@ -29,10 +29,23 @@ const visit = (id: string, date: string, startTime: string): WorkTimelineAppoint
 // Local noon: the same clinic day whatever the test machine's time zone.
 const OPENED = new Date(2026, 11, 20, 12, 0)
 
+/** Opened on its creation day, with one item done that day. */
+const EMPTY = {
+  createdAt: OPENED,
+  openedOn: null,
+  items: [
+    {
+      workCategory: { id: 'c1', name: 'Filling' },
+      addedOn: '2026-12-20',
+      teeth: [{ toothCode: '16', addedOn: '2026-12-20' }],
+    },
+  ],
+}
+
 describe('buildTimeline', () => {
   it('groups by day, oldest first, with the net paid by the end of each day', () => {
     const source: TimelineSource = {
-      createdAt: OPENED,
+      ...EMPTY,
       payments: [
         payment('p1', '2026-12-20', 40),
         payment('p2', '2026-12-22', 80),
@@ -53,7 +66,7 @@ describe('buildTimeline', () => {
 
   it('orders a day: opened, appointments by start time, payments as recorded', () => {
     const { days } = buildTimeline('w1', {
-      createdAt: OPENED,
+      ...EMPTY,
       payments: [payment('p2', '2026-12-20', 5), payment('p1', '2026-12-20', 5)],
       appointments: [visit('late', '2026-12-20', '15:00'), visit('early', '2026-12-20', '08:30')],
     })
@@ -65,15 +78,70 @@ describe('buildTimeline', () => {
   })
 
   it('a work with nothing else has only its opening day', () => {
-    const { days } = buildTimeline('w1', { createdAt: OPENED, payments: [], appointments: [] })
+    const { days } = buildTimeline('w1', { ...EMPTY, payments: [], appointments: [] })
     expect(days).toEqual([
       { date: '2026-12-20', events: [{ kind: 'opened', at: OPENED.toISOString() }], paidToDate: 0 },
     ])
   })
 
+  it('shows items and teeth done after the opening day on their own days', () => {
+    const { days } = buildTimeline('w1', {
+      ...EMPTY,
+      items: [
+        {
+          workCategory: { id: 'c1', name: 'Filling' },
+          addedOn: '2026-12-20',
+          // 16 came with the item; 17 was added to it later.
+          teeth: [
+            { toothCode: '16', addedOn: '2026-12-20' },
+            { toothCode: '17', addedOn: '2026-12-24' },
+          ],
+        },
+        {
+          workCategory: { id: 'c2', name: 'Crown' },
+          addedOn: '2026-12-24',
+          teeth: [{ toothCode: '26', addedOn: '2026-12-24' }],
+        },
+        { workCategory: { id: 'c3', name: 'Cleaning' }, addedOn: '2026-12-26', teeth: [] },
+      ],
+      payments: [payment('p1', '2026-12-24', 10)],
+      appointments: [visit('a2', '2026-12-24', '09:00')],
+    })
+    expect(days.map((d) => [d.date, d.events.map((e) => e.kind)])).toEqual([
+      ['2026-12-20', ['opened']],
+      ['2026-12-24', ['items-added', 'visit', 'payment']],
+      ['2026-12-26', ['items-added']],
+    ])
+    expect(days[1]!.events[0]).toEqual({
+      kind: 'items-added',
+      items: [
+        { workCategory: { id: 'c1', name: 'Filling' }, teeth: ['17'], isNew: false },
+        { workCategory: { id: 'c2', name: 'Crown' }, teeth: ['26'], isNew: true },
+      ],
+    })
+    expect(days[2]!.events[0]).toEqual({
+      kind: 'items-added',
+      items: [{ workCategory: { id: 'c3', name: 'Cleaning' }, teeth: [], isNew: true }],
+    })
+  })
+
+  it('opens on the day of the appointment it was created in, not the day it was typed in', () => {
+    // Entered on the 22nd for the appointment of the 20th.
+    const { days } = buildTimeline('w1', {
+      createdAt: new Date(2026, 11, 22, 9, 0),
+      openedOn: '2026-12-20',
+      items: [{ workCategory: { id: 'c1', name: 'Filling' }, addedOn: '2026-12-20', teeth: [] }],
+      payments: [],
+      appointments: [visit('a1', '2026-12-20', '10:00')],
+    })
+    expect(days.map((d) => [d.date, d.events.map((e) => e.kind)])).toEqual([
+      ['2026-12-20', ['opened', 'visit']],
+    ])
+  })
+
   it('sums money in cents (no float drift)', () => {
     const { days } = buildTimeline('w1', {
-      createdAt: OPENED,
+      ...EMPTY,
       payments: [payment('a', '2026-12-20', 0.1), payment('b', '2026-12-20', 0.2)],
       appointments: [],
     })
@@ -87,7 +155,7 @@ describe('works service: timeline', () => {
 
   it('answers the built timeline', async () => {
     const result = await service(async () => ({
-      createdAt: OPENED,
+      ...EMPTY,
       payments: [],
       appointments: [],
     })).timeline('w1')

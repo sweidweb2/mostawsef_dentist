@@ -4,9 +4,9 @@ import { apiRequest } from './api'
 import { withId } from './url'
 
 export type {
+  AppointmentWork,
   AppointmentWorks,
   CreateVisitInput,
-  VisitPaymentInput,
   VisitResult,
 } from '@shared/visits'
 export { MAX_VISITS_PER_APPOINTMENT, visitRefusal } from '@shared/visits'
@@ -18,7 +18,10 @@ export function listAppointmentWorks(appointmentId: string, signal?: AbortSignal
   return apiRequest<AppointmentWorks>(visitsUrl(appointmentId), { signal })
 }
 
-/** Links an existing work, or creates one for the appointment's patient; optional payment. */
+/**
+ * Links an existing work, or creates the appointment's own work (a second one only with
+ * `separate`). Payments are recorded on the work itself.
+ */
 export function addAppointmentWork(appointmentId: string, input: CreateVisitInput) {
   return apiRequest<VisitResult>(visitsUrl(appointmentId), {
     method: 'POST',

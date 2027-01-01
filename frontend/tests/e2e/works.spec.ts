@@ -86,6 +86,7 @@ function workOf(
     remaining,
     balance: balanceOf(remaining),
     paymentCount,
+    appointmentCount: 0,
     patientId: patient,
     doctorId: doctor.id,
     patient: {
@@ -102,6 +103,7 @@ function workOf(
         workCategory: { id: category.id, name: category.name },
         chartType: null,
         teeth: [],
+        addedOn: '2026-01-01',
         price: item.price,
         quantity: item.quantity,
         amount: itemsTotal([item]),
@@ -509,10 +511,13 @@ test.describe('clinic: works on the patient page', () => {
     await expect(page.getByText(/refunds already given back need this payment/)).toBeVisible()
     await expect(payments.getByRole('listitem')).toHaveCount(2)
 
-    // Its payment rows, not its net paid, keep it from being deleted.
+    // Deleting it would take its payment rows with it (not its net paid): the confirmation says so.
     await body(page).getByRole('button', { name: 'Edit work' }).click()
     const edit = page.getByRole('dialog', { name: 'Edit work' })
-    await expect(edit.getByRole('button', { name: 'Delete' })).toHaveCount(0)
+    await edit.getByRole('button', { name: 'Delete' }).click()
+    const deleting = page.getByRole('alertdialog', { name: 'Delete this work?' })
+    await expect(deleting).toContainText('Its payments are deleted too: 2')
+    await deleting.getByRole('button', { name: 'Cancel' }).click()
     await edit.getByRole('button', { name: 'Cancel' }).click()
 
     // Deleting the refund (a mistake) brings the refund due back.
@@ -556,8 +561,8 @@ test.describe('clinic: works on the patient page', () => {
     const edit = page.getByRole('dialog', { name: 'Edit work' })
     await edit.locator('#work-items-0-price').fill('20')
     await expect(edit).toContainText('The difference becomes a refund')
-    // A work with payments can't be deleted.
-    await expect(edit.getByRole('button', { name: 'Delete' })).toHaveCount(0)
+    // A work with payments can be deleted too (after a confirmation that says what goes).
+    await expect(edit.getByRole('button', { name: 'Delete' })).toBeVisible()
     await edit.getByRole('button', { name: 'Save' }).click()
     // Money was taken: the new total and what it leaves are shown before saving.
     const confirm = page.getByRole('alertdialog', { name: 'Change the total of a paid work?' })

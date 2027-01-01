@@ -5,6 +5,7 @@ import type { WorksController } from './works.controller.js'
 import {
   createPaymentBodySchema,
   createWorkBodySchema,
+  deleteWorkQuerySchema,
   listPaymentsQuerySchema,
   listWorksQuerySchema,
   patientTeethQuerySchema,
@@ -38,7 +39,11 @@ export function createWorksRoutes(controller: WorksController): Router {
     validate({ params: workIdParamsSchema, body: updateWorkBodySchema }),
     controller.update,
   )
-  router.delete('/:id', validate({ params: workIdParamsSchema }), controller.remove)
+  router.delete(
+    '/:id',
+    validate({ params: workIdParamsSchema, query: deleteWorkQuerySchema }),
+    controller.remove,
+  )
 
   router.get('/:id/timeline', validate({ params: workIdParamsSchema }), controller.timeline)
   router.get(

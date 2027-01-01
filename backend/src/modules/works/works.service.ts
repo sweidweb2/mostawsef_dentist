@@ -18,6 +18,7 @@ import type {
 import type {
   CreatePaymentBody,
   CreateWorkBody,
+  DeleteWorkQuery,
   ListPaymentsQuery,
   ListWorksQuery,
   PatientTeethQuery,
@@ -42,6 +43,7 @@ import {
   type WorkTimeline,
   type WorkTimelineDay,
   type WorkTimelineEvent,
+  type WorkTimelineItem,
 } from './works.types.js'
 
 export type WorksService = {
@@ -49,7 +51,8 @@ export type WorksService = {
   getById: (id: string) => Promise<Work>
   create: (input: CreateWorkBody) => Promise<Work>
   update: (id: string, input: UpdateWorkBody) => Promise<Work>
-  remove: (id: string) => Promise<void>
+  /** Deletes the work with its payments and links, if its payments are still what was shown. */
+  remove: (id: string, expected: DeleteWorkQuery) => Promise<void>
   /** What happened to the work, day by day (see `buildTimeline`). */
   timeline: (workId: string) => Promise<WorkTimeline>
   listPayments: (workId: string, query: ListPaymentsQuery) => Promise<PaymentsPage>
@@ -99,18 +102,53 @@ export function resolveItems(
 const workNotFound = () => notFound('Work not found', 'WORK_NOT_FOUND')
 
 /**
- * A work's timeline: one day per date something happened — the work opened (its creation day, on
- * the clinic's clock), each appointment it was done in, each payment or refund. Within a day:
- * opened first, then the appointments by start time, then the money as recorded. Each day also
- * carries the net paid by its end, so the money's progress reads along the timeline. Items carry
- * no date of their own (a work's items are its plan), so they belong to the "opened" event.
+ * Items (or teeth) done after the opening day, by day. An item added on its own day lists the
+ * teeth it came with; teeth added to it later show on their own days.
+ */
+function itemsAddedByDay(source: TimelineSource, openedOn: string) {
+  const byDay = new Map<string, WorkTimelineItem[]>()
+  const add = (day: string, item: WorkTimelineItem) =>
+    byDay.set(day, [...(byDay.get(day) ?? []), item])
+  for (const item of source.items) {
+    const teethByDay = new Map<string, string[]>()
+    for (const tooth of item.teeth) {
+      const day = tooth.addedOn < item.addedOn ? item.addedOn : tooth.addedOn
+      teethByDay.set(day, [...(teethByDay.get(day) ?? []), tooth.toothCode])
+    }
+    if (item.addedOn > openedOn) {
+      add(item.addedOn, {
+        workCategory: item.workCategory,
+        teeth: teethByDay.get(item.addedOn) ?? [],
+        isNew: true,
+      })
+    }
+    for (const [day, teeth] of teethByDay) {
+      if (day > openedOn && day !== item.addedOn) {
+        add(day, { workCategory: item.workCategory, teeth, isNew: false })
+      }
+    }
+  }
+  return byDay
+}
+
+/**
+ * A work's timeline: one day per date something happened. The work opened on the day of the
+ * appointment it was created in (else its creation day, on the clinic's clock), with its first
+ * items. Items and teeth done on a later day, each appointment it was done in, and each payment or
+ * refund show on their own days. Within a day: opened first, then items added, then the
+ * appointments by start time, then the money as recorded. Each day also carries the net paid by
+ * its end, so the money's progress reads along the timeline.
  */
 export function buildTimeline(workId: string, source: TimelineSource): WorkTimeline {
   const byDate = new Map<string, WorkTimelineEvent[]>()
   const add = (date: string, event: WorkTimelineEvent) =>
     byDate.set(date, [...(byDate.get(date) ?? []), event])
 
-  add(toDateKey(source.createdAt), { kind: 'opened', at: source.createdAt.toISOString() })
+  const openedOn = source.openedOn ?? toDateKey(source.createdAt)
+  add(openedOn, { kind: 'opened', at: source.createdAt.toISOString() })
+  for (const [day, items] of itemsAddedByDay(source, openedOn)) {
+    add(day, { kind: 'items-added', items })
+  }
   const appointments = [...source.appointments].sort(
     (a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime),
   )
@@ -250,7 +288,8 @@ export function createWorksService(
 
     async create(input) {
       const items = (await assertRefs(input))!
-      const created = await repository.create({ ...input, items })
+      // Recorded outside an appointment: done today (the clinic's day).
+      const created = await repository.create({ ...input, items }, toDateKey(now()))
       if (created === 'doctor-inactive') throw inactiveDoctor()
       await audit(ActivityActions.WORK_CREATE, 'work', created.id)
       return created
@@ -258,7 +297,8 @@ export function createWorksService(
 
     async update(id, input) {
       const items = await assertRefs(input, id)
-      const updated = await repository.update(id, { ...input, items })
+      // New items and teeth are done today; kept ones keep their day.
+      const updated = await repository.update(id, { ...input, items }, toDateKey(now()))
       if (updated === 'not-found') throw workNotFound()
       if (updated === 'has-visits') throw hasVisits()
       if (updated === 'doctor-inactive') throw inactiveDoctor()
@@ -272,23 +312,37 @@ export function createWorksService(
       return updated
     },
 
-    async remove(id) {
-      const result = await repository.delete(id)
+    async remove(id, expected) {
+      const result = await repository.delete(id, expected)
       if (result === 'not-found') throw workNotFound()
-      if (result === 'has-payments') {
-        throw conflict('This work has payments. Delete its payments first.', 'WORK_HAS_PAYMENTS')
+      if (result === 'payments-changed') {
+        throw conflict(
+          "This work's payments changed since you opened it. Check them and delete again.",
+          'WORK_PAYMENTS_CHANGED',
+        )
       }
-      // Each removed link is logged like an unlink from the appointment (visits module).
-      await recordAll(
-        activity,
-        result.unlinkedAppointmentIds.map((appointmentId) => ({
+      // Each deleted payment and removed link is logged like its own delete, with the reason —
+      // ids and types only, never amounts (payment data).
+      await recordAll(activity, [
+        ...result.payments.map((payment) => ({
+          action: ActivityActions.PAYMENT_DELETE,
+          entity: 'payment',
+          entityId: payment.id,
+          meta: { workId: id, type: payment.type, reason: 'work-deleted' },
+        })),
+        ...result.appointmentIds.map((appointmentId) => ({
           action: ActivityActions.VISIT_DELETE,
           entity: 'appointment',
           entityId: appointmentId,
           meta: { workId: id, reason: 'work-deleted' },
         })),
-      )
-      await audit(ActivityActions.WORK_DELETE, 'work', id)
+      ])
+      await activity?.record({
+        action: ActivityActions.WORK_DELETE,
+        entity: 'work',
+        entityId: id,
+        meta: { payments: result.payments.length, appointments: result.appointmentIds.length },
+      })
     },
 
     async toothHistory(query) {

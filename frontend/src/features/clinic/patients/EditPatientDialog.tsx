@@ -1,6 +1,5 @@
 import { type FormEvent, useEffect, useId, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { z } from 'zod'
 
 import {
   Field,
@@ -18,7 +17,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Switch } from '@/components/ui/switch'
-import { type Translate, useI18n } from '@/i18n'
+import { useI18n } from '@/i18n'
 import { type FieldErrors, parseForm } from '@/lib/form'
 import { queryKeys } from '@/lib/query'
 import { type Patient, updatePatient } from '@/services/patients'
@@ -26,35 +25,14 @@ import { type Patient, updatePatient } from '@/services/patients'
 import { FormDialogFooter } from '../components/FormDialogFooter'
 import { useDialogAction } from '../hooks/useDialogAction'
 import { PatientFields } from './PatientFields'
-import { isBirthDateValid, type PatientFieldsState, toPatientInput } from './patientForm'
-
-/** Built per language: the messages are what the form shows. */
-const formSchema = (t: Translate) =>
-  z.object({
-    fullName: z
-      .string()
-      .trim()
-      .min(1, t('appointments.errors.fullNameRequired'))
-      .max(120, t('appointments.errors.nameTooLong')),
-    fileNumber: z.string().trim().max(40),
-    phone: z.string().max(40, t('appointments.errors.phoneTooLong')),
-    motherName: z.string().max(120, t('appointments.errors.nameTooLong')),
-    dateOfBirth: z
-      .string()
-      .refine((v) => isBirthDateValid(v), t('appointments.errors.birthDateFuture')),
-    bloodType: z.string(),
-  })
+import {
+  patientFieldsOf,
+  patientFieldsSchema,
+  type PatientFieldsState,
+  toPatientInput,
+} from './patientForm'
 
 type FormField = 'fullName' | 'fileNumber' | 'dateOfBirth'
-
-const toState = (patient: Patient): PatientFieldsState => ({
-  fullName: patient.fullName,
-  fileNumber: patient.fileNumber ?? '',
-  phone: patient.phone ?? '',
-  motherName: patient.motherName ?? '',
-  dateOfBirth: patient.dateOfBirth ?? '',
-  bloodType: patient.bloodType ?? '',
-})
 
 type EditPatientDialogProps = {
   /** The patient to correct; null = closed. */
@@ -76,7 +54,7 @@ export function EditPatientDialog({ patient, onClose }: EditPatientDialogProps) 
   const activeId = useId()
 
   useEffect(() => {
-    setForm(patient ? toState(patient) : null)
+    setForm(patient ? patientFieldsOf(patient) : null)
     setIsActive(patient?.isActive ?? true)
     setErrors({})
   }, [patient])
@@ -89,7 +67,7 @@ export function EditPatientDialog({ patient, onClose }: EditPatientDialogProps) 
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!patient || !form) return
-    const parsed = parseForm(formSchema(t), form)
+    const parsed = parseForm(patientFieldsSchema(t), form)
     if (!parsed.success) {
       setErrors(parsed.fieldErrors)
       return

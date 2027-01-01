@@ -363,6 +363,9 @@ model WorkItem {
   quantity       Int
   /// The chart its teeth were picked on; null when it has none.
   chartType      ChartType?
+  /// The day the item was done: the appointment's date when added from one, else the clinic's
+  /// day. Kept while the item stays on the work (edits update items in place).
+  addedOn        DateTime        @db.Date
   work           Work            @relation(fields: [workId], references: [id], onDelete: Cascade)
   workCategory   WorkCategory    @relation(fields: [workCategoryId], references: [id], onDelete: Restrict)
   teeth          WorkItemTooth[]
@@ -377,6 +380,8 @@ model WorkItemTooth {
   id         String   @id @default(cuid())
   workItemId String
   toothCode  String
+  /// The day this tooth was added to the item (same rule as `WorkItem.addedOn`).
+  addedOn    DateTime @db.Date
   workItem   WorkItem @relation(fields: [workItemId], references: [id], onDelete: Cascade)
 
   @@unique([workItemId, toothCode])
@@ -441,13 +446,16 @@ model DoctorSettlement {
 
 // =============================================================================
 // visits — Visit (which works were done in which appointment; a plain link table)
-// Deleting an appointment drops its links; a work with links can't be deleted (unlink first).
+// Deleting an appointment drops its links; deleting a work removes its links (and payments).
 // The service keeps both sides on the same patient.
 // =============================================================================
 
 model Visit {
   appointmentId String
   workId        String
+  /// The work was created in this appointment (not an existing work linked to it). An appointment
+  /// creates at most one work unless the user asks for a separate one.
+  createdHere   Boolean     @default(false)
   appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
   work          Work        @relation(fields: [workId], references: [id], onDelete: Restrict)
 

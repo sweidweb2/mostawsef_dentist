@@ -58,6 +58,7 @@ function workOf(
       amount: itemsTotal([{ price: item.price, quantity: resolved.quantity }]),
       chartType: resolved.chartType,
       teeth: resolved.teeth,
+      addedOn: '2026-01-01',
     })
   }
   const total = itemsTotal(stored)
@@ -69,6 +70,7 @@ function workOf(
     remaining,
     balance: balanceOf(remaining),
     paymentCount: paid > 0 ? 1 : 0,
+    appointmentCount: 0,
     patientId,
     doctorId: doctor.id,
     patient: {
@@ -196,6 +198,7 @@ async function mockApi(page: Page) {
             workItemId: i.id,
             workId: w.id,
             createdAt: w.createdAt,
+            addedOn: w.createdAt.slice(0, 10),
             chartType: i.chartType,
             workCategory: { id: i.workCategory.id, name: i.workCategory.name },
             doctor: w.doctor,

@@ -317,6 +317,24 @@ describe.skipIf(!hasDb)('accounting API (integration)', () => {
       expect(details.body.total).toBe(200)
     })
 
+    it('a settled day shows as changed when a work is deleted with its payments', async () => {
+      const work = await workWith(500, [{ amount: 200, paidAt: '2025-04-10' }])
+      const saved = await settle({ day: '2025-04-10', doctorId, lab: 0, doctorPercent: 45 })
+      expect(saved.status).toBe(201)
+
+      const deleted = await request(app)
+        .delete(`/api/v1/works/${work}`)
+        .query({ payments: 1, cents: 20000 })
+      expect(deleted.status).toBe(204)
+
+      // The settlement stays, as saved, and reads as changed — also with its work gone.
+      const details = await request(app).get(`/api/v1/accounting/settlements/${saved.body.id}`)
+      expect(details.status).toBe(200)
+      expect(details.body).toMatchObject({ isChanged: true, total: 200 })
+      const list = await request(app).get('/api/v1/accounting/settlements?period=2025-04-10')
+      expect(list.body.rows.data[0].isChanged).toBe(true)
+    })
+
     it('refuses a day with nothing to settle, a lab above the total, or an unknown doctor', async () => {
       // No payments.
       expect(

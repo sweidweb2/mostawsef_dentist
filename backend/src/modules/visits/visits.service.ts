@@ -1,13 +1,11 @@
 import { conflict, notFound, validationError } from '../../errors/app-error.js'
 import { ActivityActions, type ActivityLogger } from '../activity-logs/index.js'
-import { PAYMENT_REFUSALS, resolveItems, TEETH_REFUSALS } from '../works/index.js'
+import { resolveItems, TEETH_REFUSALS } from '../works/index.js'
 import type { LinkResult, VisitPlan, VisitsRepository } from './visits.repository.js'
 import type { CreateVisitBody } from './visits.schema.js'
 import {
   type AppointmentWorks,
   MAX_VISITS_PER_APPOINTMENT,
-  paymentChangeRefusal,
-  toDateKey,
   type VisitRefusal,
   visitRefusal,
   type VisitResult,
@@ -49,14 +47,17 @@ function finish(result: LinkResult): Extract<LinkResult, { status: 'ok' }> {
       throw validationError("This work is another doctor's", { field: 'workId' })
     case 'already-linked':
       throw conflict('This work is already in this appointment', 'VISIT_EXISTS')
+    case 'work-exists':
+      throw conflict(
+        'This appointment already has its own work. Add the items to it, or create a separate work.',
+        'VISIT_WORK_EXISTS',
+      )
     case 'category-not-found':
       throw validationError('Work category not found', { field: 'newWork.items' })
     case 'category-inactive':
       throw validationError('This work category is inactive', { field: 'newWork.items' })
     case 'teeth-refused':
       throw validationError(TEETH_REFUSALS[result.reason], { field: 'newWork.items' })
-    case 'payment-refused':
-      throw conflict(...PAYMENT_REFUSALS[result.reason])
   }
 }
 
@@ -64,8 +65,6 @@ export function createVisitsService(
   repository: VisitsRepository,
   /** Activity engine (omitted in unit tests). Ids only, never amounts or patient data. */
   activity?: ActivityLogger,
-  /** Clock for "payment date can't be in the future" (the clinic's local day). */
-  now: () => Date = () => new Date(),
 ): VisitsService {
   return {
     async list(appointmentId) {
@@ -75,36 +74,24 @@ export function createVisitsService(
     },
 
     async create(appointmentId, input) {
-      if (input.payment && input.payment.paidAt > toDateKey(now())) {
-        throw validationError('Payment date cannot be in the future', { field: 'payment.paidAt' })
-      }
       const plan: VisitPlan = input.newWork
-        ? { kind: 'new', work: input.newWork, payment: input.payment }
-        : { kind: 'existing', workId: input.workId!, payment: input.payment }
+        ? { kind: 'new', work: input.newWork, separate: input.separate }
+        : { kind: 'existing', workId: input.workId! }
 
-      const { work, createdWork, paymentId } = finish(
+      const { work } = finish(
         await repository.link(appointmentId, plan, {
           visit: visitRefusal,
-          payment: paymentChangeRefusal,
           // A new work: no saved teeth to keep.
           items: (items) => resolveItems(items, null),
         }),
       )
 
-      if (createdWork) {
+      if (work.createdHere) {
         await activity?.record({
           action: ActivityActions.WORK_CREATE,
           entity: 'work',
           entityId: work.id,
-          meta: { appointmentId },
-        })
-      }
-      if (paymentId) {
-        await activity?.record({
-          action: ActivityActions.PAYMENT_CREATE,
-          entity: 'payment',
-          entityId: paymentId,
-          meta: { workId: work.id, type: 'PAYMENT', appointmentId },
+          meta: { appointmentId, separate: plan.kind === 'new' && plan.separate },
         })
       }
       await activity?.record({

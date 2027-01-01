@@ -3,14 +3,12 @@ import {
   type FormEvent,
   memo,
   type ReactNode,
-  useCallback,
   useEffect,
   useMemo,
   useState,
 } from 'react'
 import { Radio } from '@base-ui/react/radio'
 import { RadioGroup } from '@base-ui/react/radio-group'
-import { useQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
 import { CalendarClock, ClipboardList, HandCoins, Search, User, UserPlus } from 'lucide-react'
 import { z } from 'zod'
@@ -36,15 +34,12 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { type Translate, useI18n } from '@/i18n'
 import { type FieldErrors, parseForm } from '@/lib/form'
-import { queryKeys } from '@/lib/query'
 import type {
   AppointmentStatus,
   DoctorOption,
   NewPatientInput,
   PatientOption,
 } from '@/services/appointments'
-import { listAppointmentWorks } from '@/services/visits'
-import { listWorks, type Work } from '@/services/works'
 
 import { FormActions } from '../components/FormDialogFooter'
 import {
@@ -64,13 +59,14 @@ import {
   type PatientFieldsState,
   toPatientInput,
 } from '../patients/patientForm'
-import { AppointmentPayments, AppointmentPaymentStep } from './AppointmentPayments'
-import { AppointmentWorkPanel } from './AppointmentWorkPanel'
+import { AppointmentPayments } from './AppointmentPayments'
 import { AppointmentWorks } from './AppointmentWorks'
+import { AppointmentWorkSteps } from './AppointmentWorkSteps'
 import { PatientInfoFields } from './PatientInfoFields'
 import { PatientPicker } from './PatientPicker'
 import { allowedStatuses, STATUS_META, statusForSlot } from './status'
 import type { CalendarAppointment } from './useAppointments'
+import { useAppointmentSteps, useAppointmentWorks } from './useAppointmentWorks'
 
 /** What the form submits (validated); the page turns it into an optimistic mutation. */
 export type AppointmentFormValues = {
@@ -236,13 +232,9 @@ type AppointmentFormProps = {
   lockDoctor?: boolean
 }
 
-/** Typing in the form re-renders it; the works list and the add-work step skip it. */
+/** Typing in the form re-renders it; the works and payments sections skip it. */
 const MemoAppointmentWorks = memo(AppointmentWorks)
-const MemoAppointmentWorkPanel = memo(AppointmentWorkPanel)
 const MemoAppointmentPayments = memo(AppointmentPayments)
-
-/** The patient's owing works loaded at once (more are counted, paid from the patient's page). */
-const DUE_WORKS_LIMIT = 50
 
 /**
  * Create / view-and-edit / delete an appointment in the calendar's side panel. A saved
@@ -276,9 +268,6 @@ export function AppointmentForm({
   const [baseline, setBaseline] = useState<FormState>(() => initialState(state))
   const [form, setForm] = useState<FormState>(baseline)
   const [errors, setErrors] = useState<FieldErrors<FormField>>({})
-  const [isAddingWork, setIsAddingWork] = useState(false)
-  /** The work whose payment step is open. */
-  const [payingWork, setPayingWork] = useState<Work | null>(null)
   /** The section shown: the patient first (the slot came from the calendar). */
   const [section, setSection] = useState<Section>('patient')
   /** Just submitted: the next copy of the appointment (optimistic, then the server's) is shown. */
@@ -301,37 +290,14 @@ export function AppointmentForm({
 
   useUnsavedChanges(isDirty)
 
-  // Works of a saved appointment (the page only edits appointments the server has given an id).
-  const visits = useQuery({
-    queryKey: queryKeys.visits.list(appointment?.id ?? ''),
-    queryFn: ({ signal }) => listAppointmentWorks(appointment!.id, signal),
-    enabled: appointment !== null,
-  })
-  const linkedWorks = useMemo(() => visits.data?.works ?? [], [visits.data])
-  const linkedIds = useMemo(() => linkedWorks.map((w) => w.id), [linkedWorks])
-  const openWorkPanel = useCallback(() => setIsAddingWork(true), [])
-  const closeWorkPanel = useCallback(() => setIsAddingWork(false), [])
+  // Works of a saved appointment (the page only edits appointments the server has given an id),
+  // and the steps the panel opens over the form (add, edit, pay).
+  const works = useAppointmentWorks(appointment?.id ?? null)
+  const steps = useAppointmentSteps()
   // Linked works belong to this patient and doctor: changing either waits until they're removed.
-  const hasWorks = linkedWorks.length > 0
-
-  // The patient's works with money left to pay (any doctor): the Payments section. Any payment or
-  // work write reloads it (useWorkCache), so a fully paid patient locks the section's icon.
-  const dueParams = {
-    page: 1,
-    limit: DUE_WORKS_LIMIT,
-    patientId: appointment?.patientId ?? '',
-    balance: 'due' as const,
-  }
-  const dueWorks = useQuery({
-    queryKey: queryKeys.works.list(dueParams),
-    queryFn: ({ signal }) => listWorks(dueParams, signal),
-    enabled: appointment !== null,
-  })
-  const owingWorks = useMemo(() => dueWorks.data?.data ?? [], [dueWorks.data])
-  const moreOwing = Math.max(0, (dueWorks.data?.meta.total ?? 0) - owingWorks.length)
-  const nothingDue = dueWorks.isSuccess && owingWorks.length === 0
-  const openPayment = useCallback((work: Work) => setPayingWork(work), [])
-  const closePayment = useCallback(() => setPayingWork(null), [])
+  const hasWorks = works.works.length > 0
+  // Nothing left to pay on the appointment's works: the Payments icon locks.
+  const nothingDue = !works.isPending && works.owing.length === 0
 
   const statusOptions = useMemo(
     () => (form.date && form.endTime ? allowedStatuses(form, new Date()) : []),
@@ -426,7 +392,7 @@ export function AppointmentForm({
             id: 'payments' as const,
             label: t('appointments.payments.title'),
             icon: HandCoins,
-            disabled: section !== 'payments' && (nothingDue || !dueWorks.isSuccess),
+            disabled: section !== 'payments' && (nothingDue || works.isPending),
             disabledHint: nothingDue ? t('appointments.payments.none') : undefined,
           },
         ]
@@ -477,7 +443,7 @@ export function AppointmentForm({
 
   return (
     <>
-      <SidePanelStep active={!isAddingWork && payingWork === null}>
+      <SidePanelStep active={steps.step.kind === 'form'}>
         {/* The form, and the section icons along the panel's outer (right) edge in both languages. */}
         <div className="flex min-h-0 flex-1 rtl:flex-row-reverse">
           <Form
@@ -695,22 +661,24 @@ export function AppointmentForm({
               {appointment ? (
                 <MemoAppointmentWorks
                   appointment={appointment}
-                  works={linkedWorks}
-                  isLoading={visits.isPending}
-                  isAdding={isAddingWork}
-                  onAdd={openWorkPanel}
+                  works={works.works}
+                  ownWork={works.ownWork}
+                  isLoading={works.isPending}
+                  onAdd={steps.openAdd}
+                  onEdit={steps.openEdit}
+                  onRemoved={works.remove}
+                  listKey={works.key}
                   active={section === 'works'}
                   panelId={sectionId('works')}
                 />
               ) : null}
               {appointment ? (
                 <MemoAppointmentPayments
-                  works={owingWorks}
-                  more={moreOwing}
-                  isLoading={dueWorks.isPending}
+                  works={works.owing}
+                  isLoading={works.isPending}
                   active={section === 'payments'}
                   panelId={sectionId('payments')}
-                  onRecord={openPayment}
+                  onRecord={steps.openPay}
                 />
               ) : null}
             </SidePanelBody>
@@ -732,20 +700,18 @@ export function AppointmentForm({
         </div>
       </SidePanelStep>
 
-      {appointment && isAddingWork ? (
-        <SidePanelStep>
-          <MemoAppointmentWorkPanel
-            appointment={appointment}
-            linkedIds={linkedIds}
-            onBack={closeWorkPanel}
-            onClose={onClose}
-          />
-        </SidePanelStep>
-      ) : null}
-      {appointment && payingWork ? (
-        <SidePanelStep>
-          <AppointmentPaymentStep work={payingWork} onBack={closePayment} onClose={onClose} />
-        </SidePanelStep>
+      {appointment ? (
+        <AppointmentWorkSteps
+          step={steps.step}
+          appointment={appointment}
+          works={works.works}
+          ownWork={works.ownWork}
+          listKey={works.key}
+          upsert={works.upsert}
+          remove={works.remove}
+          onBack={steps.back}
+          onClose={onClose}
+        />
       ) : null}
     </>
   )

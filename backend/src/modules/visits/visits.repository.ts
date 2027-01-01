@@ -7,66 +7,58 @@ import {
   toWork,
   type Tx,
   workInclude,
-  writePaymentTx,
 } from '../works/index.js'
 import type {
   AppointmentStatus,
+  AppointmentWork,
   ItemTeethRefusal,
-  PaymentChange,
-  PaymentRefusal,
-  VisitPaymentInput,
   VisitRefusal,
-  Work,
   WorkItemInput,
 } from './visits.types.js'
 
-/** What one save does: link an existing work or create one, plus an optional payment. */
+/** What one save does: link an existing work, or create one in the appointment. */
 export type VisitPlan =
-  | { kind: 'existing'; workId: string; payment: VisitPaymentInput | null }
+  | { kind: 'existing'; workId: string }
   | {
       kind: 'new'
       work: { items: WorkItemInput[] }
-      payment: VisitPaymentInput | null
+      /** A second work created here, on purpose (a separate bill). */
+      separate: boolean
     }
 
 export type LinkResult =
-  | { status: 'ok'; work: Work; createdWork: boolean; paymentId: string | null }
+  | { status: 'ok'; work: AppointmentWork }
   | { status: 'appointment-not-found' }
   | { status: 'refused'; reason: VisitRefusal }
   | { status: 'work-not-found' }
   | { status: 'work-other-patient' }
   | { status: 'work-other-doctor' }
   | { status: 'already-linked' }
+  | { status: 'work-exists' }
   | { status: 'category-not-found' }
   | { status: 'category-inactive' }
   | { status: 'teeth-refused'; reason: ItemTeethRefusal }
-  | { status: 'payment-refused'; reason: PaymentRefusal }
 
 /** The business rules the repository applies inside the transaction (from the service). */
 export type LinkRules = {
   visit: (appointment: { status: AppointmentStatus; visitCount: number }) => VisitRefusal | null
-  payment: (change: PaymentChange) => PaymentRefusal | null
   /** The new work's items as they will be stored (teeth checked), or why they are refused. */
   items: (items: readonly WorkItemInput[]) => StoredItem[] | ItemTeethRefusal
 }
 
 export type VisitsRepository = {
   /** The appointment's works, oldest first; null when the appointment doesn't exist. */
-  listWorks: (appointmentId: string) => Promise<Work[] | null>
+  listWorks: (appointmentId: string) => Promise<AppointmentWork[] | null>
   /**
-   * One transaction: the new work (if any), its payment (if any) and the link — all or nothing.
-   * A new work gets the appointment's patient and doctor; a linked one must already have them.
+   * One transaction: the new work (if any) and the link — all or nothing. A new work gets the
+   * appointment's patient and doctor, and its items are done on the appointment's date; a linked
+   * one must already have them. An appointment creates one work of its own unless `separate`.
    * The appointment's row (and a linked work's row) stays locked meanwhile, so a parallel
    * patient/doctor change or link waits.
    */
   link: (appointmentId: string, plan: VisitPlan, rules: LinkRules) => Promise<LinkResult>
   /** false when the link doesn't exist. */
   unlink: (appointmentId: string, workId: string) => Promise<boolean>
-}
-
-/** Thrown inside the transaction to roll back what it already wrote; caught right outside. */
-class Rollback {
-  constructor(readonly result: LinkResult) {}
 }
 
 async function linkTx(
@@ -77,11 +69,13 @@ async function linkTx(
 ): Promise<LinkResult> {
   const appointment = await lockAppointment(tx, appointmentId)
   if (!appointment) return { status: 'appointment-not-found' }
-  const visitCount = await tx.visit.count({ where: { appointmentId } })
+  const [visitCount, createdHere] = await Promise.all([
+    tx.visit.count({ where: { appointmentId } }),
+    plan.kind === 'new' ? tx.visit.count({ where: { appointmentId, createdHere: true } }) : 0,
+  ])
   const refusal = rules.visit({ status: appointment.status, visitCount })
   if (refusal) return { status: 'refused', reason: refusal }
 
-  let work: Work
   if (plan.kind === 'existing') {
     // Locked like a work edit, so a parallel patient/doctor change of the work waits (and then
     // sees this link) instead of moving it away from the appointment's people.
@@ -92,43 +86,37 @@ async function linkTx(
     if (row.doctorId !== appointment.doctorId) return { status: 'work-other-doctor' }
     const linked = await tx.visit.count({ where: { appointmentId, workId: plan.workId } })
     if (linked > 0) return { status: 'already-linked' }
-    work = toWork(row)
-  } else {
-    const categoryIds = [...new Set(plan.work.items.map((item) => item.workCategoryId))]
-    const categories = await tx.workCategory.findMany({
-      where: { id: { in: categoryIds } },
-      select: { id: true, isActive: true },
-    })
-    if (categories.length < categoryIds.length) return { status: 'category-not-found' }
-    if (categories.some((c) => !c.isActive)) return { status: 'category-inactive' }
-    const items = rules.items(plan.work.items)
-    if (typeof items === 'string') return { status: 'teeth-refused', reason: items }
-    work = await createWorkTx(tx, {
-      items,
-      patientId: appointment.patientId,
-      doctorId: appointment.doctorId,
-    })
-  }
-
-  let paymentId: string | null = null
-  if (plan.payment) {
-    const written = await writePaymentTx(
-      tx,
-      work.id,
-      { kind: 'create', input: { ...plan.payment, type: 'PAYMENT' } },
-      rules.payment,
-    )
-    // A refused payment must not leave the new work behind.
-    if (written.status === 'refused') {
-      throw new Rollback({ status: 'payment-refused', reason: written.reason })
+    await tx.visit.create({ data: { appointmentId, workId: plan.workId } })
+    // Read before the link was written: count it.
+    const linkedWork = toWork(row)
+    return {
+      status: 'ok',
+      work: {
+        ...linkedWork,
+        appointmentCount: linkedWork.appointmentCount + 1,
+        createdHere: false,
+      },
     }
-    if (written.status !== 'ok') throw new Rollback({ status: 'work-not-found' })
-    work = written.work
-    paymentId = written.payment?.id ?? null
   }
 
-  await tx.visit.create({ data: { appointmentId, workId: work.id } })
-  return { status: 'ok', work, createdWork: plan.kind === 'new', paymentId }
+  // The visit's own work exists: more items go on it, unless a separate bill was asked for.
+  if (createdHere > 0 && !plan.separate) return { status: 'work-exists' }
+  const categoryIds = [...new Set(plan.work.items.map((item) => item.workCategoryId))]
+  const categories = await tx.workCategory.findMany({
+    where: { id: { in: categoryIds } },
+    select: { id: true, isActive: true },
+  })
+  if (categories.length < categoryIds.length) return { status: 'category-not-found' }
+  if (categories.some((c) => !c.isActive)) return { status: 'category-inactive' }
+  const items = rules.items(plan.work.items)
+  if (typeof items === 'string') return { status: 'teeth-refused', reason: items }
+  const work = await createWorkTx(
+    tx,
+    { items, patientId: appointment.patientId, doctorId: appointment.doctorId },
+    appointment.date,
+  )
+  await tx.visit.create({ data: { appointmentId, workId: work.id, createdHere: true } })
+  return { status: 'ok', work: { ...work, appointmentCount: 1, createdHere: true } }
 }
 
 export function createVisitsRepository(): VisitsRepository {
@@ -136,21 +124,22 @@ export function createVisitsRepository(): VisitsRepository {
     async listWorks(appointmentId) {
       const [exists, rows] = await Promise.all([
         prisma.appointment.count({ where: { id: appointmentId } }),
-        prisma.work.findMany({
-          where: { visits: { some: { appointmentId } } },
-          include: workInclude,
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        prisma.visit.findMany({
+          where: { appointmentId },
+          select: { createdHere: true, work: { include: workInclude } },
+          orderBy: [{ work: { createdAt: 'asc' } }, { work: { id: 'asc' } }],
           // Bounded by MAX_VISITS_PER_APPOINTMENT (checked on every link).
         }),
       ])
-      return exists > 0 ? rows.map(toWork) : null
+      return exists > 0
+        ? rows.map((row) => ({ ...toWork(row.work), createdHere: row.createdHere }))
+        : null
     },
 
     async link(appointmentId, plan, rules) {
       try {
         return await prisma.$transaction((tx) => linkTx(tx, appointmentId, plan, rules))
       } catch (error) {
-        if (error instanceof Rollback) return error.result
         // The same link saved in parallel (the appointment lock makes this very unlikely).
         if (hasPrismaCode(error, PrismaErrorCodes.UNIQUE)) return { status: 'already-linked' }
         throw error

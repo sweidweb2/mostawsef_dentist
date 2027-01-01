@@ -15,7 +15,7 @@ import type { Patient } from '@/services/patients'
 import { getPatientTeeth, listToothHistory } from '@/services/works'
 
 import { patientWorkPath } from '../paths'
-import { formatTimestampDay } from '../patients/format'
+import { formatDateKey } from '../patients/format'
 import { ToothChart } from './ToothChart'
 import { toothName } from './toothNames'
 
@@ -113,7 +113,7 @@ function ToothHistory({ patientId, tooth }: { patientId: string; tooth: string }
                 >
                   <span className="font-medium">{entry.workCategory.name}</span>
                   <span className="text-muted-foreground">
-                    {entry.doctor.name} · {formatTimestampDay(entry.createdAt, intl)}
+                    {entry.doctor.name} · {formatDateKey(entry.addedOn, intl)}
                   </span>
                 </Link>
               </li>

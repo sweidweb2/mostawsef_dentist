@@ -1,16 +1,18 @@
-import type {
-  PatientTeeth,
-  PaymentInput,
-  PaymentResult,
-  PaymentsPage,
-  PaymentUpdate,
-  ToothHistoryPage,
-  Work,
-  WorkBalance,
-  WorkInput,
-  WorkSort,
-  WorksPage,
-  WorkTimeline,
+import {
+  type DeleteWorkQuery,
+  type PatientTeeth,
+  type PaymentInput,
+  type PaymentResult,
+  type PaymentsPage,
+  type PaymentUpdate,
+  toCents,
+  type ToothHistoryPage,
+  type Work,
+  type WorkBalance,
+  type WorkInput,
+  type WorkSort,
+  type WorksPage,
+  type WorkTimeline,
 } from '@shared/works'
 
 import { apiRequest } from './api'
@@ -37,6 +39,7 @@ export type {
   WorkTimelineAppointment,
   WorkTimelineDay,
   WorkTimelineEvent,
+  WorkTimelineItem,
 } from '@shared/works'
 export {
   balanceOf,
@@ -86,8 +89,13 @@ export function updateWork(id: string, input: Partial<WorkInput>) {
   return apiRequest<Work>(workUrl(id), { method: 'PATCH', body: JSON.stringify(input) })
 }
 
-export function deleteWork(id: string) {
-  return apiRequest<void>(workUrl(id), { method: 'DELETE' })
+/**
+ * Deletes the work with its payments and its links to appointments. `shown` is what the
+ * confirmation showed: the API refuses (`WORK_PAYMENTS_CHANGED`) when the payments changed since.
+ */
+export function deleteWork(id: string, shown: { paymentCount: number; paid: number }) {
+  const query: DeleteWorkQuery = { payments: shown.paymentCount, cents: toCents(shown.paid) }
+  return apiRequest<void>(`${workUrl(id)}?${toQueryString(query)}`, { method: 'DELETE' })
 }
 
 /** The patient's teeth that have any treatment recorded. */

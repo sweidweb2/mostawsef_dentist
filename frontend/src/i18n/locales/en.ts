@@ -404,6 +404,8 @@ export const en = {
       label: 'Timeline of this work',
       opened: 'Work opened',
       openedBy: 'By {doctor} · total {total}',
+      itemsAdded: 'Items added',
+      moreTeeth: '{name} · more teeth',
       appointment: 'Appointment',
       payment: 'Payment received',
       refund: 'Refund given',
@@ -450,7 +452,16 @@ export const en = {
       confirm: 'Save the new total',
     },
     hasPayments:
-      "A work with payments can't be deleted or moved to another patient or doctor. Delete its payments first.",
+      'A work with payments stays with its patient and doctor. Deleting it deletes its payments too.',
+    fixedPeople: 'For {patient} · {doctor}',
+    deleteConfirm: {
+      title: 'Delete this work?',
+      intro: 'The work, its items and its teeth are deleted for good.',
+      payments: 'Its payments are deleted too: {count} · {amount} received',
+      appointments: 'It is removed from its appointments: {count}',
+      settled: 'Days already settled with the doctor will show as changed.',
+      confirm: 'Delete work',
+    },
     details: 'Work details',
     openPatient: 'Open patient',
     notFound: 'Work not found',
@@ -694,6 +705,16 @@ export const en = {
       limit: 'This appointment has the most works allowed.',
       patientLocked: 'Remove the works first to change the patient.',
       doctorLocked: 'Remove the works first to change the doctor.',
+      own: "This visit's work",
+      edit: 'Edit {name}',
+      addItems: "Add items to this visit's work",
+      separate: 'Separate work',
+      separateConfirm: {
+        title: 'Create a separate work?',
+        description:
+          "This appointment already has its own work. A separate work is a separate bill, with its own total and payments. Usually the items go on the visit's work instead.",
+        confirm: 'Create a separate work',
+      },
       errors: {
         chooseWork: 'Choose a work',
       },
@@ -705,13 +726,12 @@ export const en = {
     },
     payments: {
       title: 'Payments',
-      none: 'Nothing left to pay.',
+      none: "Nothing left to pay on this appointment's works.",
       summary: 'Works left to pay: {count} · {amount} in all',
       left: '{amount} left of {total}',
       record: 'Record payment',
       recordFor: 'Record a payment for {name}',
       stepDescription: '{name} · {amount} left to pay',
-      more: 'More works to pay on the patient’s page: {count}',
     },
     toast: {
       loadFailed: 'Could not load appointments',

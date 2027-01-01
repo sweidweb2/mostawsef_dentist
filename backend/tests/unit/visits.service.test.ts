@@ -7,11 +7,10 @@ import type {
   VisitsRepository,
 } from '../../src/modules/visits/visits.repository.js'
 import { createVisitsService } from '../../src/modules/visits/visits.service.js'
-import type { Work } from '../../src/modules/works/works.types.js'
+import type { AppointmentWork } from '../../src/modules/visits/visits.types.js'
 
-const NOW = new Date(2026, 11, 22, 10, 0) // local 2026-12-22
-
-const work = { id: 'w1', total: 100, paid: 0, remaining: 100 } as Work
+const work = { id: 'w1', total: 100, paid: 0, remaining: 100, createdHere: true } as AppointmentWork
+const linked = { ...work, id: 'w2', createdHere: false }
 
 function fakeRepository(result: LinkResult) {
   const plans: VisitPlan[] = []
@@ -36,51 +35,41 @@ async function expectAppError(promise: Promise<unknown>, status: number, code?: 
   if (code) expect((error as AppError).code).toBe(code)
 }
 
-const ok: LinkResult = { status: 'ok', work, createdWork: true, paymentId: 'p1' }
+const created: LinkResult = { status: 'ok', work }
+const items = [{ workCategoryId: 'c1', price: 100, quantity: 1 }]
 
 describe('visits service', () => {
   it('lists the appointment works, 404 for an unknown appointment', async () => {
-    const service = createVisitsService(fakeRepository(ok).repo)
+    const service = createVisitsService(fakeRepository(created).repo)
     expect(await service.list('a1')).toEqual({ appointmentId: 'a1', works: [work] })
     await expectAppError(service.list('nope'), 404, 'APPOINTMENT_NOT_FOUND')
   })
 
-  it('plans a new work or a link, and records work, payment and visit activity (ids only)', async () => {
-    const record = vi.fn(async (_event: { action: string }) => {})
-    const { repo, plans } = fakeRepository(ok)
-    const service = createVisitsService(repo, { record }, () => NOW)
-    const payment = { amount: 10, paidAt: '2026-12-22', notes: null }
+  it('plans a new work (separate only when asked) and records work and visit activity', async () => {
+    const record = vi.fn(async (_event: { action: string; meta?: unknown }) => {})
+    const { repo, plans } = fakeRepository(created)
+    const service = createVisitsService(repo, { record })
 
-    await service.create('a1', {
-      newWork: { items: [{ workCategoryId: 'c1', price: 100, quantity: 1 }] },
-      payment,
-    })
-    expect(plans[0]).toEqual({
-      kind: 'new',
-      work: { items: [{ workCategoryId: 'c1', price: 100, quantity: 1 }] },
-      payment,
-    })
+    await service.create('a1', { newWork: { items }, separate: false })
+    expect(plans[0]).toEqual({ kind: 'new', work: { items }, separate: false })
     expect(record.mock.calls.map(([event]) => event.action)).toEqual([
       'work.create',
-      'payment.create',
       'visit.create',
     ])
 
-    await service.create('a1', { workId: 'w1', payment: null })
-    expect(plans[1]).toEqual({ kind: 'existing', workId: 'w1', payment: null })
+    await service.create('a1', { newWork: { items }, separate: true })
+    expect(plans[1]).toEqual({ kind: 'new', work: { items }, separate: true })
+    expect(record.mock.calls[2]![0].meta).toEqual({ appointmentId: 'a1', separate: true })
   })
 
-  it('refuses a payment dated in the future before touching the database', async () => {
-    const { repo, plans } = fakeRepository(ok)
-    const service = createVisitsService(repo, undefined, () => NOW)
-    await expectAppError(
-      service.create('a1', {
-        workId: 'w1',
-        payment: { amount: 1, paidAt: '2026-12-23', notes: null },
-      }),
-      400,
-    )
-    expect(plans).toHaveLength(0)
+  it('links an existing work without recording a new one', async () => {
+    const record = vi.fn(async (_event: { action: string }) => {})
+    const { repo, plans } = fakeRepository({ status: 'ok', work: linked })
+    const service = createVisitsService(repo, { record })
+
+    expect(await service.create('a1', { workId: 'w2', separate: false })).toEqual({ work: linked })
+    expect(plans[0]).toEqual({ kind: 'existing', workId: 'w2' })
+    expect(record.mock.calls.map(([event]) => event.action)).toEqual(['visit.create'])
   })
 
   it.each<[LinkResult, number, string | undefined]>([
@@ -91,15 +80,16 @@ describe('visits service', () => {
     [{ status: 'work-other-patient' }, 400, undefined],
     [{ status: 'work-other-doctor' }, 400, undefined],
     [{ status: 'already-linked' }, 409, 'VISIT_EXISTS'],
+    [{ status: 'work-exists' }, 409, 'VISIT_WORK_EXISTS'],
     [{ status: 'category-not-found' }, 400, undefined],
-    [{ status: 'payment-refused', reason: 'exceeds-remaining' }, 409, 'PAYMENT_EXCEEDS_REMAINING'],
+    [{ status: 'teeth-refused', reason: 'duplicate' }, 400, undefined],
   ])('maps %o to HTTP %i', async (result, status, code) => {
     const service = createVisitsService(fakeRepository(result).repo)
-    await expectAppError(service.create('a1', { workId: 'w1', payment: null }), status, code)
+    await expectAppError(service.create('a1', { workId: 'w1', separate: false }), status, code)
   })
 
   it('unlinks, 404 when the link does not exist', async () => {
-    const service = createVisitsService(fakeRepository(ok).repo)
+    const service = createVisitsService(fakeRepository(created).repo)
     await service.remove('a1', 'w1')
     await expectAppError(service.remove('a1', 'w2'), 404, 'VISIT_NOT_FOUND')
   })

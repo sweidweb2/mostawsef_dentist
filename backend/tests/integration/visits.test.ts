@@ -18,7 +18,6 @@ const dayKey = (offsetDays: number) => {
 describe.skipIf(!hasDb)('appointment visits API (integration)', () => {
   const config = loadTestConfig({ DATABASE_URL: process.env.DATABASE_URL })
   const app = createApp({ config })
-  const today = dayKey(0)
   const yesterday = dayKey(-1)
   let patientId = ''
   let otherPatientId = ''
@@ -88,49 +87,76 @@ describe.skipIf(!hasDb)('appointment visits API (integration)', () => {
     await disconnectPrisma()
   })
 
-  it('links an existing work with a payment and lists it', async () => {
+  it('links an existing work and lists it as linked (not created here)', async () => {
     const workId = await newWork()
-    const res = await request(app)
-      .post(visits())
-      .send({ workId, payment: { amount: 40, paidAt: today } })
+    const res = await request(app).post(visits()).send({ workId })
     expect(res.status).toBe(201)
-    expect(res.body.work).toMatchObject({ id: workId, paid: 40, remaining: 60 })
+    expect(res.body.work).toMatchObject({ id: workId, createdHere: false, appointmentCount: 1 })
 
     const list = await request(app).get(visits())
     expect(list.status).toBe(200)
-    expect(list.body.works.map((w: { id: string }) => w.id)).toEqual([workId])
+    expect(
+      list.body.works.map((w: { id: string; createdHere: boolean }) => [w.id, w.createdHere]),
+    ).toEqual([[workId, false]])
   })
 
-  it('creates a new work for the appointment patient and doctor, with its first payment', async () => {
+  it("creates the appointment's own work, its items done on the appointment's day", async () => {
     const res = await request(app)
       .post(visits())
-      .send({
-        newWork: { items: [item(125, 2)] },
-        payment: { amount: 50, paidAt: today, notes: 'cash' },
-      })
+      .send({ newWork: { items: [item(125, 2)] } })
     expect(res.status).toBe(201)
     expect(res.body.work).toMatchObject({
       patientId,
       doctorId,
       total: 250,
-      paid: 50,
-      remaining: 200,
+      paid: 0,
+      remaining: 250,
+      createdHere: true,
     })
-    expect(await getPrisma().payment.count({ where: { workId: res.body.work.id } })).toBe(1)
+    // The appointment was yesterday: that is the day the items were done, not today.
+    expect(res.body.work.items[0].addedOn).toBe(yesterday)
+    const visit = await getPrisma().visit.findFirstOrThrow({ where: { appointmentId } })
+    expect(visit.createdHere).toBe(true)
   })
 
-  it('rolls everything back when the payment is refused', async () => {
-    const res = await request(app)
+  it('creates one work per appointment, a second only when asked as separate', async () => {
+    const first = await request(app)
       .post(visits())
-      .send({
-        newWork: { items: [item(100)] },
-        payment: { amount: 150, paidAt: today },
-      })
-    expect(res.status).toBe(409)
-    expect(res.body.code).toBe('PAYMENT_EXCEEDS_REMAINING')
-    const prisma = getPrisma()
-    expect(await prisma.work.count()).toBe(0)
-    expect(await prisma.visit.count()).toBe(0)
+      .send({ newWork: { items: [item(100)] } })
+    expect(first.status).toBe(201)
+
+    const second = await request(app)
+      .post(visits())
+      .send({ newWork: { items: [item(50)] } })
+    expect(second.status).toBe(409)
+    expect(second.body.code).toBe('VISIT_WORK_EXISTS')
+    expect(await getPrisma().work.count()).toBe(1)
+
+    const separate = await request(app)
+      .post(visits())
+      .send({ newWork: { items: [item(50)] }, separate: true })
+    expect(separate.status).toBe(201)
+    expect(separate.body.work.createdHere).toBe(true)
+
+    // Linking existing works stays open.
+    expect(
+      (
+        await request(app)
+          .post(visits())
+          .send({ workId: await newWork() })
+      ).status,
+    ).toBe(201)
+
+    // Unlinking the visit's own works frees the appointment to create one again.
+    await request(app).delete(`${visits()}/${first.body.work.id}`)
+    await request(app).delete(`${visits()}/${separate.body.work.id}`)
+    expect(
+      (
+        await request(app)
+          .post(visits())
+          .send({ newWork: { items: [item(10)] } })
+      ).status,
+    ).toBe(201)
   })
 
   it('refuses duplicates, other patients or doctors, closed appointments and bad bodies', async () => {
@@ -161,11 +187,6 @@ describe.skipIf(!hasDb)('appointment visits API (integration)', () => {
       .send({ workId, newWork: { items: [item(1)] } })
     expect(both.status).toBe(400)
 
-    const future = await request(app)
-      .post(visits())
-      .send({ workId: await newWork(), payment: { amount: 1, paidAt: dayKey(2) } })
-    expect(future.status).toBe(400)
-
     expect((await request(app).get(visits('missing'))).status).toBe(404)
   })
 
@@ -175,7 +196,10 @@ describe.skipIf(!hasDb)('appointment visits API (integration)', () => {
     await request(app).post(visits()).send({ workId })
     await request(app).post(visits(other)).send({ workId })
 
-    expect((await request(app).delete(`/api/v1/works/${workId}`)).status).toBe(204)
+    expect(
+      (await request(app).delete(`/api/v1/works/${workId}`).query({ payments: 0, cents: 0 }))
+        .status,
+    ).toBe(204)
     expect((await request(app).get(visits())).body.works).toEqual([])
     expect((await request(app).get(visits(other))).body.works).toEqual([])
     // The appointments themselves stay.

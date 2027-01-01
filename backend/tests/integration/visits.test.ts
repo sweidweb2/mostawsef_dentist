@@ -379,4 +379,189 @@ describe.skipIf(!hasDb)('appointment visits API (integration)', () => {
       .send({ doctorId: otherDoctorId })
     expect(free.status).toBe(200)
   })
+
+  /** The work's items as stored: category → day done, and each tooth's day. */
+  const itemDays = async (workId: string) => {
+    const rows = await getPrisma().workItem.findMany({
+      where: { workId },
+      select: { workCategoryId: true, addedOn: true, teeth: { select: { addedOn: true } } },
+    })
+    const iso = (d: Date) => d.toISOString().slice(0, 10)
+    return Object.fromEntries(
+      rows.map((r) => [r.workCategoryId, [iso(r.addedOn), ...r.teeth.map((t) => iso(t.addedOn))]]),
+    )
+  }
+
+  it("items added from an appointment's panel are done on the appointment's day", async () => {
+    const created = await request(app)
+      .post(visits())
+      .send({ newWork: { items: [item(100)] } })
+    const workId = created.body.work.id as string
+    const crown = (await getPrisma().workCategory.create({ data: { name: 'Crown', price: 50 } })).id
+    const items = [item(100), { workCategoryId: crown, price: 50, quantity: 1 }]
+
+    const res = await request(app).patch(`/api/v1/works/${workId}`).send({ items, appointmentId })
+    expect(res.status).toBe(200)
+    expect(await itemDays(workId)).toEqual({ [categoryId]: [yesterday], [crown]: [yesterday] })
+
+    // Only an appointment the work is in.
+    const other = await newAppointment('COMPLETED', ['11:00', '11:30'])
+    const unlinked = await request(app)
+      .patch(`/api/v1/works/${workId}`)
+      .send({ items, appointmentId: other })
+    expect(unlinked.status).toBe(400)
+    // Alone it is not a change.
+    const alone = await request(app).patch(`/api/v1/works/${workId}`).send({ appointmentId })
+    expect(alone.status).toBe(400)
+  })
+
+  it("moving an appointment moves the day of the items done in it, and of no one else's", async () => {
+    const created = await request(app)
+      .post(visits())
+      .send({
+        newWork: {
+          items: [{ ...item(100), chartType: 'ADULT', teeth: ['16'] }],
+        },
+      })
+    const ownWork = created.body.work.id as string
+    // Recorded today on the patient page, then linked: its items stay today's unless on the old day.
+    const linkedWork = await newWork()
+    expect((await request(app).post(visits()).send({ workId: linkedWork })).status).toBe(201)
+
+    const earlier = dayKey(-3)
+    const moved = await request(app)
+      .patch(`/api/v1/appointments/${appointmentId}`)
+      .send({ date: earlier })
+    expect(moved.status).toBe(200)
+    expect(await itemDays(ownWork)).toEqual({ [categoryId]: [earlier, earlier] })
+    expect(await itemDays(linkedWork)).toEqual({ [categoryId]: [dayKey(0)] })
+
+    const timeline = await request(app).get(`/api/v1/works/${ownWork}/timeline`)
+    expect(timeline.body.days.map((d: { date: string }) => d.date)).toEqual([earlier])
+  })
+
+  it("a refunded work's total can't rise above what stays paid", async () => {
+    const workId = await newWork()
+    const pay = (body: Record<string, unknown>) =>
+      request(app).post(`/api/v1/works/${workId}/payments`).send(body)
+    expect((await pay({ amount: 100, paidAt: yesterday })).status).toBe(201)
+    // Lowered to 60: 40 is owed back, and given back.
+    const patch = (price: number) =>
+      request(app)
+        .patch(`/api/v1/works/${workId}`)
+        .send({ items: [item(price)] })
+    expect((await patch(60)).status).toBe(200)
+    expect((await pay({ type: 'REFUND', amount: 40, paidAt: yesterday })).status).toBe(201)
+
+    const raised = await patch(90)
+    expect(raised.status).toBe(409)
+    expect(raised.body.code).toBe('WORK_TOTAL_ABOVE_REFUNDED')
+    // Lowering (or keeping) still works.
+    expect((await patch(50)).status).toBe(200)
+    // Back up to what stays paid (60) is fine; above it is not.
+    expect((await patch(60)).status).toBe(200)
+    expect((await patch(61)).status).toBe(409)
+  })
+
+  it("counts a doctor's items in the month they were done, not when the work was recorded", async () => {
+    const longAgo = dayKey(-40)
+    const res = await request(app).post('/api/v1/appointments').send({
+      patientId,
+      doctorId,
+      date: longAgo,
+      startTime: '10:00',
+      endTime: '10:30',
+      status: 'COMPLETED',
+    })
+    const created = await request(app)
+      .post(visits(res.body.id))
+      .send({ newWork: { items: [item(100, 3)] } })
+    expect(created.status).toBe(201)
+
+    const stats = (month: string) =>
+      request(app).get(`/api/v1/doctors/${doctorId}/work-stats`).query({ month })
+    const then = await stats(longAgo.slice(0, 7))
+    expect(then.body.data).toEqual([
+      { workCategoryId: categoryId, name: 'Filling', quantity: 3, works: 1 },
+    ])
+    expect((await stats(dayKey(0).slice(0, 7))).body.data).toEqual([])
+  })
+
+  it(`rows restored from a backup older than "addedOn" get their work's day`, async () => {
+    const prisma = getPrisma()
+    const workId = await newWork()
+    const work = await prisma.work.findUniqueOrThrow({ where: { id: workId } })
+    const crown = (await prisma.workCategory.create({ data: { name: 'Crown', price: 50 } })).id
+    // As a restore writes them: only the columns the old backup had.
+    await prisma.$executeRaw`
+      INSERT INTO "work_items" ("id", "workId", "workCategoryId", "price", "quantity", "chartType")
+      VALUES ('restored-item', ${workId}, ${crown}, 50, 1, 'ADULT')`
+    await prisma.$executeRaw`
+      INSERT INTO "work_item_teeth" ("id", "workItemId", "toothCode")
+      VALUES ('restored-tooth', 'restored-item', '16')`
+    const [expected] = await prisma.$queryRaw<{ day: string }[]>`
+      SELECT to_char((${work.createdAt}::timestamp AT TIME ZONE 'UTC')::date, 'YYYY-MM-DD') AS day`
+    expect((await itemDays(workId))[crown]).toEqual([expected!.day, expected!.day])
+  })
+
+  it('an inactive patient gets no new works or upcoming appointments; deactivation waits for them', async () => {
+    const tomorrow = dayKey(1)
+    const upcoming = await request(app).post('/api/v1/appointments').send({
+      patientId,
+      doctorId,
+      date: tomorrow,
+      startTime: '09:00',
+      endTime: '09:30',
+    })
+    expect(upcoming.status).toBe(201)
+
+    // A cancelled upcoming one doesn't block the deactivation…
+    const cancelled = await request(app).post('/api/v1/appointments').send({
+      patientId,
+      doctorId,
+      date: tomorrow,
+      startTime: '12:00',
+      endTime: '12:30',
+      status: 'CANCELLED',
+    })
+    expect(cancelled.status).toBe(201)
+
+    const deactivate = () =>
+      request(app).patch(`/api/v1/patients/${patientId}`).send({ isActive: false })
+    const refused = await deactivate()
+    expect(refused.status).toBe(409)
+    expect(refused.body.code).toBe('PATIENT_HAS_UPCOMING')
+
+    expect((await request(app).delete(`/api/v1/appointments/${upcoming.body.id}`)).status).toBe(204)
+    expect((await deactivate()).status).toBe(200)
+
+    const work = await request(app)
+      .post('/api/v1/works')
+      .send({ patientId, doctorId, items: [item(100)] })
+    expect(work.status).toBe(400)
+    const booked = await request(app).post('/api/v1/appointments').send({
+      patientId,
+      doctorId,
+      date: tomorrow,
+      startTime: '10:00',
+      endTime: '10:30',
+    })
+    expect(booked.status).toBe(400)
+    // What took place stays recordable: yesterday's appointment still gets its work.
+    const recorded = await request(app)
+      .post(visits())
+      .send({ newWork: { items: [item(100)] } })
+    expect(recorded.status).toBe(201)
+    // …but it can't be made pending again while they are inactive.
+    const reopened = await request(app)
+      .patch(`/api/v1/appointments/${cancelled.body.id}`)
+      .send({ status: 'PENDING' })
+    expect(reopened.status).toBe(400)
+    expect(reopened.body.message).toBe('This patient is inactive')
+    // Their old appointment can't be moved to a later time either.
+    const later = await request(app)
+      .patch(`/api/v1/appointments/${appointmentId}`)
+      .send({ date: tomorrow })
+    expect(later.status).toBe(400)
+  })
 })

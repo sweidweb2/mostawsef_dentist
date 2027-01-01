@@ -578,13 +578,36 @@ test.describe('clinic: accounting', () => {
       expect(api.settlements.created).toHaveLength(0)
     })
 
-    test('a day with nothing to settle says so', async ({ page }) => {
+    test('a day with more refunded than received settles negatively, without a lab', async ({
+      page,
+    }) => {
+      const api = await mockAccountingApi(page)
+      await mockDoctors(page, DOCTORS)
+      await page.clock.setFixedTime(NOW)
+      // Dr. Rami only had a refund: his net is −$20, and he gives back his 45%.
+      await page.goto('/clinic/accounting/2026-12-22?doctor=d2')
+      await expect(panel(page).locator('[data-notice="refund-day"]')).toContainText(
+        'More refunded than received',
+      )
+      await expect(panel(page).getByLabel('Lab')).toBeDisabled()
+      await expect(share(page, 'doctor')).toContainText('-$9')
+      await expect(share(page, 'center')).toContainText('-$11')
+      await panel(page).getByRole('button', { name: 'Save settlement' }).click()
+      expect(api.settlements.created).toEqual([
+        { day: '2026-12-22', doctorId: 'd2', lab: 0, doctorPercent: 45 },
+      ])
+    })
+
+    test('today warns the day is not over; a day to come cannot be settled', async ({ page }) => {
       await mockAccountingApi(page)
       await mockDoctors(page, DOCTORS)
       await page.clock.setFixedTime(NOW)
-      // Dr. Rami only had a refund: his net is below zero.
-      await page.goto('/clinic/accounting/2026-12-22?doctor=d2')
-      await expect(panel(page)).toContainText('This doctor has no money to settle on this day.')
+      await page.goto('/clinic/accounting/2026-12-22?doctor=d1')
+      await expect(panel(page).locator('[data-notice="today-open"]')).toContainText(
+        'The day isn’t over',
+      )
+      await page.goto('/clinic/accounting/2026-12-23?doctor=d1')
+      await expect(panel(page)).toContainText('This day hasn’t come yet')
       await expect(panel(page).getByRole('button', { name: 'Save settlement' })).toHaveCount(0)
     })
 

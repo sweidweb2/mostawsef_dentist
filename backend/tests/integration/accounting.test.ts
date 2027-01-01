@@ -340,15 +340,7 @@ describe.skipIf(!hasDb)('accounting API (integration)', () => {
       expect(
         (await settle({ day: '2025-04-10', doctorId, lab: 0, doctorPercent: 45 })).status,
       ).toBe(400)
-      // Refunds bigger than payments.
-      await workWith(100, [
-        { amount: 100, paidAt: '2025-04-01' },
-        { amount: 60, paidAt: '2025-04-12' },
-        { amount: 80, paidAt: '2025-04-12', refund: true },
-      ])
-      expect(
-        (await settle({ day: '2025-04-12', doctorId, lab: 0, doctorPercent: 45 })).status,
-      ).toBe(400)
+      await workWith(100, [{ amount: 100, paidAt: '2025-04-01' }])
 
       const tooHigh = await settle({ day: '2025-04-01', doctorId, lab: 100.01, doctorPercent: 45 })
       expect(tooHigh.status).toBe(400)
@@ -367,6 +359,43 @@ describe.skipIf(!hasDb)('accounting API (integration)', () => {
         expect((await settle(body)).status).toBe(400)
       }
       expect((await request(app).get('/api/v1/accounting/settlements/nope')).status).toBe(404)
+    })
+
+    it('settles a day with more refunded than received: the doctor gives back their share', async () => {
+      // 100 received and settled on the 1st; 80 of it given back on the 12th, where 60 came in.
+      await workWith(100, [
+        { amount: 100, paidAt: '2025-04-01' },
+        { amount: 60, paidAt: '2025-04-12' },
+        { amount: 80, paidAt: '2025-04-12', refund: true },
+      ])
+      // Such a day has no lab.
+      const withLab = await settle({ day: '2025-04-12', doctorId, lab: 5, doctorPercent: 45 })
+      expect(withLab.status).toBe(400)
+      expect(withLab.body.details).toMatchObject({ code: 'SETTLEMENT_LAB_ON_REFUND_DAY' })
+
+      const res = await settle({ day: '2025-04-12', doctorId, lab: 0, doctorPercent: 45 })
+      expect(res.status).toBe(201)
+      expect(res.body).toMatchObject({
+        total: -20,
+        lab: 0,
+        remaining: -20,
+        doctorAmount: -9,
+        centerAmount: -11,
+        isChanged: false,
+      })
+      // Over both days the doctor gets 45% of the net money (100 + 60 − 80 = 80).
+      const first = await settle({ day: '2025-04-01', doctorId, lab: 0, doctorPercent: 45 })
+      expect(first.body.doctorAmount + res.body.doctorAmount).toBe(36)
+      const month = await request(app)
+        .get('/api/v1/accounting/settlements')
+        .query({ period: '2025-04', doctorId })
+      expect(month.body.totals).toMatchObject({ count: 2, total: 80, doctorAmount: 36 })
+    })
+
+    it('refuses a day that has not come yet', async () => {
+      const res = await settle({ day: '2099-01-01', doctorId, lab: 0, doctorPercent: 45 })
+      expect(res.status).toBe(400)
+      expect(res.body.details).toMatchObject({ code: 'SETTLEMENT_FUTURE_DAY' })
     })
   })
 })

@@ -3,11 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { AppError } from '../../src/errors/app-error.js'
 import type { DoctorsRepository } from '../../src/modules/doctors/doctors.repository.js'
 import { createDoctorsService } from '../../src/modules/doctors/doctors.service.js'
-import {
-  buildMonthStats,
-  monthInstants,
-  monthRange,
-} from '../../src/modules/doctors/doctors.stats.js'
+import { buildMonthStats, monthRange } from '../../src/modules/doctors/doctors.stats.js'
 import type { AppointmentCountRow } from '../../src/modules/doctors/doctors.types.js'
 
 function fakeRepository(overrides: Partial<DoctorsRepository> = {}): DoctorsRepository {
@@ -171,15 +167,6 @@ describe('doctors service', () => {
   })
 })
 
-describe('monthInstants', () => {
-  it('spans the local month, rolling December over', () => {
-    expect(monthInstants('2026-12')).toEqual({
-      from: new Date(2026, 11, 1),
-      to: new Date(2027, 0, 1),
-    })
-  })
-})
-
 describe('workStats', () => {
   it('returns the categories of the month for the doctor', async () => {
     const calls: unknown[][] = []
@@ -197,7 +184,8 @@ describe('workStats', () => {
       month: '2026-02',
       data,
     })
-    expect(calls).toEqual([['d1', new Date(2026, 1, 1), new Date(2026, 2, 1)]])
+    // The month's days: items count on the day they were done.
+    expect(calls).toEqual([['d1', '2026-02-01', '2026-03-01']])
   })
 
   it('404s an unknown doctor', async () => {

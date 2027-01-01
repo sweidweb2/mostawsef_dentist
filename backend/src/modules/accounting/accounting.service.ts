@@ -31,6 +31,7 @@ import {
   settlementShares,
   type SettlementsPeriod,
   toCents,
+  toDateKey,
   toPage,
 } from './accounting.types.js'
 
@@ -50,6 +51,8 @@ export const SETTLEMENT_REFUSALS = {
   EXISTS: 'SETTLEMENT_EXISTS',
   NOTHING_TO_SETTLE: 'SETTLEMENT_NOTHING_TO_SETTLE',
   LAB_TOO_HIGH: 'SETTLEMENT_LAB_TOO_HIGH',
+  LAB_ON_REFUND_DAY: 'SETTLEMENT_LAB_ON_REFUND_DAY',
+  FUTURE_DAY: 'SETTLEMENT_FUTURE_DAY',
   ALREADY_VOIDED: 'SETTLEMENT_ALREADY_VOIDED',
 } as const
 
@@ -108,21 +111,32 @@ const toTotals = (t: Tally): AccountingTotals => ({
 
 /**
  * Builds the settlement of a doctor's day from the data it was read with (refuses when the doctor
- * doesn't exist, the day has nothing to share, or the lab is more than the total).
+ * doesn't exist, the day's net is 0, or the lab is more than the total).
+ *
+ * A day whose refunds are more than what was received (a refund of money taken — and maybe
+ * settled — on an earlier day) is settled too, with a negative total: the same split gives the
+ * doctor a negative share, i.e. they give back their part of the refunded money, so over any run
+ * of days the doctor's shares add up to their percent of the net money. Such a day has no lab.
  */
 function buildSettlement(current: DoctorDay, body: CreateSettlementBody): NewSettlement {
   if (!current.doctor) throw notFound('Doctor not found')
   const tally = emptyTally()
   for (const sum of current.sums) add(tally, sum.type, sum.cents, sum.count)
   const totalCents = tally.received - tally.refunded
-  if (totalCents <= 0) {
+  if (totalCents === 0) {
     throw validationError('This doctor has no money to settle on this day', {
       field: 'day',
       code: SETTLEMENT_REFUSALS.NOTHING_TO_SETTLE,
     })
   }
   const labCents = toCents(body.lab)
-  if (labCents > totalCents) {
+  if (totalCents < 0 && labCents > 0) {
+    throw validationError('A day with more refunded than received has no lab', {
+      field: 'lab',
+      code: SETTLEMENT_REFUSALS.LAB_ON_REFUND_DAY,
+    })
+  }
+  if (totalCents > 0 && labCents > totalCents) {
     throw validationError('Lab cannot be more than the total', {
       field: 'lab',
       code: SETTLEMENT_REFUSALS.LAB_TOO_HIGH,
@@ -167,6 +181,8 @@ function liveKeys(payments: readonly LivePayment[]): Map<string, string> {
 export function createAccountingService(
   repository: AccountingRepository,
   activity?: ActivityLogger,
+  /** Clock for "a day can't be settled before it comes" (the clinic's local day). */
+  now: () => Date = () => new Date(),
 ): AccountingService {
   /** Each active row compared with its day's payments as they are now (one query). */
   async function withChanges(rows: SettlementRow[]): Promise<Settlement[]> {
@@ -275,6 +291,13 @@ export function createAccountingService(
     },
 
     async createSettlement(body) {
+      // Today may be settled (payments recorded later mark it changed); a later day can't.
+      if (body.day > toDateKey(now())) {
+        throw validationError('A day cannot be settled before it comes', {
+          field: 'day',
+          code: SETTLEMENT_REFUSALS.FUTURE_DAY,
+        })
+      }
       const result = await repository.createSettlement(body.day, body.doctorId, (current) =>
         buildSettlement(current, body),
       )

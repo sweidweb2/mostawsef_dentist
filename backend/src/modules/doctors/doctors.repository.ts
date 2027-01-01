@@ -72,10 +72,11 @@ export type DoctorsRepository = {
   /** Appointment counts per doctor / day / status for `from <= date < to`. */
   countAppointments: (from: string, to: string) => Promise<AppointmentCountRow[]>
   /**
-   * The doctor's work items per category for works created in `from <= createdAt < to`, most done
-   * first; null when there is no such doctor.
+   * The doctor's work items per category done in `from <= addedOn < to` (`YYYY-MM-DD`, the day
+   * each item was done — not when its work was opened), most done first; null when there is no
+   * such doctor.
    */
-  countWorkItems: (id: string, from: Date, to: Date) => Promise<DoctorWorkCategoryStat[] | null>
+  countWorkItems: (id: string, from: string, to: string) => Promise<DoctorWorkCategoryStat[] | null>
 }
 
 export function createDoctorsRepository(): DoctorsRepository {
@@ -170,7 +171,10 @@ export function createDoctorsRepository(): DoctorsRepository {
         prisma.doctor.count({ where: { id } }),
         prisma.workItem.groupBy({
           by: ['workCategoryId'],
-          where: { work: { doctorId: id, createdAt: { gte: from, lt: to } } },
+          where: {
+            work: { doctorId: id },
+            addedOn: { gte: toDbDate(from), lt: toDbDate(to) },
+          },
           _sum: { quantity: true },
           _count: { _all: true },
         }),

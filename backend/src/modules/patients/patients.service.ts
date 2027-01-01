@@ -9,6 +9,7 @@ import type {
 } from './patients.schema.js'
 import {
   APPOINTMENT_STATUSES,
+  localClock,
   type Patient,
   type PatientDetails,
   type PatientsPage,
@@ -49,6 +50,8 @@ export function createPatientsService(
    * appointments module), so "next visit" / "last visit" never lag behind the clock.
    */
   settle: () => Promise<unknown> = async () => 0,
+  /** Clock for "upcoming appointments" (the clinic's local time). */
+  clock: () => Date = () => new Date(),
 ): PatientsService {
   return {
     async list(query) {
@@ -81,12 +84,18 @@ export function createPatientsService(
     },
 
     async update(id, input) {
-      const updated = await repository.update(id, input)
+      const updated = await repository.update(id, input, localClock(clock()))
       if (!updated) throw patientNotFound()
       if (updated === 'file-number-taken') {
         throw conflict(
           'A patient with this file number already exists',
           'PATIENT_FILE_NUMBER_TAKEN',
+        )
+      }
+      if ('upcoming' in updated) {
+        throw conflict(
+          `This patient has upcoming appointments (${updated.upcoming}). Cancel or delete them before deactivating the patient.`,
+          'PATIENT_HAS_UPCOMING',
         )
       }
       await activity?.record({

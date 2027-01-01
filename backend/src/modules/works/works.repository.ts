@@ -10,6 +10,7 @@ import {
 } from '../../database/index.js'
 import type { Payment as PaymentRow, Prisma } from '../../generated/prisma/client.js'
 import { lockActiveDoctor } from '../doctors/index.js'
+import { lockActivePatient } from '../patients/index.js'
 import type { ListWorksQuery } from './works.schema.js'
 import {
   balanceOf,
@@ -25,6 +26,7 @@ import {
   TOOTH_TOOLTIP_LIMIT,
   type ToothHistoryEntry,
   type ToothTreatments,
+  totalAboveRefunded,
   type Work,
   type WorkBalance,
   type WorkInput,
@@ -413,22 +415,34 @@ export type WorksRepository = {
   /** Which of the given references don't exist, and which are inactive — in one round. */
   checkRefs: (refs: Partial<WorkRefs>) => Promise<RefsCheck>
   /**
-   * `'doctor-inactive'` when the doctor was deactivated since the service checked (looked at
-   * under a share lock on the doctor, so a parallel deactivation can't slip in between).
+   * The items are done on `day` (`YYYY-MM-DD`). `'doctor-inactive'` / `'patient-inactive'` when
+   * the doctor or patient is inactive (looked at under a share lock on their row, so a parallel
+   * deactivation can't slip in between).
    */
-  /** The items are done on `day` (`YYYY-MM-DD`). */
-  create: (input: WorkWrite, day: string) => Promise<Work | 'doctor-inactive'>
+  create: (input: WorkWrite, day: string) => Promise<Work | 'doctor-inactive' | 'patient-inactive'>
   /**
    * `items` brings the list to these (in place, by category: see `syncItemsTx`; new items and
-   * teeth are done on `day`) and recomputes `total`, keeping `remaining = total - paid` (may go
-   * negative = refund). The patient and doctor can't change while the work is in appointments
-   * or has payments. A newly chosen doctor must still be active (as in `create`).
+   * teeth are done on `day`, or on the date of the appointment `{ appointmentId }` the edit is
+   * made from — `'not-in-appointment'` when the work isn't linked to it) and recomputes `total`,
+   * keeping `remaining = total - paid` (may go negative = refund). While the work has refunds the
+   * total can't rise above what stays paid (`'total-above-refunded'`, see `totalAboveRefunded`).
+   * The patient and doctor can't change while the work is in appointments or has payments. A
+   * newly chosen doctor / patient must still be active (as in `create`).
    */
   update: (
     id: string,
     input: Partial<WorkWrite>,
-    day: string,
-  ) => Promise<Work | 'not-found' | 'has-visits' | 'has-payments' | 'doctor-inactive'>
+    day: string | { appointmentId: string },
+  ) => Promise<
+    | Work
+    | 'not-found'
+    | 'has-visits'
+    | 'has-payments'
+    | 'doctor-inactive'
+    | 'patient-inactive'
+    | 'not-in-appointment'
+    | 'total-above-refunded'
+  >
   /**
    * Deletes the work with its payments and its links to appointments, under its row lock.
    * `'payments-changed'` (nothing deleted) when its payments are no longer `expected` — the count
@@ -519,6 +533,7 @@ export function createWorksRepository(): WorksRepository {
     async create(input, day) {
       return prisma.$transaction(async (tx) => {
         if (!(await lockActiveDoctor(tx, input.doctorId))) return 'doctor-inactive' as const
+        if (!(await lockActivePatient(tx, input.patientId))) return 'patient-inactive' as const
         return createWorkTx(tx, input, day)
       })
     },
@@ -528,8 +543,20 @@ export function createWorksRepository(): WorksRepository {
         if (!(await lockWork(tx, id))) return 'not-found' as const
         const current = await tx.work.findUniqueOrThrow({
           where: { id },
-          select: { patientId: true, doctorId: true, paid: true },
+          select: { patientId: true, doctorId: true, total: true, paid: true },
         })
+        // Made from one of the work's appointments: its new items are done on that day.
+        let itemsDay: string
+        if (typeof day === 'string') {
+          itemsDay = day
+        } else {
+          const link = await tx.visit.findUnique({
+            where: { appointmentId_workId: { appointmentId: day.appointmentId, workId: id } },
+            select: { appointment: { select: { date: true } } },
+          })
+          if (!link) return 'not-in-appointment' as const
+          itemsDay = fromDbDate(link.appointment.date)
+        }
         // A visit links the work to an appointment of the same patient and doctor.
         const movesPeople =
           (input.patientId !== undefined && input.patientId !== current.patientId) ||
@@ -548,14 +575,33 @@ export function createWorksRepository(): WorksRepository {
         if (newDoctor && !(await lockActiveDoctor(tx, input.doctorId!))) {
           return 'doctor-inactive' as const
         }
+        const newPatient = input.patientId !== undefined && input.patientId !== current.patientId
+        if (newPatient && !(await lockActivePatient(tx, input.patientId!))) {
+          return 'patient-inactive' as const
+        }
 
         const data: Prisma.WorkUncheckedUpdateInput = {
           patientId: input.patientId,
           doctorId: input.doctorId,
         }
         if (input.items !== undefined) {
-          await syncItemsTx(tx, id, input.items, day)
           const total = itemsCents(input.items)
+          // Payments can't change meanwhile: they take the work's row lock too.
+          if (total > centsOf(current.total) && total > centsOf(current.paid)) {
+            const refunds = await tx.payment.aggregate({
+              where: { workId: id, type: 'REFUND' },
+              _sum: { amount: true },
+            })
+            const refunded = refunds._sum.amount ? centsOf(refunds._sum.amount) : 0
+            const raised = totalAboveRefunded({
+              total: centsOf(current.total) / 100,
+              nextTotal: total / 100,
+              paid: centsOf(current.paid) / 100,
+              refunded: refunded / 100,
+            })
+            if (raised) return 'total-above-refunded' as const
+          }
+          await syncItemsTx(tx, id, input.items, itemsDay)
           data.total = toDbMoney(total)
           data.remaining = toDbMoney(total - centsOf(current.paid))
         }

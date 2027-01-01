@@ -61,7 +61,12 @@ describe('buildTimeline', () => {
       // A later appointment (e.g. upcoming) closes the timeline, money unchanged.
       ['2026-12-28', ['visit'], 100],
     ])
-    expect(days[0]!.events[0]).toEqual({ kind: 'opened', at: OPENED.toISOString() })
+    // The opening day lists what was done that day.
+    expect(days[0]!.events[0]).toEqual({
+      kind: 'opened',
+      at: OPENED.toISOString(),
+      items: [{ workCategory: { id: 'c1', name: 'Filling' }, teeth: ['16'], isNew: true }],
+    })
   })
 
   it('orders a day: opened, appointments by start time, payments as recorded', () => {
@@ -80,7 +85,17 @@ describe('buildTimeline', () => {
   it('a work with nothing else has only its opening day', () => {
     const { days } = buildTimeline('w1', { ...EMPTY, payments: [], appointments: [] })
     expect(days).toEqual([
-      { date: '2026-12-20', events: [{ kind: 'opened', at: OPENED.toISOString() }], paidToDate: 0 },
+      {
+        date: '2026-12-20',
+        events: [
+          {
+            kind: 'opened',
+            at: OPENED.toISOString(),
+            items: [{ workCategory: { id: 'c1', name: 'Filling' }, teeth: ['16'], isNew: true }],
+          },
+        ],
+        paidToDate: 0,
+      },
     ])
   })
 
@@ -136,6 +151,44 @@ describe('buildTimeline', () => {
     })
     expect(days.map((d) => [d.date, d.events.map((e) => e.kind)])).toEqual([
       ['2026-12-20', ['opened', 'visit']],
+    ])
+  })
+
+  it('shows items done before the opening day (a work opened in a future appointment)', () => {
+    // Created on the 20th in the appointment of the 30th; a crown was added today (the 22nd)
+    // from the patient page: it must show on the 22nd, not vanish.
+    const { days } = buildTimeline('w1', {
+      createdAt: OPENED,
+      openedOn: '2026-12-30',
+      items: [
+        { workCategory: { id: 'c1', name: 'Filling' }, addedOn: '2026-12-30', teeth: [] },
+        { workCategory: { id: 'c2', name: 'Crown' }, addedOn: '2026-12-22', teeth: [] },
+      ],
+      payments: [],
+      appointments: [visit('a1', '2026-12-30', '10:00')],
+    })
+    expect(days.map((d) => [d.date, d.events.map((e) => e.kind)])).toEqual([
+      ['2026-12-22', ['items-added']],
+      ['2026-12-30', ['opened', 'visit']],
+    ])
+    const opened = days[1]!.events[0]
+    expect(opened).toMatchObject({
+      kind: 'opened',
+      items: [{ workCategory: { id: 'c1', name: 'Filling' }, isNew: true }],
+    })
+  })
+
+  it('without its appointment, opens on the day its earliest item was done', () => {
+    // The appointment it was created in was deleted (doctor deactivated): its items keep that day.
+    const { days } = buildTimeline('w1', {
+      createdAt: OPENED,
+      openedOn: null,
+      items: [{ workCategory: { id: 'c1', name: 'Filling' }, addedOn: '2026-12-30', teeth: [] }],
+      payments: [],
+      appointments: [],
+    })
+    expect(days.map((d) => [d.date, d.events.map((e) => e.kind)])).toEqual([
+      ['2026-12-30', ['opened']],
     ])
   })
 

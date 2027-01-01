@@ -1,6 +1,7 @@
 export {
   APPOINTMENT_STATUSES,
   type AppointmentStatus,
+  localClock,
   toDateKey,
 } from '../../../../shared/src/appointment-status.js'
 export type {

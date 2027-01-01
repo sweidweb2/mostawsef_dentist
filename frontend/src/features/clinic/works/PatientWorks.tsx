@@ -97,7 +97,9 @@ export function PatientWorks({ patientId, patient }: { patientId: string; patien
           <Button
             variant="outline"
             size="sm"
-            disabled={!patient}
+            // Inactive patients keep their works (and pay for them) but get no new ones.
+            disabled={!patient || !patient.isActive}
+            title={patient && !patient.isActive ? t('works.newWorkInactive') : undefined}
             onClick={() => patient && setDialog({ mode: 'create', patient: { ...patient } })}
           >
             <Plus aria-hidden />

@@ -7,6 +7,7 @@ import {
   prisma,
   PrismaErrorCodes,
   toDbDate,
+  toDbTime,
 } from '../../database/index.js'
 import type { Prisma } from '../../generated/prisma/client.js'
 import type {
@@ -202,8 +203,18 @@ export const newPatientData = (
 export type PatientsRepository = {
   findPage: (query: ListPatientsQuery) => Promise<{ items: PatientListItem[]; total: number }>
   findById: (id: string) => Promise<Patient | null>
-  /** Corrects the patient's own fields. null when the row no longer exists. */
-  update: (id: string, input: UpdatePatientBody) => Promise<Patient | null | 'file-number-taken'>
+  /**
+   * Corrects the patient's own fields, or (de)activates them. null when the row no longer exists.
+   * A deactivation is refused (`{ upcoming }`, how many) while the patient has pending appointments
+   * that haven't started at `now` (the local wall clock): an inactive patient gets nothing
+   * upcoming. It takes the patient's row lock, so a booking made at the same moment (which
+   * share-locks the patient) either comes first and is counted, or waits and sees them inactive.
+   */
+  update: (
+    id: string,
+    input: UpdatePatientBody,
+    now: { date: string; time: string },
+  ) => Promise<Patient | null | 'file-number-taken' | { upcoming: number }>
   visitStats: (patientId: string) => Promise<VisitStats>
   balance: (patientId: string) => Promise<PatientBalance>
   findVisitsPage: (
@@ -243,10 +254,25 @@ export function createPatientsRepository(): PatientsRepository {
       return row ? toPatient(row) : null
     },
 
-    async update(id, input) {
+    async update(id, input, now) {
       try {
         return await prisma.$transaction(async (tx) => {
-          if ((await tx.patient.count({ where: { id } })) === 0) return null
+          const [locked] = await tx.$queryRaw<{ isActive: boolean }[]>`
+            SELECT "isActive" FROM "patients" WHERE "id" = ${id} FOR UPDATE`
+          if (!locked) return null
+          if (input.isActive === false && locked.isActive) {
+            const upcoming = await tx.appointment.count({
+              where: {
+                patientId: id,
+                status: 'PENDING',
+                OR: [
+                  { date: { gt: toDbDate(now.date) } },
+                  { date: toDbDate(now.date), startTime: { gt: toDbTime(now.time) } },
+                ],
+              },
+            })
+            if (upcoming > 0) return { upcoming }
+          }
           if (input.fileNumber && (await fileNumberTaken(tx, input.fileNumber, id))) {
             return 'file-number-taken' as const
           }

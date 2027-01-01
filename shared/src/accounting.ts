@@ -116,7 +116,11 @@ export type Settlement = {
   doctorId: string
   /** The doctor's name when the settlement was saved. */
   doctorName: string
-  /** The doctor's net that day (received − refunded). */
+  /**
+   * The doctor's net that day (received − refunded). Negative on a day whose refunds were more
+   * than what was received: the shares are negative too (the doctor gives back their part), and
+   * the lab is 0.
+   */
   total: number
   lab: number
   remaining: number
@@ -153,7 +157,10 @@ export type SettlementsPeriod = {
   rows: Page<Settlement>
 }
 
-/** Create body. The total is never sent: the API reads it from the day's payments. */
+/**
+ * Create body. The total is never sent: the API reads it from the day's payments. The day is today
+ * at latest; `lab` must be 0 when the day's net is negative.
+ */
 export type SettlementInput = {
   day: string
   doctorId: string

@@ -13,6 +13,7 @@ import {
   type WorkSort,
   type WorksPage,
   type WorkTimeline,
+  type WorkUpdate,
 } from '@shared/works'
 
 import { apiRequest } from './api'
@@ -40,6 +41,7 @@ export type {
   WorkTimelineDay,
   WorkTimelineEvent,
   WorkTimelineItem,
+  WorkUpdate,
 } from '@shared/works'
 export {
   balanceOf,
@@ -85,7 +87,8 @@ export function createWork(input: WorkInput) {
   return apiRequest<Work>(BASE, { method: 'POST', body: JSON.stringify(input) })
 }
 
-export function updateWork(id: string, input: Partial<WorkInput>) {
+/** `appointmentId`: edited from that appointment, so new items are done on its day. */
+export function updateWork(id: string, input: WorkUpdate) {
   return apiRequest<Work>(workUrl(id), { method: 'PATCH', body: JSON.stringify(input) })
 }
 

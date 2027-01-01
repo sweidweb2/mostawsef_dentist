@@ -39,12 +39,17 @@ const isVisitStatus = (status: AppointmentStatus) =>
   (VISIT_STATUSES as readonly AppointmentStatus[]).includes(status)
 
 const isRefusal = (result: unknown): result is WriteRefusal =>
-  result === 'patient-busy' || result === 'doctor-busy' || result === 'doctor-inactive'
+  result === 'patient-busy' ||
+  result === 'doctor-busy' ||
+  result === 'doctor-inactive' ||
+  result === 'patient-inactive'
 
 const INACTIVE_DOCTOR = 'This doctor is inactive'
 const INACTIVE_PATIENT = 'This patient is inactive'
 const INACTIVE_DOCTOR_MOVE =
   'This doctor is inactive: their appointments cannot be moved to a later time'
+const INACTIVE_PATIENT_MOVE =
+  'This patient is inactive: their appointments cannot be moved to a later time'
 
 const appointmentNotFound = () => notFound('Appointment not found', 'APPOINTMENT_NOT_FOUND')
 
@@ -64,8 +69,8 @@ export function createAppointmentsService(
    * The patient and doctor exist, and a newly chosen patient / doctor is active. An appointment
    * that keeps its (since deactivated) patient or doctor can still be edited — `current` holds
    * them. Answers the sent doctor's state (null when no doctor was sent), so callers don't read
-   * it again. A patient deactivated between this check and the write keeps that one appointment:
-   * deactivating a patient never touches their appointments, so nothing locks it.
+   * it again. Both are checked again under their row locks when written (`activeDoctor` /
+   * `activePatient`), so a deactivation at the same moment can't slip in between.
    */
   async function assertRefs(
     input: { patientId?: string; doctorId?: string },
@@ -100,9 +105,16 @@ export function createAppointmentsService(
    * doctor is still active when written (a deactivation may have run since `assertRefs`). The
    * repository checks both in the same transaction as the write (`checkSlot`, `activeDoctor`).
    */
-  function assertWritable<T>(result: T | WriteRefusal, inactiveMessage: string): T {
+  function assertWritable<T>(
+    result: T | WriteRefusal,
+    inactiveMessage: string,
+    inactivePatientMessage = INACTIVE_PATIENT,
+  ): T {
     if (!isRefusal(result)) return result
     if (result === 'doctor-inactive') throw validationError(inactiveMessage, { field: 'doctorId' })
+    if (result === 'patient-inactive') {
+      throw validationError(inactivePatientMessage, { field: 'patientId' })
+    }
     if (result === 'patient-busy') {
       throw conflict(
         'This patient already has an appointment at this time',
@@ -138,7 +150,12 @@ export function createAppointmentsService(
       })
       const write = { ...slot, doctorId: input.doctorId, notes: input.notes ?? null, status }
       // Only a slot-holding appointment (pending / completed) is checked for overlaps.
-      const guard = { checkSlot: isVisitStatus(status), activeDoctor: true }
+      // A chosen patient is checked active again under their row lock (a new one is active).
+      const guard = {
+        checkSlot: isVisitStatus(status),
+        activeDoctor: true,
+        activePatient: !input.newPatient,
+      }
       // New patient from the form: created first, in the same write as the appointment.
       const created = assertWritable(
         input.newPatient
@@ -189,6 +206,8 @@ export function createAppointmentsService(
       // the same appointment is built on instead of silently overwritten.
       let changesPeople = false
       let changesDoctor = false
+      let changesPatient = false
+      let reopens = false
       const outcome = await repository.update(
         id,
         (current) => {
@@ -228,10 +247,23 @@ export function createAppointmentsService(
           // A newly chosen doctor, or a move to a time not started yet, needs an active doctor —
           // checked again under the doctor's lock, in case they were deactivated meanwhile.
           changesDoctor = next.doctorId !== current.doctorId
-          const activeDoctor = changesDoctor || (slotChanged && !hasStarted(slot, clock()))
+          const movesToLater = slotChanged && !hasStarted(slot, clock())
+          const activeDoctor = changesDoctor || movesToLater
+          // Likewise for the patient: an inactive one keeps what took place, but gets nothing
+          // upcoming (deactivating them is refused while they have upcoming appointments).
+          changesPatient = next.patientId !== current.patientId
+          // A cancelled / missed appointment that hasn't started, made pending again, is upcoming
+          // again too (an inactive patient's cancelled ones are kept: only pending ones block
+          // their deactivation).
+          reopens =
+            next.status !== current.status &&
+            isVisitStatus(next.status) &&
+            !isVisitStatus(current.status) &&
+            !hasStarted(slot, clock())
+          const activePatient = changesPatient || movesToLater || reopens
           return {
             write: next,
-            guard: { noVisits: changesPeople || closes, checkSlot, activeDoctor },
+            guard: { noVisits: changesPeople || closes, checkSlot, activeDoctor, activePatient },
           }
         },
         // Locked before the appointment, like a deactivation does (no deadlock between them).
@@ -242,6 +274,7 @@ export function createAppointmentsService(
       const updated = assertWritable(
         outcome.result,
         changesDoctor ? INACTIVE_DOCTOR : INACTIVE_DOCTOR_MOVE,
+        changesPatient || reopens ? INACTIVE_PATIENT : INACTIVE_PATIENT_MOVE,
       )
       if (updated === 'has-visits') {
         throw changesPeople

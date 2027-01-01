@@ -6,6 +6,7 @@ import {
   maxPaymentAmount,
   maxRefundAmount,
   paymentChangeRefusal,
+  totalAboveRefunded,
 } from '../../../shared/src/works.js'
 import { AppError } from '../../src/errors/app-error.js'
 import type { WorksRepository } from '../../src/modules/works/works.repository.js'
@@ -225,6 +226,23 @@ describe('works schemas', () => {
   it('update needs at least one field', () => {
     expect(updateWorkBodySchema.safeParse({}).success).toBe(false)
     expect(updateWorkBodySchema.safeParse({ items: [item('c1', 0)] }).success).toBe(true)
+    // The appointment the edit is made from is not a change on its own.
+    expect(updateWorkBodySchema.safeParse({ appointmentId: 'a1' }).success).toBe(false)
+    expect(
+      updateWorkBodySchema.safeParse({ appointmentId: 'a1', items: [item('c1', 0)] }).success,
+    ).toBe(true)
+  })
+
+  it('a total may not rise above what stays paid while the work has refunds', () => {
+    // Paid 150, refunded 50 → 100 stays paid, total 100 (settled).
+    const base = { total: 100, paid: 100, refunded: 50 }
+    expect(totalAboveRefunded({ ...base, nextTotal: 150 })).toBe(true)
+    // Lowering, keeping, or rising while still covered by what stays paid is fine.
+    expect(totalAboveRefunded({ ...base, nextTotal: 80 })).toBe(false)
+    expect(totalAboveRefunded({ ...base, nextTotal: 100 })).toBe(false)
+    expect(totalAboveRefunded({ total: 80, paid: 100, refunded: 10, nextTotal: 100 })).toBe(false)
+    // Without refunds, a higher total just leaves money to pay.
+    expect(totalAboveRefunded({ ...base, refunded: 0, nextTotal: 150 })).toBe(false)
   })
 
   it('a payment defaults to PAYMENT, needs an amount above 0 and a real date', () => {
@@ -349,6 +367,59 @@ describe('works service', () => {
       'VALIDATION_ERROR',
     ])
     expect(await failureOf(service.update('w1', { doctorId: 'd2' }))).toEqual([
+      400,
+      'VALIDATION_ERROR',
+    ])
+  })
+
+  it('refuses an inactive patient, seen under the write lock (400)', async () => {
+    const service = createWorksService(
+      fakeRepository({
+        create: async () => 'patient-inactive',
+        update: async () => 'patient-inactive',
+      }),
+      undefined,
+      NOW,
+    )
+    const items = [{ workCategoryId: 'c1', price: 1, quantity: 1 }]
+    expect(await failureOf(service.create({ patientId: 'p9', doctorId: 'd1', items }))).toEqual([
+      400,
+      'VALIDATION_ERROR',
+    ])
+    expect(await failureOf(service.update('w1', { patientId: 'p9' }))).toEqual([
+      400,
+      'VALIDATION_ERROR',
+    ])
+  })
+
+  it('refuses raising the total of a refunded work above what stays paid (409)', async () => {
+    const service = createWorksService(
+      fakeRepository({ update: async () => 'total-above-refunded' }),
+      undefined,
+      NOW,
+    )
+    const items = [{ workCategoryId: 'c1', price: 150, quantity: 1 }]
+    expect(await failureOf(service.update('w1', { items }))).toEqual([
+      409,
+      'WORK_TOTAL_ABOVE_REFUNDED',
+    ])
+  })
+
+  it('dates new items on the appointment the edit is made from (400 when not linked)', async () => {
+    const update = vi.fn<WorksRepository['update']>(async () => work)
+    const service = createWorksService(fakeRepository({ update }), undefined, NOW)
+    const items = [{ workCategoryId: 'c1', price: 100, quantity: 1 }]
+    await service.update('w1', { items, appointmentId: 'a1' })
+    expect(update.mock.calls[0]![2]).toEqual({ appointmentId: 'a1' })
+    // The appointment id is not written as a work field.
+    expect(update.mock.calls[0]![1]).not.toHaveProperty('appointmentId')
+
+    const unlinked = createWorksService(
+      fakeRepository({ update: async () => 'not-in-appointment' }),
+      undefined,
+      NOW,
+    )
+    expect(await failureOf(unlinked.update('w1', { items, appointmentId: 'a9' }))).toEqual([
       400,
       'VALIDATION_ERROR',
     ])

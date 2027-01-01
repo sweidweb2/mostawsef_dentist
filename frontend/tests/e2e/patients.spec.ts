@@ -549,7 +549,12 @@ test.describe('clinic: patients', () => {
     expect(api.patches.at(-1)).not.toHaveProperty('isActive')
 
     await page.getByRole('button', { name: 'Edit Patient 01' }).click()
+    await expect(dialog.locator('[data-notice="deactivate-balance"]')).toHaveCount(0)
     await dialog.getByRole('switch', { name: 'Active' }).click()
+    // Patient 01 still owes $40: turning them off says so before saving.
+    await expect(dialog.locator('[data-notice="deactivate-balance"]')).toContainText(
+      'Still to pay: $40',
+    )
     await dialog.getByRole('button', { name: 'Save' }).click()
     await expect(dialog).toBeHidden()
     expect(api.patches.at(-1)).toMatchObject({ isActive: false })
@@ -644,7 +649,13 @@ test.describe('clinic: patients', () => {
             date: '2026-12-01',
             paidToDate: 60,
             events: [
-              { kind: 'opened', at: '2026-12-01T08:00:00.000Z' },
+              {
+                kind: 'opened',
+                at: '2026-12-01T08:00:00.000Z',
+                items: [
+                  { workCategory: { id: 'c1', name: 'Filling' }, teeth: ['16'], isNew: true },
+                ],
+              },
               visit('a1', '2026-12-01', 'COMPLETED'),
               {
                 kind: 'payment',
@@ -683,7 +694,13 @@ test.describe('clinic: patients', () => {
           {
             date: '2026-12-05',
             paidToDate: 0,
-            events: [{ kind: 'opened', at: '2026-12-05T08:00:00.000Z' }],
+            events: [
+              {
+                kind: 'opened',
+                at: '2026-12-05T08:00:00.000Z',
+                items: [{ workCategory: { id: 'c2', name: 'Cleaning' }, teeth: [], isNew: true }],
+              },
+            ],
           },
         ],
       },
@@ -730,6 +747,9 @@ test.describe('clinic: patients', () => {
     await expect(events.nth(0)).toContainText('Cash')
     await expect(events.nth(1)).toContainText('Completed')
     await expect(events.nth(2)).toContainText('Work opened')
+    // The opening day lists what was done that day (the teeth of Dec 10 show on Dec 10).
+    await expect(events.nth(2)).toContainText('Filling')
+    await expect(events.nth(2)).not.toContainText('17')
     await expect(timeline).not.toContainText('Paid so far')
 
     // Choosing another work shows it; the choice is in the URL and survives a reload.

@@ -110,6 +110,11 @@ async function linkTx(
   if (categories.some((c) => !c.isActive)) return { status: 'category-inactive' }
   const items = rules.items(plan.work.items)
   if (typeof items === 'string') return { status: 'teeth-refused', reason: items }
+  // Deliberately no "active doctor / patient" check here (unlike `POST /works`): the work records
+  // what was done in an appointment that exists. Deactivating a doctor deletes their appointments
+  // that haven't started, and none can be moved to a later time, so an inactive doctor's remaining
+  // appointments took place and must stay recordable. A patient can't be deactivated while they
+  // have upcoming appointments, so the same holds for them.
   const work = await createWorkTx(
     tx,
     { items, patientId: appointment.patientId, doctorId: appointment.doctorId },

@@ -10,6 +10,8 @@ import { createPatientsService } from './patients.service.js'
  */
 export { fileNumberTaken, newPatientData } from './patients.repository.js'
 export { patientFieldsSchema } from './patients.schema.js'
+/** Works and appointments share-lock an active patient before giving them something new. */
+export { lockActivePatient } from './patients.lock.js'
 
 /**
  * `settle` settles past pending appointments before stats are read; the router passes the

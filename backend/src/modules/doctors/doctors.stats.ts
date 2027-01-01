@@ -11,12 +11,6 @@ export function monthRange(month: string): { from: string; to: string; daysInMon
   return { from: `${month}-01`, to: `${shiftMonth(month, 1)}-01`, daysInMonth: daysOf(month) }
 }
 
-/** `YYYY-MM` → the month's first instant and the next month's, in the clinic's local time. */
-export function monthInstants(month: string): { from: Date; to: Date } {
-  const [year, m] = month.split('-').map(Number) as [number, number]
-  return { from: new Date(year, m - 1, 1), to: new Date(year, m, 1) }
-}
-
 /** Folds `(doctor, day, status)` buckets into one zero-filled series per status per doctor. */
 export function buildMonthStats(
   rows: readonly AppointmentCountRow[],

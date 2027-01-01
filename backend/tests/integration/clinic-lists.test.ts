@@ -154,10 +154,13 @@ describe.skipIf(!hasDb)('doctors and price list API (integration)', () => {
       const lina = await newDoctor('Dr. Lina')
       const filling = await newCategory('Filling', 50)
       const cleaning = await newCategory('Cleaning', 30)
+      // Items count in the month they were done (`addedOn`, the clinic's day), whenever the work
+      // was recorded.
       const addWork = (
         doctorId: string,
-        createdAt: Date,
+        addedOn: string,
         items: { workCategoryId: string; quantity: number }[],
+        createdAt = new Date(`${addedOn}T12:00:00`),
       ) =>
         getPrisma().work.create({
           data: {
@@ -166,21 +169,29 @@ describe.skipIf(!hasDb)('doctors and price list API (integration)', () => {
             total: 0,
             remaining: 0,
             createdAt,
-            items: { create: items.map((i) => ({ ...i, price: 0, addedOn: createdAt })) },
+            items: {
+              create: items.map((i) => ({
+                ...i,
+                price: 0,
+                addedOn: new Date(`${addedOn}T00:00:00.000Z`),
+              })),
+            },
           },
         })
-      await addWork(rami.id, new Date(2025, 2, 1, 9), [
+      await addWork(rami.id, '2025-03-01', [
         { workCategoryId: filling.id, quantity: 3 },
         { workCategoryId: cleaning.id, quantity: 1 },
       ])
-      await addWork(rami.id, new Date(2025, 2, 31, 18), [
-        { workCategoryId: filling.id, quantity: 2 },
-      ])
+      // Recorded in April for a March appointment: counts in March.
+      await addWork(
+        rami.id,
+        '2025-03-31',
+        [{ workCategoryId: filling.id, quantity: 2 }],
+        new Date(2025, 3, 2, 9),
+      )
       // Another month and another doctor are left out.
-      await addWork(rami.id, new Date(2025, 3, 1, 0, 5), [
-        { workCategoryId: cleaning.id, quantity: 9 },
-      ])
-      await addWork(lina.id, new Date(2025, 2, 10), [{ workCategoryId: cleaning.id, quantity: 9 }])
+      await addWork(rami.id, '2025-04-01', [{ workCategoryId: cleaning.id, quantity: 9 }])
+      await addWork(lina.id, '2025-03-10', [{ workCategoryId: cleaning.id, quantity: 9 }])
 
       const res = await request(app).get(`/api/v1/doctors/${rami.id}/work-stats?month=2025-03`)
       expect(res.status).toBe(200)

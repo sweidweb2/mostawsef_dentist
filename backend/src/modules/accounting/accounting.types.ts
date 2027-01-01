@@ -22,5 +22,6 @@ export {
   settlementShares,
 } from '../../../../shared/src/accounting.js'
 export type { DoctorOption } from '../../../../shared/src/appointments.js'
+export { toDateKey } from '../../../../shared/src/dates.js'
 export { toPage } from '../../../../shared/src/page.js'
 export { fromCents, type PaymentType, toCents } from '../../../../shared/src/works.js'

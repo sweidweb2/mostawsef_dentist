@@ -108,7 +108,8 @@ type AppointmentWorkEditStepProps = {
 }
 
 /**
- * Edit a work of the appointment in the panel: its items and teeth (new ones are done today), or
+ * Edit a work of the appointment in the panel: its items and teeth (new ones are done on the
+ * appointment's day), or
  * delete it with its payments and links. Its patient and doctor are the appointment's, fixed.
  */
 function AppointmentWorkEditStep({
@@ -125,7 +126,8 @@ function AppointmentWorkEditStep({
   const form = useWorkForm({
     target: { kind: 'edit', work },
     fixed: { patient: { ...appointment.patient, phone: null }, doctor: appointment.doctor },
-    save: (input) => updateWork(work.id, { items: input.items }),
+    // New items and teeth are done on the appointment's day (the API checks the work is in it).
+    save: (input) => updateWork(work.id, { items: input.items, appointmentId: appointment.id }),
     onSaved: (saved) => {
       onSaved(saved)
       syncCache(saved, undefined, listKey)

@@ -36,6 +36,7 @@ export type {
   WorkTimelineDay,
   WorkTimelineEvent,
   WorkTimelineItem,
+  WorkUpdate,
 } from '../../../../shared/src/works.js'
 export type { PatientTeeth, ToothHistoryPage } from '../../../../shared/src/works.js'
 export {
@@ -47,6 +48,7 @@ export {
   PAYMENT_TYPES,
   paymentChangeRefusal,
   toCents,
+  totalAboveRefunded,
   WORK_BALANCES,
   WORK_SORTS,
 } from '../../../../shared/src/works.js'

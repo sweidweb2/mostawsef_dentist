@@ -183,7 +183,7 @@ function DayNode({
       <ul className="flex flex-col gap-2">
         {day.events.map((event) => (
           <li key={eventKey(event)}>
-            <EventCard event={event} work={work} date={day.date} />
+            <EventCard event={event} work={work} />
           </li>
         ))}
       </ul>
@@ -203,20 +203,12 @@ function eventKey(event: WorkTimelineEvent) {
   }
 }
 
-function EventCard({
-  event,
-  work,
-  date,
-}: {
-  event: WorkTimelineEvent
-  work: Work
-  /** The day the event is on (the opening day lists the items done by then). */
-  date: string
-}) {
+function EventCard({ event, work }: { event: WorkTimelineEvent; work: Work }) {
   const { t, intl } = useI18n()
   const card = 'flex flex-col gap-1.5 rounded-lg border bg-card p-3 text-sm'
 
   if (event.kind === 'opened') {
+    const quantityOf = new Map(work.items.map((item) => [item.workCategoryId, item.quantity]))
     return (
       <div className={card} data-event="opened">
         <p className="flex items-center gap-2 font-medium">
@@ -230,28 +222,31 @@ function EventCard({
           })}
         </p>
         <ul aria-label={t('workPanel.items')} className="flex flex-wrap gap-1.5">
-          {/* Items added on later days show on those days instead. */}
-          {work.items
-            .filter((item) => item.addedOn <= date)
-            .map((item) => (
-              <li key={item.id}>
+          {/* The items and teeth done on the opening day; other days show on those days. */}
+          {event.items.map((done) => {
+            const quantity = quantityOf.get(done.workCategory.id) ?? 1
+            return (
+              <li key={done.workCategory.id}>
                 <Badge variant="outline" className="h-auto py-0.5 whitespace-normal">
-                  {item.workCategory.name}
-                  {item.quantity > 1 ? (
+                  {done.isNew
+                    ? done.workCategory.name
+                    : t('workPanel.timeline.moreTeeth', { name: done.workCategory.name })}
+                  {done.isNew && quantity > 1 ? (
                     <>
                       {' '}
-                      <bdi dir="ltr">×{item.quantity}</bdi>
+                      <bdi dir="ltr">×{quantity}</bdi>
                     </>
                   ) : null}
-                  {item.teeth.length > 0 ? (
+                  {done.teeth.length > 0 ? (
                     <bdi dir="ltr" className="text-muted-foreground tabular-nums">
                       {' '}
-                      · {teethList(item.teeth)}
+                      · {teethList(done.teeth)}
                     </bdi>
                   ) : null}
                 </Badge>
               </li>
-            ))}
+            )
+          })}
         </ul>
       </div>
     )

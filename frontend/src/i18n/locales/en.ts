@@ -340,6 +340,13 @@ export const en = {
       settledTitle: 'Day settled',
       pickDoctor: 'Pick a doctor above to settle their day.',
       nothingToSettle: 'This doctor has no money to settle on this day.',
+      futureDay: 'This day hasn’t come yet: it can be settled from that day on.',
+      refundDayTitle: 'More refunded than received',
+      refundDayHint:
+        'Refunds this day were more than the payments, so the total is negative: the doctor gives back their share of the refunded money. A day like this has no lab.',
+      todayOpenTitle: 'The day isn’t over',
+      todayOpenHint:
+        'Payments recorded later today will mark this settlement as changed; void it and settle again then.',
       total: 'Total',
       lab: 'Lab',
       labPlaceholder: '0',
@@ -430,6 +437,7 @@ export const en = {
     title: 'Manage works',
     description: 'Treatments done for patients: their price, what was paid and what is left.',
     newWork: 'New work',
+    newWorkInactive: 'This patient is inactive: reactivate them to record a new work.',
     editWork: 'Edit work',
     createDescription: 'Record a treatment done for a patient.',
     editDescription: 'Change the details or the price of this work.',
@@ -607,7 +615,10 @@ export const en = {
     editNamed: 'Edit {name}',
     active: 'Active',
     activeHint:
-      'Inactive patients keep their history but are hidden from lookups and can’t get new appointments.',
+      'Inactive patients keep their history but are hidden from lookups and can’t get new appointments or works. Cancel or delete their upcoming appointments first.',
+    deactivateBalanceTitle: 'Money is still open',
+    deactivateBalance:
+      'Still to pay: {due} · To give back: {refund}. An inactive patient is hidden from the patients list by default — show “Inactive” there to find them again.',
     inactive: 'Inactive',
     statusFilter: 'Show',
     statusActive: 'Active',

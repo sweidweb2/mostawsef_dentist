@@ -104,10 +104,10 @@ export function resolveItems(
 const workNotFound = () => notFound('Work not found', 'WORK_NOT_FOUND')
 
 /**
- * Items (or teeth) done after the opening day, by day. An item added on its own day lists the
- * teeth it came with; teeth added to it later show on their own days.
+ * Every item and tooth by the day it was done. An item lists the teeth it came with on its own
+ * day; teeth added to it on another day show on that day (as "more teeth", `isNew: false`).
  */
-function itemsAddedByDay(source: TimelineSource, openedOn: string) {
+function itemsByDay(source: TimelineSource) {
   const byDay = new Map<string, WorkTimelineItem[]>()
   const add = (day: string, item: WorkTimelineItem) =>
     byDay.set(day, [...(byDay.get(day) ?? []), item])
@@ -117,39 +117,52 @@ function itemsAddedByDay(source: TimelineSource, openedOn: string) {
       const day = tooth.addedOn < item.addedOn ? item.addedOn : tooth.addedOn
       teethByDay.set(day, [...(teethByDay.get(day) ?? []), tooth.toothCode])
     }
-    if (item.addedOn > openedOn) {
-      add(item.addedOn, {
-        workCategory: item.workCategory,
-        teeth: teethByDay.get(item.addedOn) ?? [],
-        isNew: true,
-      })
-    }
+    add(item.addedOn, {
+      workCategory: item.workCategory,
+      teeth: teethByDay.get(item.addedOn) ?? [],
+      isNew: true,
+    })
     for (const [day, teeth] of teethByDay) {
-      if (day > openedOn && day !== item.addedOn) {
-        add(day, { workCategory: item.workCategory, teeth, isNew: false })
-      }
+      if (day !== item.addedOn) add(day, { workCategory: item.workCategory, teeth, isNew: false })
     }
   }
   return byDay
 }
 
 /**
- * A work's timeline: one day per date something happened. The work opened on the day of the
- * appointment it was created in (else its creation day, on the clinic's clock), with its first
- * items. Items and teeth done on a later day, each appointment it was done in, and each payment or
- * refund show on their own days. Within a day: opened first, then items added, then the
- * appointments by start time, then the money as recorded. Each day also carries the net paid by
- * its end, so the money's progress reads along the timeline.
+ * The day the work opened: the date of the appointment it was created in; without one (created on
+ * the patient page, or that appointment was deleted since) the day its earliest item was done, else
+ * its creation day on the clinic's clock.
+ */
+function openingDay(source: TimelineSource): string {
+  if (source.openedOn) return source.openedOn
+  const days = source.items.map((item) => item.addedOn).sort()
+  return days[0] ?? toDateKey(source.createdAt)
+}
+
+/**
+ * A work's timeline: one day per date something happened. The work opened on its opening day
+ * (`openingDay`) with the items done that day. Items and teeth done on any other day — before it
+ * too, e.g. added today to a work opened in a future appointment — each appointment it was done
+ * in, and each payment or refund show on their own days, so nothing on the work is left out.
+ * Within a day: opened first, then items added, then the appointments by start time, then the
+ * money as recorded. Each day also carries the net paid by its end, so the money's progress reads
+ * along the timeline.
  */
 export function buildTimeline(workId: string, source: TimelineSource): WorkTimeline {
   const byDate = new Map<string, WorkTimelineEvent[]>()
   const add = (date: string, event: WorkTimelineEvent) =>
     byDate.set(date, [...(byDate.get(date) ?? []), event])
 
-  const openedOn = source.openedOn ?? toDateKey(source.createdAt)
-  add(openedOn, { kind: 'opened', at: source.createdAt.toISOString() })
-  for (const [day, items] of itemsAddedByDay(source, openedOn)) {
-    add(day, { kind: 'items-added', items })
+  const openedOn = openingDay(source)
+  const items = itemsByDay(source)
+  add(openedOn, {
+    kind: 'opened',
+    at: source.createdAt.toISOString(),
+    items: items.get(openedOn) ?? [],
+  })
+  for (const [day, dayItems] of items) {
+    if (day !== openedOn) add(day, { kind: 'items-added', items: dayItems })
   }
   const appointments = [...source.appointments].sort(
     (a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime),
@@ -180,6 +193,8 @@ const REF_ERRORS: Record<keyof WorkRefs, [message: string, field: string]> = {
 }
 
 const inactiveDoctor = () => validationError('This doctor is inactive', { field: 'doctorId' })
+/** Inactive patients keep their works (and can pay for them) but get no new ones. */
+const inactivePatient = () => validationError('This patient is inactive', { field: 'patientId' })
 
 const hasVisits = () =>
   conflict('This work is linked to appointments. Remove it from them first.', 'WORK_HAS_VISITS')
@@ -346,17 +361,31 @@ export function createWorksService(
       // Recorded outside an appointment: done today (the clinic's day).
       const created = await repository.create({ ...input, items }, toDateKey(now()))
       if (created === 'doctor-inactive') throw inactiveDoctor()
+      if (created === 'patient-inactive') throw inactivePatient()
       await audit(ActivityActions.WORK_CREATE, 'work', created.id)
       return created
     },
 
     async update(id, input) {
-      const items = await assertRefs(input, id)
-      // New items and teeth are done today; kept ones keep their day.
-      const updated = await repository.update(id, { ...input, items }, toDateKey(now()))
+      const { appointmentId, ...fields } = input
+      const items = await assertRefs(fields, id)
+      // New items and teeth are done today — or on the appointment's day when the edit is made
+      // from one of the work's appointments. Kept ones keep their day.
+      const day = appointmentId ? { appointmentId } : toDateKey(now())
+      const updated = await repository.update(id, { ...fields, items }, day)
       if (updated === 'not-found') throw workNotFound()
       if (updated === 'has-visits') throw hasVisits()
       if (updated === 'doctor-inactive') throw inactiveDoctor()
+      if (updated === 'patient-inactive') throw inactivePatient()
+      if (updated === 'not-in-appointment') {
+        throw validationError('This work is not in this appointment', { field: 'appointmentId' })
+      }
+      if (updated === 'total-above-refunded') {
+        throw conflict(
+          'This work has refunds, so its total cannot go above what stays paid. Lower or delete the refunds first, or record the new treatment as a separate work.',
+          'WORK_TOTAL_ABOVE_REFUNDED',
+        )
+      }
       if (updated === 'has-payments') {
         throw conflict(
           'This work has payments, so it stays with its patient and doctor. Delete its payments first.',

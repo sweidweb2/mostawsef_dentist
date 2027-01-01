@@ -8,7 +8,7 @@ import type {
   ListDoctorsQuery,
   UpdateDoctorBody,
 } from './doctors.schema.js'
-import { buildMonthStats, monthInstants, monthRange } from './doctors.stats.js'
+import { buildMonthStats, monthRange } from './doctors.stats.js'
 import {
   type Doctor,
   type DoctorsMonthStats,
@@ -25,7 +25,7 @@ export type DoctorsService = {
   /** How many appointments of the doctor haven't started yet (deactivating deletes them). */
   upcoming: (id: string) => Promise<{ count: number }>
   monthStats: (query: DoctorStatsQuery) => Promise<DoctorsMonthStats>
-  /** The doctor's works of the month per category (by the work's creation date). */
+  /** The doctor's work items of the month per category (by the day each item was done). */
   workStats: (id: string, query: DoctorStatsQuery) => Promise<DoctorWorkStats>
 }
 
@@ -127,7 +127,7 @@ export function createDoctorsService(
     },
 
     async workStats(id, { month }) {
-      const { from, to } = monthInstants(month)
+      const { from, to } = monthRange(month)
       const data = await repository.countWorkItems(id, from, to)
       if (!data) throw doctorNotFound()
       return { doctorId: id, month, data }

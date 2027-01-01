@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useId, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { TriangleAlert } from 'lucide-react'
 
 import {
   Field,
@@ -9,6 +10,7 @@ import {
   FieldLabel,
   Form,
 } from '@/components/forms'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   Dialog,
   DialogContent,
@@ -20,10 +22,11 @@ import { Switch } from '@/components/ui/switch'
 import { useI18n } from '@/i18n'
 import { type FieldErrors, parseForm } from '@/lib/form'
 import { queryKeys } from '@/lib/query'
-import { type Patient, updatePatient } from '@/services/patients'
+import { type Patient, type PatientBalance, updatePatient } from '@/services/patients'
 
 import { FormDialogFooter } from '../components/FormDialogFooter'
 import { useDialogAction } from '../hooks/useDialogAction'
+import { formatPrice } from '../settings/price'
 import { PatientFields } from './PatientFields'
 import {
   type PatientFieldErrors,
@@ -36,8 +39,11 @@ import {
 type FormField = keyof PatientFieldErrors
 
 type EditPatientDialogProps = {
-  /** The patient to correct; null = closed. */
-  patient: Patient | null
+  /**
+   * The patient to correct; null = closed. With their `balance` (the table row / details page),
+   * deactivating a patient who still owes or is owed money shows how much.
+   */
+  patient: (Patient & { balance?: PatientBalance }) | null
   onClose: () => void
 }
 
@@ -46,7 +52,7 @@ type EditPatientDialogProps = {
  * when the server refuses.
  */
 export function EditPatientDialog({ patient, onClose }: EditPatientDialogProps) {
-  const { t } = useI18n()
+  const { t, intl } = useI18n()
   const queryClient = useQueryClient()
   const [form, setForm] = useState<PatientFieldsState | null>(null)
   const [isActive, setIsActive] = useState(true)
@@ -61,6 +67,12 @@ export function EditPatientDialog({ patient, onClose }: EditPatientDialogProps) 
   }, [patient])
 
   if (!patient || !form) return <Dialog open={false} />
+  const balance = patient.balance
+  const deactivatesWithMoney =
+    patient.isActive &&
+    !isActive &&
+    balance !== undefined &&
+    (balance.due > 0 || balance.refund > 0)
 
   const set = <K extends keyof PatientFieldsState>(key: K, value: PatientFieldsState[K]) =>
     setForm((prev) => (prev ? { ...prev, [key]: value } : prev))
@@ -112,6 +124,18 @@ export function EditPatientDialog({ patient, onClose }: EditPatientDialogProps) 
               </FieldContent>
               <Switch id={activeId} checked={isActive} onCheckedChange={setIsActive} />
             </Field>
+            {deactivatesWithMoney ? (
+              <Alert data-notice="deactivate-balance">
+                <TriangleAlert aria-hidden />
+                <AlertTitle>{t('patients.deactivateBalanceTitle')}</AlertTitle>
+                <AlertDescription>
+                  {t('patients.deactivateBalance', {
+                    due: formatPrice(balance.due, intl),
+                    refund: formatPrice(balance.refund, intl),
+                  })}
+                </AlertDescription>
+              </Alert>
+            ) : null}
           </FieldGroup>
           <FormDialogFooter isEdit onCancel={onClose} isBusy={isBusy} />
         </Form>

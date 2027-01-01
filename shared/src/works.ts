@@ -82,6 +82,12 @@ export type WorkInput = {
   items: WorkItemInput[]
 }
 
+/**
+ * `PATCH /works/:id` body. `appointmentId`: the edit is made from that appointment (the work must
+ * be linked to it) — new items and teeth are done on the appointment's day instead of today.
+ */
+export type WorkUpdate = Partial<WorkInput> & { appointmentId?: string }
+
 /** Most categories on one work, and most of one category. */
 export const MAX_WORK_ITEMS = 20
 export const MAX_ITEM_QUANTITY = 100
@@ -232,6 +238,22 @@ export function paymentChangeRefusal(change: PaymentChange): PaymentRefusal | nu
   return delta > 0 && paid - delta < total ? 'exceeds-refund-due' : null
 }
 
+/**
+ * Whether an edit of the items would raise the work's total above what stays paid while it has
+ * refunds — the same rule as `below-refunded`, seen from the items: money given back means the
+ * patient was paid up, so the work can't then ask them for more. A total that doesn't go up (or
+ * stays covered) is always fine. Lower or delete the refunds first, or record a separate work.
+ */
+export function totalAboveRefunded(work: {
+  total: number
+  nextTotal: number
+  paid: number
+  refunded: number
+}): boolean {
+  const next = toCents(work.nextTotal)
+  return toCents(work.refunded) > 0 && next > toCents(work.total) && next > toCents(work.paid)
+}
+
 /** An appointment the work was done in (linked from the appointment's panel). */
 export type WorkTimelineAppointment = {
   id: string
@@ -244,7 +266,7 @@ export type WorkTimelineAppointment = {
   doctor: { id: string; name: string }
 }
 
-/** Items (or teeth of an item) done on a day after the work was opened. */
+/** Items (or teeth of an item) done on one day of the work. */
 export type WorkTimelineItem = {
   workCategory: { id: string; name: string }
   /** The teeth added that day (all of a new item's teeth); empty for an item without teeth. */
@@ -254,11 +276,12 @@ export type WorkTimelineItem = {
 }
 
 /**
- * One thing that happened to a work: it was opened (its items recorded), items were added to it
- * later, it was done in an appointment, or money changed hands (a payment or a refund).
+ * One thing that happened to a work: it was opened (with the items done that day), items were
+ * added to it on another day, it was done in an appointment, or money changed hands (a payment or
+ * a refund).
  */
 export type WorkTimelineEvent =
-  | { kind: 'opened'; at: string }
+  | { kind: 'opened'; at: string; items: WorkTimelineItem[] }
   | { kind: 'items-added'; items: WorkTimelineItem[] }
   | { kind: 'visit'; appointment: WorkTimelineAppointment }
   | { kind: 'payment'; payment: Payment }

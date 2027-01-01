@@ -1,4 +1,5 @@
 import { type FormEvent, useState } from 'react'
+import { toDateKey } from '@shared/dates'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, Eye, Save, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
@@ -127,17 +128,22 @@ function SettleForm({ day, doctor, net }: { day: string; doctor: DoctorOption; n
   const doctorError = percentErrorOf(shown.doctor, typedDoctor)
   const centerError = percentErrorOf(shown.center, typedCenter)
 
+  const today = toDateKey(new Date())
+  const isFuture = day > today
+  // More refunded than received: the split is negative (the doctor gives back their share), and
+  // such a day has no lab.
+  const isRefundDay = net < 0
   // Empty lab = no lab.
-  const lab = labText.trim() === '' ? 0 : parsePrice(labText)
+  const lab = isRefundDay ? 0 : labText.trim() === '' ? 0 : parsePrice(labText)
   const labError =
     lab === null
       ? t('accounting.settlement.errors.labInvalid')
-      : lab > net
+      : lab > net && !isRefundDay
         ? t('accounting.settlement.errors.labTooHigh')
         : undefined
   const canSplit = lab !== null && !labError && doctorPercent !== null
   const shares = canSplit ? settlementShares(net, lab, doctorPercent) : null
-  const nothingToSettle = net <= 0
+  const nothingToSettle = net === 0 || isFuture
 
   const save = useMutation({
     mutationFn: () =>
@@ -164,10 +170,26 @@ function SettleForm({ day, doctor, net }: { day: string; doctor: DoctorOption; n
       <CardContent>
         {nothingToSettle ? (
           <p className="text-sm text-muted-foreground">
-            {t('accounting.settlement.nothingToSettle')}
+            {isFuture
+              ? t('accounting.settlement.futureDay')
+              : t('accounting.settlement.nothingToSettle')}
           </p>
         ) : (
           <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+            {isRefundDay ? (
+              <Alert data-notice="refund-day">
+                <TriangleAlert aria-hidden />
+                <AlertTitle>{t('accounting.settlement.refundDayTitle')}</AlertTitle>
+                <AlertDescription>{t('accounting.settlement.refundDayHint')}</AlertDescription>
+              </Alert>
+            ) : null}
+            {day === today ? (
+              <Alert data-notice="today-open">
+                <TriangleAlert aria-hidden />
+                <AlertTitle>{t('accounting.settlement.todayOpenTitle')}</AlertTitle>
+                <AlertDescription>{t('accounting.settlement.todayOpenHint')}</AlertDescription>
+              </Alert>
+            ) : null}
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <Field>
                 <FieldLabel htmlFor="settle-total">{t('accounting.settlement.total')}</FieldLabel>
@@ -187,10 +209,11 @@ function SettleForm({ day, doctor, net }: { day: string; doctor: DoctorOption; n
                   dir="ltr"
                   className="tabular-nums rtl:text-right"
                   placeholder={t('accounting.settlement.labPlaceholder')}
-                  value={labText}
+                  value={isRefundDay ? '' : labText}
                   onChange={(e) => setLabText(e.target.value)}
                   aria-invalid={Boolean(labError) || undefined}
-                  autoFocus
+                  disabled={isRefundDay}
+                  autoFocus={!isRefundDay}
                 />
                 <FieldError>{labError}</FieldError>
               </Field>

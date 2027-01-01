@@ -75,8 +75,15 @@ const workFields = {
 
 export const createWorkBodySchema = z.object(workFields)
 
-/** Any field; `items` replaces the whole list. */
-export const updateWorkBodySchema = createWorkBodySchema.partial().refine(...atLeastOneField)
+/**
+ * Any field; `items` replaces the whole list. `appointmentId`: the edit is made from that
+ * appointment (the work must be linked to it), so new items and teeth are done on its day. It is
+ * not a change on its own: at least one work field is still needed.
+ */
+export const updateWorkBodySchema = createWorkBodySchema
+  .partial()
+  .extend({ appointmentId: idSchema.optional() })
+  .refine(({ appointmentId: _, ...fields }) => atLeastOneField[0](fields), atLeastOneField[1])
 
 /**
  * `DELETE /works/:id`: the payments the confirmation showed (count and net paid in cents). The

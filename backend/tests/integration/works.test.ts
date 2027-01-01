@@ -94,6 +94,59 @@ describe.skipIf(!hasDb)('works with items (integration)', () => {
     expect(await getPrisma().workItem.count({ where: { workId: work.id } })).toBe(2)
   })
 
+  it('the timeline groups the work by day: appointments, opening, payments, money so far', async () => {
+    const { body: work } = await createWork([item(filling, 100)])
+    const prisma = getPrisma()
+    const at = (time: string) => new Date(`1970-01-01T${time}:00.000Z`)
+    // Done in an appointment before it was recorded, and one more still to come.
+    for (const [offset, status, start] of [
+      [2, 'PENDING', '11:00'],
+      [-3, 'COMPLETED', '09:00'],
+    ] as const) {
+      const appointment = await prisma.appointment.create({
+        data: {
+          date: new Date(`${dayKey(offset)}T00:00:00.000Z`),
+          startTime: at(start),
+          endTime: at('11:30'),
+          status,
+          patientId,
+          doctorId,
+        },
+      })
+      await prisma.visit.create({ data: { appointmentId: appointment.id, workId: work.id } })
+    }
+    for (const amount of [30, 20]) {
+      const paid = await request(app)
+        .post(`/api/v1/works/${work.id}/payments`)
+        .send({ amount, paidAt: dayKey(0) })
+      expect(paid.status).toBe(201)
+    }
+
+    const res = await request(app).get(`/api/v1/works/${work.id}/timeline`)
+    expect(res.status).toBe(200)
+    expect(res.body.workId).toBe(work.id)
+    type Day = { date: string; paidToDate: number; events: { kind: string }[] }
+    expect(
+      (res.body.days as Day[]).map((d) => [d.date, d.events.map((e) => e.kind), d.paidToDate]),
+    ).toEqual([
+      [dayKey(-3), ['visit'], 0],
+      [dayKey(0), ['opened', 'payment', 'payment'], 50],
+      [dayKey(2), ['visit'], 50],
+    ])
+    expect(res.body.days[0].events[0].appointment).toMatchObject({
+      date: dayKey(-3),
+      startTime: '09:00',
+      endTime: '11:30',
+      status: 'COMPLETED',
+      doctor: { id: doctorId, name: 'Dr. Rami' },
+    })
+    expect(res.body.days[1].events[1].payment).toMatchObject({ amount: 30, type: 'PAYMENT' })
+
+    const missing = await request(app).get('/api/v1/works/cmissing0000000000000000/timeline')
+    expect(missing.status).toBe(404)
+    expect(missing.body.code).toBe('WORK_NOT_FOUND')
+  })
+
   it('refuses unknown categories, no items and repeated categories', async () => {
     expect((await createWork([item('missing', 1)])).status).toBe(400)
     expect((await createWork([])).status).toBe(400)

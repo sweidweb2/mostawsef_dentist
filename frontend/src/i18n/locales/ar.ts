@@ -299,6 +299,8 @@ export const ar: Messages = {
       works: 'الأعمال',
     },
     table: {
+      title: 'الأعمال المدفوعة',
+      count: 'الأعمال: {count}',
       label: 'الأعمال المدفوعة في هذه الفترة',
       work: 'العمل',
       patient: 'المريض',

@@ -304,6 +304,8 @@ export const en = {
       works: 'Works',
     },
     table: {
+      title: 'Works paid',
+      count: 'Works: {count}',
       label: 'Works paid in this period',
       work: 'Work',
       patient: 'Patient',

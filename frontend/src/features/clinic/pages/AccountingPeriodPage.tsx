@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { dateOfKey } from '@shared/dates'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
-import { ArrowLeft, HandCoins, Receipt, Undo2, Wallet } from 'lucide-react'
+import { ArrowLeft, ClipboardList, HandCoins, Receipt, Undo2, Wallet } from 'lucide-react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 
 import { DataTablePagination, StatCard } from '@/components/data-table'
@@ -20,6 +20,7 @@ import { isDayKey } from '../accounting/calendar'
 import { PeriodTable } from '../accounting/PeriodTable'
 import { SettlementPanel } from '../accounting/SettlementPanel'
 import { SettlementsSection } from '../accounting/SettlementsSection'
+import { CollapsibleCard } from '../components/CollapsibleCard'
 import { useDoctors } from '../doctors/useDoctors'
 import { CLINIC_PATHS } from '../paths'
 import { formatPrice } from '../settings/price'
@@ -106,10 +107,7 @@ export function AccountingPeriodPage() {
   }`
 
   return (
-    // At least the window's height above the clinic's bottom bar (its main has pb-20), so a short
-    // table keeps its pagination at the bottom of the screen; a long one pushes it down after the
-    // last row.
-    <PageContainer className="flex min-h-[calc(100svh-5rem)] flex-col">
+    <PageContainer className="flex flex-col">
       <Link to={back} className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'w-fit')}>
         <ArrowLeft className="rtl:-scale-x-100" aria-hidden />
         {t('accounting.back')}
@@ -150,30 +148,44 @@ export function AccountingPeriodPage() {
             <StatCard label={t('accounting.stats.works')} value={totals?.works} icon={Receipt} />
           </div>
 
-          <AsyncState
-            isLoading={false}
-            error={data.isFetching ? undefined : (data.error ?? undefined)}
-            onRetry={() => void data.refetch()}
-          >
-            <PeriodTable
-              rows={data.data?.rows.data}
-              isLoading={data.isFetching || waitsForDoctors}
-            />
-            {data.data && data.data.rows.meta.total > 0 ? (
-              <DataTablePagination
-                className="mt-auto pt-3"
-                page={page}
-                limit={limit}
-                total={data.data.rows.meta.total}
-                onPageChange={setPage}
-                onLimitChange={(next) => {
-                  setLimit(next)
-                  setPage(1)
-                }}
-              />
-            ) : null}
-          </AsyncState>
-          {settleDoctor ? null : <SettlementsSection period={period} doctorId={doctorId} />}
+          <div className="mt-6 flex flex-col gap-4">
+            <CollapsibleCard
+              id="accounting.works"
+              title={t('accounting.table.title')}
+              icon={ClipboardList}
+              summary={
+                data.data
+                  ? t('accounting.table.count', { count: data.data.rows.meta.total })
+                  : undefined
+              }
+              footer={
+                data.data && data.data.rows.meta.total > 0 ? (
+                  <DataTablePagination
+                    page={page}
+                    limit={limit}
+                    total={data.data.rows.meta.total}
+                    onPageChange={setPage}
+                    onLimitChange={(next) => {
+                      setLimit(next)
+                      setPage(1)
+                    }}
+                  />
+                ) : undefined
+              }
+            >
+              <AsyncState
+                isLoading={false}
+                error={data.isFetching ? undefined : (data.error ?? undefined)}
+                onRetry={() => void data.refetch()}
+              >
+                <PeriodTable
+                  rows={data.data?.rows.data}
+                  isLoading={data.isFetching || waitsForDoctors}
+                />
+              </AsyncState>
+            </CollapsibleCard>
+            {settleDoctor ? null : <SettlementsSection period={period} doctorId={doctorId} />}
+          </div>
         </>
       )}
     </PageContainer>

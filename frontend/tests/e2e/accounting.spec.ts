@@ -666,6 +666,53 @@ test.describe('clinic: accounting', () => {
     })
   })
 
+  test('a period shows its works and settlements as bordered cards that fold away', async ({
+    page,
+  }) => {
+    await mockAccountingApi(page)
+    await mockDoctors(page, [{ id: 'd1', name: 'Dr. Sami' }])
+    await page.clock.setFixedTime(NOW)
+    await page.goto('/clinic/accounting/2026-12')
+
+    const works = page.getByRole('region', { name: 'Works paid' })
+    const settlements = page.getByRole('region', { name: 'Settlements' })
+    const worksTable = works.getByRole('table', { name: 'Works paid in this period' })
+    await expect(worksTable.locator('[data-work]').first()).toBeVisible()
+    await expect(works).toContainText(/Works: \d+/)
+    await expect(
+      settlements.getByRole('table', { name: 'Settlements in this period' }),
+    ).toBeVisible()
+    // One outer border per card.
+    await expect(works).toHaveCSS('border-top-width', '1px')
+    await expect(settlements).toHaveCSS('border-top-width', '1px')
+
+    const toggle = works.getByRole('button', { name: 'Works paid' })
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    const body = page.locator(`[id="${await toggle.getAttribute('aria-controls')}"]`)
+    await expect(body).toHaveAttribute('inert', '')
+    await expect.poll(async () => (await body.boundingBox())?.height ?? 0).toBeLessThan(1)
+    // The summary stays in the header; the other card is untouched.
+    await expect(works).toContainText(/Works: \d+/)
+    await expect(settlements.getByRole('button', { name: 'Settlements' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+
+    // Remembered on this computer.
+    await page.reload()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await toggle.click()
+    await expect(worksTable.locator('[data-work]').first()).toBeVisible()
+
+    await settlements.getByRole('button', { name: 'Settlements' }).click()
+    await expect(settlements.getByRole('button', { name: 'Settlements' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+  })
+
   test('Arabic: translated and right-to-left', async ({ page }) => {
     await mockAccountingApi(page)
     await page.route(/\/api\/v1\/(doctors|work-categories)(\?.*)?$/, (route) =>

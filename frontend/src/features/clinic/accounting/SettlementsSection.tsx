@@ -11,6 +11,7 @@ import { useI18n } from '@/i18n'
 import { queryKeys } from '@/lib/query'
 import { getSettlements, type Settlement } from '@/services/accounting'
 
+import { CollapsibleCard } from '../components/CollapsibleCard'
 import { formatDateKey } from '../patients/format'
 import { formatPrice } from '../settings/price'
 import { SettlementDialog } from './SettlementDialog'
@@ -36,22 +37,35 @@ export function SettlementsSection({ period, doctorId }: { period: string; docto
   const money = (n: number) => formatPrice(n, intl)
 
   return (
-    <section aria-labelledby="settlements-title" className="mt-6 flex flex-col gap-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="settlements-title" className="flex items-center gap-2 text-base font-semibold">
-          <Scale aria-hidden className="size-4 text-muted-foreground" />
-          {t('accounting.settlement.list.title')}
-        </h2>
-        {totals && totals.count > 0 ? (
-          <p className="text-sm text-muted-foreground tabular-nums" data-testid="settlement-totals">
+    <CollapsibleCard
+      id="accounting.settlements"
+      title={t('accounting.settlement.list.title')}
+      icon={Scale}
+      summary={
+        totals && totals.count > 0 ? (
+          <p data-testid="settlement-totals">
             {t('accounting.settlement.list.activeCount', { count: totals.count })} ·{' '}
             {t('accounting.settlement.lab')} {money(totals.lab)} ·{' '}
             {t('accounting.settlement.doctor')} {money(totals.doctorAmount)} ·{' '}
             {t('accounting.settlement.center')} {money(totals.centerAmount)}
           </p>
-        ) : null}
-      </div>
-
+        ) : undefined
+      }
+      footer={
+        data.data && data.data.rows.meta.total > limit ? (
+          <DataTablePagination
+            page={page}
+            limit={limit}
+            total={data.data.rows.meta.total}
+            onPageChange={setPage}
+            onLimitChange={(next) => {
+              setLimit(next)
+              setPage(1)
+            }}
+          />
+        ) : undefined
+      }
+    >
       <AsyncState
         isLoading={false}
         error={data.isFetching ? undefined : (data.error ?? undefined)}
@@ -87,23 +101,10 @@ export function SettlementsSection({ period, doctorId }: { period: string; docto
             }
           </TableBodyState>
         </Table>
-        {data.data && data.data.rows.meta.total > limit ? (
-          <DataTablePagination
-            className="pt-3"
-            page={page}
-            limit={limit}
-            total={data.data.rows.meta.total}
-            onPageChange={setPage}
-            onLimitChange={(next) => {
-              setLimit(next)
-              setPage(1)
-            }}
-          />
-        ) : null}
       </AsyncState>
 
       <SettlementDialog id={viewing} onClose={() => setViewing(null)} />
-    </section>
+    </CollapsibleCard>
   )
 }
 

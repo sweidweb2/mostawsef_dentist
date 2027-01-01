@@ -67,6 +67,7 @@ import {
 import { AppointmentPayments, AppointmentPaymentStep } from './AppointmentPayments'
 import { AppointmentWorkPanel } from './AppointmentWorkPanel'
 import { AppointmentWorks } from './AppointmentWorks'
+import { PatientInfoFields } from './PatientInfoFields'
 import { PatientPicker } from './PatientPicker'
 import { allowedStatuses, STATUS_META, statusForSlot } from './status'
 import type { CalendarAppointment } from './useAppointments'
@@ -558,6 +559,10 @@ export function AppointmentForm({
                   ) : null}
                   <FieldError>{errors.patient}</FieldError>
                 </Field>
+                {/* The chosen patient's own details, editable in place with their own Save. */}
+                {!isNewPatient && form.patient ? (
+                  <PatientInfoFields key={form.patient.id} patientId={form.patient.id} />
+                ) : null}
               </SidePanelSection>
 
               <SidePanelSection

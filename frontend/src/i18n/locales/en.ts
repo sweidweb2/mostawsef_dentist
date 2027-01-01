@@ -621,6 +621,12 @@ export const en = {
       emptyHint:
         'Select an appointment, free time or an empty slot on the calendar to see it here.',
     },
+    patientInfo: {
+      title: "Patient's details",
+      hint: 'Corrections here save to the patient record, not the appointment.',
+      save: 'Save patient',
+      saved: 'Patient details saved',
+    },
     doctorsPage: {
       title: 'Doctors',
       description: 'Choose a doctor to open their calendar.',

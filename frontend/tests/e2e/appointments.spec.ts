@@ -749,6 +749,56 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
     await expect(panel).toBeHidden()
   })
 
+  test("the chosen patient's details are edited in place and saved to the patient", async ({
+    page,
+  }) => {
+    const api = await mockAppointmentsApi(page, [seedAppointment({ id: 'a1' })])
+    let record = {
+      ...PATIENTS[0]!,
+      motherName: null,
+      dateOfBirth: null,
+      bloodType: null,
+      isActive: true,
+      createdAt: NOW.toISOString(),
+      updatedAt: NOW.toISOString(),
+      visits: { count: 1, last: null },
+      balance: { due: 0, refund: 0 },
+    }
+    const patches: unknown[] = []
+    await page.route('**/api/v1/patients/p1', async (route) => {
+      if (route.request().method() === 'PATCH') {
+        const body = route.request().postDataJSON() as Partial<typeof record>
+        patches.push(body)
+        record = { ...record, ...body }
+      }
+      return route.fulfill({ json: record })
+    })
+    await openCalendar(page)
+
+    await eventBlock(page, 'Ahmad Saleh · Dr. Rami').click()
+    const panel = sidePanel(page)
+    const details = panel.getByRole('region', { name: "Patient's details" })
+    await expect(details.getByLabel('Full name')).toHaveValue('Ahmad Saleh')
+    await expect(details.getByRole('button', { name: 'Save patient' })).toHaveCount(0)
+
+    // A correction shows its own Save; Enter saves the patient, not the appointment.
+    await details.getByLabel('Phone').fill('0599 000 111')
+    await expect(details.getByRole('button', { name: 'Save patient' })).toBeVisible()
+    await details.getByLabel('Phone').press('Enter')
+    await expect.poll(() => patches.length).toBe(1)
+    expect(patches[0]).toMatchObject({ fullName: 'Ahmad Saleh', phone: '0599 000 111' })
+    await expect(page.getByText('Patient details saved')).toBeVisible()
+    await expect(details.getByRole('button', { name: 'Save patient' })).toHaveCount(0)
+    await expect(details.getByLabel('Phone')).toHaveValue('0599 000 111')
+    // The appointment itself was not saved.
+    expect(api.patches).toHaveLength(0)
+
+    // Unsaved patient edits count for the panel: closing asks first.
+    await details.getByLabel('Phone').fill('0599 999 999')
+    await panel.getByRole('button', { name: 'Close' }).click()
+    await expect(page.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeVisible()
+  })
+
   test('on a phone the side panel is a full-width sheet', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 800 })
     await mockAppointmentsApi(page, [])

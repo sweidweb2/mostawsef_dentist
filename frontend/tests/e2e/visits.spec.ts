@@ -8,7 +8,7 @@ import { openSection, sidePanel } from './helpers/sidePanel'
 
 /**
  * Appointment visits: the side panel lists the appointment's works and opens an "Add work" step
- * beside the form, to link one of the patient's works or create one, with an optional payment.
+ * beside the form, to link one of the patient's works or create one; payments have their own section.
  * The API is a stateful fake; the clock is fixed to Tue 2026-12-22 10:00.
  */
 
@@ -92,10 +92,15 @@ function makeWork(id: string, categoryId: string, total: number, paid: number, b
   }
 }
 
-type FakeApi = { posts: CreateVisitInput[]; deletes: string[]; linked: Work[] }
+type FakeApi = {
+  posts: CreateVisitInput[]
+  deletes: string[]
+  linked: Work[]
+  payments: { workId: string; amount: number; paidAt: string }[]
+}
 
 async function mockApi(page: Page, appt: Appointment, works: Work[]): Promise<FakeApi> {
-  const api: FakeApi = { posts: [], deletes: [], linked: [] }
+  const api: FakeApi = { posts: [], deletes: [], linked: [], payments: [] }
   let seq = 0
 
   await page.route('**/api/v1/appointments/lookups/patients*', (route) =>
@@ -132,15 +137,34 @@ async function mockApi(page: Page, appt: Appointment, works: Work[]): Promise<Fa
       },
     }),
   )
-  // Filters like the API: the panel asks for the patient's works with the appointment's doctor.
+  // Filters like the API: the panel asks for the patient's works with the appointment's doctor,
+  // and the Payments section for the patient's works still owing.
   await page.route(/\/api\/v1\/works(\?.*)?$/, (route) => {
     const query = new URL(route.request().url()).searchParams
     const data = works.filter(
       (w) =>
         w.patientId === query.get('patientId') &&
-        (!query.get('doctorId') || w.doctorId === query.get('doctorId')),
+        (!query.get('doctorId') || w.doctorId === query.get('doctorId')) &&
+        (!query.get('balance') || w.balance === query.get('balance')),
     )
     return route.fulfill({ json: { data, meta: { page: 1, limit: 100, total: data.length } } })
+  })
+  // A payment on a work: the work takes it (the lists reload from `works`).
+  await page.route(/\/api\/v1\/works\/([^/?]+)\/payments$/, (route) => {
+    const workId = new URL(route.request().url()).pathname.split('/').at(-2)!
+    const input = route.request().postDataJSON() as { amount: number; paidAt: string }
+    api.payments.push({ workId, amount: input.amount, paidAt: input.paidAt })
+    const at = works.findIndex((w) => w.id === workId)
+    const before = works[at]!
+    const work = makeWork(
+      workId,
+      before.items[0]!.workCategoryId,
+      before.total,
+      before.paid + input.amount,
+      before.doctor,
+    )
+    works[at] = work
+    return route.fulfill({ status: 201, json: { payment: null, work } })
   })
   await page.route(/\/api\/v1\/appointments\/a1\/visits(\/[^/?]+)?$/, async (route: Route) => {
     const req = route.request()
@@ -233,9 +257,7 @@ test.describe('appointment visits: works of an appointment', () => {
     })
   })
 
-  test('links an existing work with a payment, then returns to the appointment', async ({
-    page,
-  }) => {
+  test('links an existing work, then returns to the appointment', async ({ page }) => {
     const api = await mockApi(page, appointment(), [
       makeWork('w1', 'c1', 100, 0),
       makeWork('w2', 'c2', 30, 0, otherDoctor),
@@ -256,18 +278,13 @@ test.describe('appointment visits: works of an appointment', () => {
     // Another doctor's work of this patient is not offered.
     await expect(page.getByRole('option')).toHaveCount(1)
     await page.getByRole('option', { name: /Filling/ }).click()
-    await panel.getByText('Take a payment now').click()
-    await expect(panel.getByText('Up to $100')).toBeVisible()
-    // The payment date defaults to the appointment's day.
-    await expect(panel.locator('#visit-paid-at')).toHaveValue('2026-12-21')
-    await panel.locator('#visit-amount').fill('40')
+    // Payments are no longer taken here: they have their own section.
+    await expect(panel.getByText('Take a payment now')).toHaveCount(0)
     await panel.getByRole('button', { name: 'Add work' }).click()
 
     await expect(panel).toBeHidden()
     await expect(dialog.getByRole('heading', { name: 'Ahmad Saleh' })).toBeVisible()
-    expect(api.posts).toEqual([
-      { workId: 'w1', payment: { amount: 40, paidAt: '2026-12-21', notes: null } },
-    ])
+    expect(api.posts).toEqual([{ workId: 'w1', payment: null }])
     await expect(dialog.getByRole('listitem').filter({ hasText: 'Filling' })).toBeVisible()
     // With works linked, the patient and the doctor can't be changed.
     await openSection(dialog, 'Patient')
@@ -277,7 +294,9 @@ test.describe('appointment visits: works of an appointment', () => {
     await expect(dialog.locator('#appointment-doctor')).toBeDisabled()
   })
 
-  test('creates a new work; the payment is capped at its total', async ({ page }) => {
+  test('creates a new work for the doctor; going back with a choice asks first', async ({
+    page,
+  }) => {
     const api = await mockApi(page, appointment(), [])
     const dialog = await openAppointment(page)
     await dialog.getByRole('button', { name: 'Add work' }).click()
@@ -294,19 +313,13 @@ test.describe('appointment visits: works of an appointment', () => {
     await page.getByRole('option', { name: 'Filling' }).click()
     await expect(panel.locator('#visit-items-0-price')).toHaveValue('100')
     await expect(panel.getByTestId('visit-items-total')).toHaveText('$100')
-    await panel.getByText('Take a payment now').click()
-    await panel.locator('#visit-amount').fill('150')
-    await panel.getByRole('button', { name: 'Add work' }).click()
-    await expect(panel.getByText('At most $100')).toBeVisible()
-    expect(api.posts).toHaveLength(0)
 
-    // Going back with typed input asks first; Cancel stays on the step.
+    // Going back with a choice made asks first; Cancel stays on the step.
     await panel.getByRole('button', { name: 'Back' }).click()
     const confirm = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' })
     await confirm.getByRole('button', { name: 'Cancel' }).click()
-    await expect(panel.locator('#visit-amount')).toHaveValue('150')
+    await expect(panel.locator('#visit-items-0-price')).toHaveValue('100')
 
-    await panel.locator('#visit-amount').fill('50')
     await panel.getByRole('button', { name: 'Add work' }).click()
     await expect(panel).toBeHidden()
     expect(api.posts).toEqual([
@@ -314,9 +327,62 @@ test.describe('appointment visits: works of an appointment', () => {
         newWork: {
           items: [{ workCategoryId: 'c1', price: 100, quantity: 1, chartType: null, teeth: [] }],
         },
-        payment: { amount: 50, paidAt: '2026-12-21', notes: null },
+        payment: null,
       },
     ])
+  })
+
+  test("Payments: its own icon takes the patient's payments; locked once nothing is due", async ({
+    page,
+  }) => {
+    const api = await mockApi(page, appointment(), [
+      makeWork('w1', 'c1', 100, 40),
+      // Another doctor's work of the patient is paid here too.
+      makeWork('w2', 'c2', 30, 0, otherDoctor),
+      makeWork('w3', 'c3', 200, 200),
+    ])
+    const dialog = await openAppointment(page)
+
+    // The fifth icon, after Works.
+    const tabs = dialog.getByRole('tablist', { name: 'Appointment sections' }).getByRole('tab')
+    await expect(tabs).toHaveCount(5)
+    await expect(tabs.nth(4)).toHaveText('Payments')
+    await openSection(dialog, 'Payments')
+    const section = dialog.locator('#appointment-section-payments')
+    await expect(section).toContainText('Works left to pay: 2 · $90 in all')
+    await expect(section).toContainText('$60 left of $100')
+    await expect(section).toContainText('Dr. Lina')
+    // Fully paid works are not listed.
+    await expect(section.getByRole('listitem')).toHaveCount(2)
+
+    // A payment opens as a step of the panel, capped at what is left.
+    await section.getByRole('button', { name: 'Record a payment for Filling' }).click()
+    const step = dialog.getByRole('region', { name: 'Record payment' })
+    await expect(step).toContainText('Filling · $60 left to pay')
+    await step.locator('#payment-new-amount').fill('70')
+    await step.getByRole('button', { name: 'Add payment' }).click()
+    await expect(step.getByText('At most $60')).toBeVisible()
+    await step.locator('#payment-new-amount').fill('60')
+    await step.getByRole('button', { name: 'Add payment' }).click()
+    await expect(step).toBeHidden()
+    expect(api.payments).toEqual([{ workId: 'w1', amount: 60, paidAt: '2026-12-22' }])
+    await expect(section.getByRole('listitem')).toHaveCount(1)
+
+    // The last one paid: the section says so, and its icon locks once left.
+    await section.getByRole('button', { name: 'Record a payment for Cleaning' }).click()
+    await step.locator('#payment-new-amount').fill('30')
+    await step.getByRole('button', { name: 'Add payment' }).click()
+    await expect(section).toContainText('Nothing left to pay.')
+    await openSection(dialog, 'Notes')
+    await expect(dialog.getByRole('tab', { name: 'Payments' })).toBeDisabled()
+  })
+
+  test('Payments is locked for a patient who owes nothing', async ({ page }) => {
+    await mockApi(page, appointment(), [makeWork('w1', 'c1', 100, 100)])
+    const dialog = await openAppointment(page)
+    const payments = dialog.getByRole('tab', { name: 'Payments' })
+    await expect(payments).toBeDisabled()
+    await expect(payments).toHaveAttribute('title', 'Payments · Nothing left to pay.')
   })
 
   test('removes a work from the appointment', async ({ page }) => {

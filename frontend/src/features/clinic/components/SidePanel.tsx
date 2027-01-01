@@ -267,6 +267,10 @@ export type SidePanelNavItem<T extends string> = {
   panelId: string
   /** A field in it failed validation: marked with a dot. */
   invalid?: boolean
+  /** Locked: shown but can't be opened (arrow keys skip it). Never the selected one. */
+  disabled?: boolean
+  /** Why it is locked (the icon's tooltip). */
+  disabledHint?: string
 }
 
 /**
@@ -289,7 +293,15 @@ export function SidePanelSectionNav<T extends string>({
     if (!step) return
     event.preventDefault()
     const at = items.findIndex((item) => item.id === value)
-    const next = items[(at + step + items.length) % items.length]!
+    // The next icon that can be opened (locked ones are skipped).
+    let next = items[at]!
+    for (let i = 1; i <= items.length; i++) {
+      const candidate = items[(at + step * i + items.length * i) % items.length]!
+      if (!candidate.disabled) {
+        next = candidate
+        break
+      }
+    }
     onChange(next.id)
     event.currentTarget.querySelector<HTMLButtonElement>(`[data-section="${next.id}"]`)?.focus()
   }
@@ -301,36 +313,42 @@ export function SidePanelSectionNav<T extends string>({
       onKeyDown={onKeyDown}
       className="flex shrink-0 flex-col items-center gap-1 border-l border-border bg-muted/40 px-1.5 py-3"
     >
-      {items.map(({ id, label: itemLabel, icon: Icon, panelId, invalid }) => {
-        const selected = id === value
-        return (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            data-section={id}
-            aria-selected={selected}
-            aria-controls={panelId}
-            title={itemLabel}
-            tabIndex={selected ? 0 : -1}
-            onClick={() => onChange(id)}
-            className={cn(
-              'relative flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
-              selected && 'bg-background text-foreground shadow-xs ring-1 ring-border',
-            )}
-          >
-            <Icon className="size-4" aria-hidden />
-            {/* Named by text, not `aria-label`: the section's field labels stay unique. */}
-            <span className="sr-only">{itemLabel}</span>
-            {invalid ? (
-              <span
-                aria-hidden
-                className="absolute top-1 right-1 size-1.5 rounded-full bg-destructive"
-              />
-            ) : null}
-          </button>
-        )
-      })}
+      {items.map(
+        ({ id, label: itemLabel, icon: Icon, panelId, invalid, disabled, disabledHint }) => {
+          const selected = id === value
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              data-section={id}
+              aria-selected={selected}
+              aria-controls={panelId}
+              title={disabled && disabledHint ? `${itemLabel} · ${disabledHint}` : itemLabel}
+              tabIndex={selected ? 0 : -1}
+              disabled={disabled}
+              aria-disabled={disabled || undefined}
+              onClick={() => onChange(id)}
+              className={cn(
+                'relative flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
+                selected && 'bg-background text-foreground shadow-xs ring-1 ring-border',
+                disabled &&
+                  'cursor-not-allowed opacity-40 hover:bg-transparent hover:text-muted-foreground',
+              )}
+            >
+              <Icon className="size-4" aria-hidden />
+              {/* Named by text, not `aria-label`: the section's field labels stay unique. */}
+              <span className="sr-only">{itemLabel}</span>
+              {invalid ? (
+                <span
+                  aria-hidden
+                  className="absolute top-1 right-1 size-1.5 rounded-full bg-destructive"
+                />
+              ) : null}
+            </button>
+          )
+        },
+      )}
     </div>
   )
 }

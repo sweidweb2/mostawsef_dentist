@@ -29,7 +29,6 @@ import {
 import { useUnsavedChanges } from '../components/useUnsavedChanges'
 import { formatTimestampDay } from '../patients/format'
 import { formatPrice } from '../settings/price'
-import { TeethPanelStep, type TeethRequest } from '../teeth/TeethDialog'
 import { useWorkCache } from '../works/useWorkCache'
 import { useWorkForm } from '../works/useWorkForm'
 import { workTitle } from '../works/workItems'
@@ -95,7 +94,6 @@ export function AppointmentWorkPanel({
   const [workId, setWorkId] = useState('')
   const [errors, setErrors] = useState<FieldErrors<'workId'>>({})
   const [isLinking, setIsLinking] = useState(false)
-  const [teethRequest, setTeethRequest] = useState<TeethRequest | null>(null)
   /** "Separate work" was picked and waits for the confirmation. */
   const [askSeparate, setAskSeparate] = useState(false)
 
@@ -118,7 +116,6 @@ export function AppointmentWorkPanel({
       onBack()
     },
     idPrefix: 'visit',
-    onPickTeeth: setTeethRequest,
     resetKey: appointment.id,
   })
 
@@ -174,7 +171,7 @@ export function AppointmentWorkPanel({
 
   return (
     <>
-      <SidePanelStep active={teethRequest === null}>
+      <SidePanelStep>
         <section aria-label={t('appointments.works.add')} className="flex min-h-0 flex-1 flex-col">
           <Form
             onSubmit={(e) => (isExisting ? void link(e) : created.submit(e))}
@@ -264,15 +261,6 @@ export function AppointmentWorkPanel({
           </Form>
         </section>
       </SidePanelStep>
-      {teethRequest ? (
-        <SidePanelStep>
-          <TeethPanelStep
-            request={teethRequest}
-            onBack={() => setTeethRequest(null)}
-            onClose={onClose}
-          />
-        </SidePanelStep>
-      ) : null}
       <ConfirmDialog
         open={askSeparate}
         title={t('appointments.works.separateConfirm.title')}

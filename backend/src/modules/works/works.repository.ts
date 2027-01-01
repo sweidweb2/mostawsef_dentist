@@ -20,8 +20,11 @@ import {
   type PaymentRefusal,
   type PaymentType,
   type PaymentUpdate,
+  sortTeeth,
   toCents,
+  TOOTH_TOOLTIP_LIMIT,
   type ToothHistoryEntry,
+  type ToothTreatments,
   type Work,
   type WorkBalance,
   type WorkInput,
@@ -401,6 +404,9 @@ export type DeleteResult = {
  */
 export const TIMELINE_LIMIT = 500
 
+/** Most tooth rows read for one patient's chart (52 teeth × a handful of items, with room). */
+export const PATIENT_TEETH_LIMIT = 2000
+
 export type WorksRepository = {
   findPage: (query: ListWorksQuery) => Promise<{ items: Work[]; total: number }>
   findById: (id: string) => Promise<Work | null>
@@ -439,7 +445,10 @@ export type WorksRepository = {
     page: number,
     limit: number,
   ) => Promise<{ items: ToothHistoryEntry[]; total: number }>
-  /** The patient's teeth with any item on them; null when the patient doesn't exist. */
+  /**
+   * The patient's teeth with any item on them, sorted, and each tooth's latest treatments; null
+   * when the patient doesn't exist.
+   */
   findPatientTeeth: (patientId: string) => Promise<PatientTeeth | null>
   /** The work's payments and appointments, for its timeline; null when the work doesn't exist. */
   findTimeline: (workId: string) => Promise<TimelineSource | null>
@@ -631,18 +640,49 @@ export function createWorksRepository(): WorksRepository {
       }
     },
 
+    // One read for the whole chart: every tooth of the patient's items, newest first, with what
+    // the tooltip shows. A patient has at most 52 teeth and a handful of items on each; the cap
+    // only keeps a runaway record from building an unbounded answer.
     async findPatientTeeth(patientId) {
       const [exists, rows] = await Promise.all([
         prisma.patient.count({ where: { id: patientId } }),
-        // Bounded by the number of teeth (52), whatever the patient's history.
         prisma.workItemTooth.findMany({
           where: { workItem: { work: { patientId } } },
-          distinct: ['toothCode'],
-          select: { toothCode: true },
-          orderBy: { toothCode: 'asc' },
+          select: {
+            toothCode: true,
+            addedOn: true,
+            workItem: {
+              select: {
+                id: true,
+                workCategory: { select: { id: true, name: true } },
+                work: { select: { id: true, doctor: { select: { id: true, name: true } } } },
+              },
+            },
+          },
+          orderBy: [
+            { addedOn: 'desc' },
+            { workItem: { work: { createdAt: 'desc' } } },
+            { id: 'asc' },
+          ],
+          take: PATIENT_TEETH_LIMIT,
         }),
       ])
-      return exists > 0 ? { patientId, teeth: rows.map((row) => row.toothCode) } : null
+      if (exists === 0) return null
+      const treatments: Record<string, ToothTreatments> = {}
+      for (const row of rows) {
+        const entry = (treatments[row.toothCode] ??= { latest: [], total: 0 })
+        entry.total += 1
+        if (entry.latest.length < TOOTH_TOOLTIP_LIMIT) {
+          entry.latest.push({
+            workItemId: row.workItem.id,
+            workId: row.workItem.work.id,
+            workCategory: row.workItem.workCategory,
+            addedOn: fromDbDate(row.addedOn),
+            doctor: row.workItem.work.doctor,
+          })
+        }
+      }
+      return { patientId, teeth: sortTeeth(Object.keys(treatments)), treatments }
     },
 
     async findTimeline(workId) {

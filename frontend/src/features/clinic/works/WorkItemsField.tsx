@@ -1,8 +1,7 @@
 import { useState } from 'react'
 import { toDateKey } from '@shared/appointment-status'
-import { chartTypeForAge } from '@shared/teeth'
+import { chartTypeForAge, chartTypeOfTeeth } from '@shared/teeth'
 import { useQuery } from '@tanstack/react-query'
-import { cn } from 'cn'
 import { Plus, Trash2 } from 'lucide-react'
 
 import { FieldDescription, FieldError, FieldLabel } from '@/components/forms'
@@ -22,16 +21,11 @@ import type { WorkCategory } from '@/services/workCategories'
 import { MAX_WORK_ITEMS } from '@/services/works'
 
 import { formatPrice } from '../settings/price'
-import {
-  TeethDialog,
-  type TeethDialogState,
-  type TeethRequest,
-  type TeethValue,
-} from '../teeth/TeethDialog'
-import { DEFAULT_TOOTH_COLOR } from '../teeth/toothColors'
+import { itemColorAt } from '../teeth/toothColors'
 import { ToothIcon } from '../teeth/ToothIcon'
 import { teethList } from '../teeth/toothNames'
-import { draftsTotal, emptyItem, type ItemDraft, savedTeethOf } from './workItems'
+import { WorkTeethChart } from '../teeth/WorkTeethChart'
+import { draftsTotal, emptyItem, type ItemDraft, parseQuantity } from './workItems'
 
 /** Visible above each input when narrow; in the wide layout the column headers say it. */
 const rowLabel = 'text-xs font-normal text-muted-foreground @lg/items:sr-only'
@@ -48,17 +42,13 @@ type WorkItemsFieldProps = {
   /** The record's patient: a new item's chart starts from their age. */
   patientId?: string | null
   error?: string
-  /**
-   * Opens a row's tooth chart in the host (e.g. a side-panel step) instead of this field's own
-   * dialog.
-   */
-  onPickTeeth?: (request: TeethRequest) => void
 }
 
 /**
  * The works (categories) of one record: each with a quantity and its own unit price, which starts
  * at the price list's and can be changed (a discount). Each category once; the total is the sum.
- * Every picked work gets a tooth button: its chart opens in a dialog (teeth are optional).
+ * One "Teeth" button opens the chart of the whole record: click a tooth, tick its works (teeth are
+ * optional and never change the quantity; a row whose tooth count differs gets a warning).
  */
 export function WorkItemsField({
   id,
@@ -67,7 +57,6 @@ export function WorkItemsField({
   categories,
   patientId,
   error,
-  onPickTeeth,
 }: WorkItemsFieldProps) {
   const { t, intl } = useI18n()
   const money = (n: number) => formatPrice(n, intl)
@@ -84,7 +73,7 @@ export function WorkItemsField({
   })
   const defaultChart = chartTypeForAge(patient.data?.dateOfBirth, toDateKey(new Date()))
 
-  const [teethFor, setTeethFor] = useState<string | null>(null)
+  const [isChartOpen, setIsChartOpen] = useState(false)
 
   const update = (key: string, patch: Partial<ItemDraft>) =>
     onChange(value.map((d) => (d.key === key ? { ...d, ...patch } : d)))
@@ -101,26 +90,32 @@ export function WorkItemsField({
     (c) => c.isActive || value.some((d) => d.workCategoryId === c.id),
   )
 
-  function teethStateOf(draft: ItemDraft | undefined): TeethDialogState {
-    const category = draft ? categoryOf(draft.workCategoryId) : undefined
-    if (!draft || !category) return null
-    return {
-      categoryName: category.name,
-      chartType: draft.chartType ?? defaultChart,
-      teeth: draft.teeth,
-      color: DEFAULT_TOOTH_COLOR,
-      hasSavedTeeth: (savedTeethOf(draft)?.length ?? 0) > 0,
-    }
-  }
+  // The rows with a work picked: they can take teeth (each with its own colour on the chart).
+  const chartItems = value.flatMap((draft, index) => {
+    const category = categoryOf(draft.workCategoryId)
+    return category
+      ? [
+          {
+            key: draft.key,
+            name: category.name,
+            color: itemColorAt(index),
+            teeth: draft.teeth,
+            quantity: parseQuantity(draft.quantity),
+          },
+        ]
+      : []
+  })
+  const teethCount = new Set(value.flatMap((d) => d.teeth)).size
 
-  function saveTeeth(key: string, { chartType, teeth }: TeethValue) {
-    update(key, { teeth, chartType: teeth.length > 0 ? chartType : null })
-  }
-
-  function openTeeth(draft: ItemDraft) {
-    const state = teethStateOf(draft)
-    if (onPickTeeth && state) onPickTeeth({ state, onSave: (v) => saveTeeth(draft.key, v) })
-    else setTeethFor(draft.key)
+  // The chart's answer: each row's teeth, its chart following from them.
+  function saveTeeth(teethByKey: Record<string, string[]>) {
+    onChange(
+      value.map((d) => {
+        const teeth = teethByKey[d.key] ?? d.teeth
+        return { ...d, teeth, chartType: chartTypeOfTeeth(teeth) }
+      }),
+    )
+    setIsChartOpen(false)
   }
 
   return (
@@ -129,10 +124,8 @@ export function WorkItemsField({
       aria-invalid={Boolean(error) || undefined}
     >
       <legend className="mb-2 text-sm font-medium">{t('works.items.label')}</legend>
-      <div className="hidden grid-cols-[minmax(0,1fr)_2.25rem_4.5rem_6.5rem_2rem] gap-2 text-xs text-muted-foreground @lg/items:grid">
+      <div className="hidden grid-cols-[minmax(0,1fr)_4.5rem_6.5rem_2rem] gap-2 text-xs text-muted-foreground @lg/items:grid">
         <span>{t('works.category')}</span>
-        {/* The teeth column: no header (the tooth button names itself); keeps the column. */}
-        <span aria-hidden />
         <span>{t('works.items.quantity')}</span>
         <span>{t('works.items.unitPrice')}</span>
       </div>
@@ -149,8 +142,10 @@ export function WorkItemsField({
           const category = categoryOf(draft.workCategoryId)
           const name = category?.name
           const rowId = `${id}-${index}`
-          // Every work takes teeth, once one is picked.
-          const hasTeethButton = name !== undefined
+          const quantity = parseQuantity(draft.quantity)
+          // Teeth are a reference: a different count than the quantity is only pointed out.
+          const isMismatch =
+            draft.teeth.length > 0 && quantity !== null && draft.teeth.length !== quantity
           return (
             <li
               key={draft.key}
@@ -158,24 +153,11 @@ export function WorkItemsField({
             >
               {/*
                * Narrow (phones, the appointment panel): a card — the work and its remove button,
-               * then teeth · quantity · price, each with its label. Wide: one line under the
-               * column headers. The remove button is placed explicitly so both orders hold.
+               * then quantity · price, each with its label. Wide: one line under the column
+               * headers. The remove button is placed explicitly so both orders hold.
                */}
-              <div
-                className={cn(
-                  'grid items-end gap-x-2 gap-y-3 @lg/items:grid-cols-[minmax(0,1fr)_2.25rem_4.5rem_6.5rem_2rem] @lg/items:gap-y-2',
-                  // Without a tooth button, quantity starts under the work (no empty column).
-                  hasTeethButton
-                    ? 'grid-cols-[auto_minmax(0,1fr)_minmax(0,1.4fr)_2rem]'
-                    : 'grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_2rem]',
-                )}
-              >
-                <div
-                  className={cn(
-                    'flex min-w-0 flex-col gap-1 @lg/items:col-span-1',
-                    hasTeethButton ? 'col-span-3' : 'col-span-2',
-                  )}
-                >
+              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_2rem] items-end gap-x-2 gap-y-3 @lg/items:grid-cols-[minmax(0,1fr)_4.5rem_6.5rem_2rem] @lg/items:gap-y-2">
+                <div className="col-span-2 flex min-w-0 flex-col gap-1 @lg/items:col-span-1">
                   <FieldLabel htmlFor={`${rowId}-category`} className={rowLabel}>
                     {t('works.category')}
                   </FieldLabel>
@@ -200,33 +182,6 @@ export function WorkItemsField({
                     </SelectContent>
                   </Select>
                 </div>
-                {hasTeethButton ? (
-                  <div className="flex flex-col gap-1">
-                    <span aria-hidden className={rowLabel}>
-                      {t('teeth.teethLabel')}
-                    </span>
-                    <Button
-                      type="button"
-                      variant={draft.teeth.length > 0 ? 'secondary' : 'outline'}
-                      size="icon"
-                      className="relative"
-                      aria-label={t('teeth.open', { name })}
-                      title={t('teeth.open', { name })}
-                      data-testid={`${rowId}-teeth`}
-                      onClick={() => openTeeth(draft)}
-                    >
-                      <ToothIcon aria-hidden />
-                      {draft.teeth.length > 0 ? (
-                        <span className="absolute -end-1.5 -top-1.5 rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground tabular-nums">
-                          {draft.teeth.length}
-                        </span>
-                      ) : null}
-                    </Button>
-                  </div>
-                ) : (
-                  // Keeps the wide layout's teeth column; takes no cell when narrow.
-                  <span className="hidden @lg/items:block" />
-                )}
                 <div className="flex min-w-0 flex-col gap-1">
                   <FieldLabel htmlFor={`${rowId}-quantity`} className={rowLabel}>
                     {t('works.items.quantity')}
@@ -257,10 +212,7 @@ export function WorkItemsField({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className={cn(
-                    'row-start-1 text-muted-foreground hover:text-destructive @lg/items:col-start-5',
-                    hasTeethButton ? 'col-start-4' : 'col-start-3',
-                  )}
+                  className="col-start-3 row-start-1 text-muted-foreground hover:text-destructive @lg/items:col-start-4"
                   aria-label={
                     name ? t('works.items.remove', { name }) : t('works.items.removeEmpty')
                   }
@@ -274,10 +226,23 @@ export function WorkItemsField({
               </div>
               {draft.teeth.length > 0 ? (
                 <p className="text-xs text-muted-foreground" data-testid={`${rowId}-teeth-list`}>
+                  <span
+                    aria-hidden
+                    className="me-1.5 inline-block size-2 rounded-full align-middle"
+                    style={{ backgroundColor: itemColorAt(index) }}
+                  />
                   {t('teeth.teethLabel')}:{' '}
                   <bdi dir="ltr" className="tabular-nums">
                     {teethList(draft.teeth)}
                   </bdi>
+                </p>
+              ) : null}
+              {isMismatch ? (
+                <p className="text-xs text-action-warning" data-testid={`${rowId}-teeth-mismatch`}>
+                  {t('works.items.teethMismatch', {
+                    teeth: String(draft.teeth.length),
+                    quantity: String(quantity),
+                  })}
                 </p>
               ) : null}
             </li>
@@ -286,16 +251,36 @@ export function WorkItemsField({
       </ul>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={isFull || value.length >= choosable.length}
-          onClick={() => onChange([...value, emptyItem()])}
-        >
-          <Plus aria-hidden />
-          {t('works.items.add')}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isFull || value.length >= choosable.length}
+            onClick={() => onChange([...value, emptyItem()])}
+          >
+            <Plus aria-hidden />
+            {t('works.items.add')}
+          </Button>
+          {/* One chart for the whole record: a tooth, then the works done on it. */}
+          <Button
+            type="button"
+            variant={teethCount > 0 ? 'secondary' : 'outline'}
+            size="sm"
+            title={t('teeth.workTitle')}
+            data-testid={`${id}-teeth`}
+            disabled={chartItems.length === 0}
+            onClick={() => setIsChartOpen(true)}
+          >
+            <ToothIcon aria-hidden />
+            {t('teeth.openWork')}
+            {teethCount > 0 ? (
+              <span className="rounded-full bg-primary px-1.5 text-[10px] leading-4 text-primary-foreground tabular-nums">
+                {teethCount}
+              </span>
+            ) : null}
+          </Button>
+        </div>
         <p className="text-sm">
           <span className="text-muted-foreground">{t('works.items.total')}: </span>
           <span className="text-base font-semibold tabular-nums" data-testid={`${id}-total`}>
@@ -308,14 +293,14 @@ export function WorkItemsField({
       ) : null}
       <FieldError>{error}</FieldError>
 
-      <TeethDialog
-        state={teethStateOf(value.find((d) => d.key === teethFor))}
-        onClose={() => setTeethFor(null)}
-        onSave={(v) => {
-          if (teethFor) saveTeeth(teethFor, v)
-          setTeethFor(null)
-        }}
-      />
+      {isChartOpen ? (
+        <WorkTeethChart
+          items={chartItems}
+          defaultChart={defaultChart}
+          onSave={saveTeeth}
+          onClose={() => setIsChartOpen(false)}
+        />
+      ) : null}
     </fieldset>
   )
 }

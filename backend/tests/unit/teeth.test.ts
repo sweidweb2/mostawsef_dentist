@@ -5,6 +5,7 @@ import {
   ADULT_UPPER,
   CHART_ROWS,
   chartTypeForAge,
+  chartTypeOfTeeth,
   CHILD_LOWER,
   CHILD_UPPER,
   fitsChart,
@@ -65,6 +66,18 @@ describe('FDI codes and chart layout', () => {
     expect(chartTypeForAge('2020-12-25', '2026-12-25')).toBe('MIXED') // 6 today
     expect(chartTypeForAge('2014-01-01', '2026-12-25')).toBe('MIXED') // 12
     expect(chartTypeForAge('2013-12-25', '2026-12-25')).toBe('ADULT') // 13 today
+  })
+
+  it("derives an item's chart from its own teeth (one chart per work)", () => {
+    expect(chartTypeOfTeeth([])).toBeNull()
+    expect(chartTypeOfTeeth(['16', '46'])).toBe('ADULT')
+    expect(chartTypeOfTeeth(['55', '85'])).toBe('CHILD')
+    expect(chartTypeOfTeeth(['16', '55'])).toBe('MIXED')
+    // Whatever it derives fits the server's check.
+    for (const teeth of [['16'], ['55'], ['16', '55']]) {
+      const chartType = chartTypeOfTeeth(teeth)
+      expect(resolveItemTeeth({ chartType, teeth, quantity: 1 }, null)).toMatchObject({ ok: true })
+    }
   })
 })
 

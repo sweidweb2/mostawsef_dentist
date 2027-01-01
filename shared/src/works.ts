@@ -1,6 +1,6 @@
 import type { AppointmentStatus } from './appointment-status.js'
 import type { Page } from './page.js'
-import type { ChartType, ToothHistoryEntry } from './teeth.js'
+import type { ChartType, ToothHistoryEntry, ToothTreatments } from './teeth.js'
 
 /**
  * Works (treatments) and their payments. Money is USD with two decimals, sent as numbers.
@@ -97,7 +97,12 @@ export type WorksPage = Page<Work>
 export type ToothHistoryPage = Page<ToothHistoryEntry>
 
 /** The patient's teeth that have any treatment recorded, sorted. */
-export type PatientTeeth = { patientId: string; teeth: string[] }
+export type PatientTeeth = {
+  patientId: string
+  teeth: string[]
+  /** Per treated tooth: its latest treatments (the chart's tooltip) and how many in all. */
+  treatments: Record<string, ToothTreatments>
+}
 
 /** PAYMENT = money received from the patient; REFUND = money given back to them. */
 export const PAYMENT_TYPES = ['PAYMENT', 'REFUND'] as const

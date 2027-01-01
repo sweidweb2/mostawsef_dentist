@@ -93,6 +93,18 @@ export function chartTypeForAge(dateOfBirth: string | null | undefined, today: s
   return age <= 12 ? 'MIXED' : 'ADULT'
 }
 
+/**
+ * The chart an item's teeth belong on: only adult teeth ADULT, only primary teeth CHILD, both
+ * MIXED; null without teeth. The teeth are picked on one chart for the whole work, so each item's
+ * chart follows from its own teeth.
+ */
+export function chartTypeOfTeeth(teeth: readonly string[]): ChartType | null {
+  if (teeth.length === 0) return null
+  const primary = teeth.filter(isPrimaryTooth).length
+  if (primary === 0) return 'ADULT'
+  return primary === teeth.length ? 'CHILD' : 'MIXED'
+}
+
 /** An item's teeth as already stored (on an edit, matched by its category). */
 export type SavedItemTeeth = { chartType: ChartType | null; teeth: string[]; quantity: number }
 
@@ -146,3 +158,19 @@ export type ToothHistoryEntry = {
   workCategory: { id: string; name: string }
   doctor: { id: string; name: string }
 }
+
+/** One item done on a tooth, as the patient chart's tooltip shows it. */
+export type ToothTreatment = {
+  workItemId: string
+  workId: string
+  workCategory: { id: string; name: string }
+  /** Wall-clock `YYYY-MM-DD` the tooth was done. */
+  addedOn: string
+  doctor: { id: string; name: string }
+}
+
+/** A treated tooth's latest treatments (newest first) and how many it has in all. */
+export type ToothTreatments = { latest: ToothTreatment[]; total: number }
+
+/** Most treatments sent per tooth for the tooltip (the rest are counted; a click lists all). */
+export const TOOTH_TOOLTIP_LIMIT = 5

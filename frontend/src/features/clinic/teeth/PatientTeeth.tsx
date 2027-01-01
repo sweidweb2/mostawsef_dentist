@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { toDateKey } from '@shared/appointment-status'
-import { type ChartType, chartTypeForAge, fitsChart } from '@shared/teeth'
+import { type ChartType, chartTypeForAge, fitsChart, type ToothTreatments } from '@shared/teeth'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -21,13 +22,29 @@ import { toothName } from './toothNames'
 
 const HISTORY_PER_PAGE = 10
 
+/** Card width (px): kept inside the window when placed next to a tooth. */
+const CARD_WIDTH = 256
+
 /**
- * The patient's teeth: treated ones coloured; clicking a tooth lists what was done on it.
+ * The patient's teeth: treated ones coloured. Pointing at a treated tooth (hover, a tap, or
+ * keyboard focus) shows a card with its latest treatments; clicking it lists all of them below.
  * The chart follows the patient's age, widened to MIXED when treated teeth don't fit it.
  */
 export function PatientTeeth({ patientId, patient }: { patientId: string; patient?: Patient }) {
   const { t } = useI18n()
   const [tooth, setTooth] = useState<string | null>(null)
+  const [peek, setPeek] = useState<{ code: string; anchor: DOMRect } | null>(null)
+  // A card placed on screen goes away when the page moves under it.
+  useEffect(() => {
+    if (!peek) return
+    const hide = () => setPeek(null)
+    window.addEventListener('scroll', hide, true)
+    window.addEventListener('resize', hide)
+    return () => {
+      window.removeEventListener('scroll', hide, true)
+      window.removeEventListener('resize', hide)
+    }
+  }, [peek])
   const teeth = useQuery({
     queryKey: queryKeys.works.patientTeeth(patientId),
     queryFn: ({ signal }) => getPatientTeeth(patientId, signal),
@@ -57,8 +74,16 @@ export function PatientTeeth({ patientId, patient }: { patientId: string; patien
             readOnly
             onToothClick={(code) => setTooth((current) => (current === code ? null : code))}
             activeTooth={tooth}
+            onToothPeek={setPeek}
             label={t('teeth.patientTitle')}
           />
+          {peek && teeth.data?.treatments[peek.code] ? (
+            <TreatmentsCard
+              code={peek.code}
+              anchor={peek.anchor}
+              treatments={teeth.data.treatments[peek.code]!}
+            />
+          ) : null}
           {tooth ? (
             <ToothHistory patientId={patientId} tooth={tooth} />
           ) : (
@@ -67,6 +92,50 @@ export function PatientTeeth({ patientId, patient }: { patientId: string; patien
         </AsyncState>
       </CardContent>
     </Card>
+  )
+}
+
+/** A treated tooth's latest treatments, next to it (what the tooltip shows). */
+function TreatmentsCard({
+  code,
+  anchor,
+  treatments,
+}: {
+  code: string
+  anchor: DOMRect
+  treatments: ToothTreatments
+}) {
+  const { t, intl } = useI18n()
+  const center = anchor.left + anchor.width / 2
+  const left = Math.min(Math.max(center - CARD_WIDTH / 2, 8), window.innerWidth - CARD_WIDTH - 8)
+  const more = treatments.total - treatments.latest.length
+  return createPortal(
+    <div
+      role="tooltip"
+      data-testid="tooth-treatments"
+      className="pointer-events-none fixed z-50 flex flex-col gap-1.5 rounded-lg border bg-popover p-3 text-sm text-popover-foreground shadow-md"
+      style={{ top: anchor.bottom + 6, left, width: CARD_WIDTH }}
+    >
+      <p className="font-medium">
+        <bdi dir="ltr">{code}</bdi> · {toothName(code, t)}
+      </p>
+      <ul className="flex flex-col gap-1">
+        {treatments.latest.map((entry) => (
+          <li key={entry.workItemId} className="flex flex-col">
+            <span dir="auto">{entry.workCategory.name}</span>
+            <span className="text-xs text-muted-foreground">
+              {formatDateKey(entry.addedOn, intl)} · {entry.doctor.name}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {more > 0 ? (
+        <p className="text-xs text-muted-foreground">
+          {t('teeth.treatmentsMore', { count: String(more) })}
+        </p>
+      ) : null}
+    </div>,
+    document.body,
   )
 }
 

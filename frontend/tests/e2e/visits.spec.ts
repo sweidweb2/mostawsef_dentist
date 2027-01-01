@@ -301,7 +301,7 @@ async function openAppointment(page: Page) {
 }
 
 test.describe('appointment visits: works of an appointment', () => {
-  test('a new work in the narrow panel takes teeth: tooth button, chart, quantity', async ({
+  test('a new work in the panel takes teeth on a big chart covering the calendar', async ({
     page,
   }) => {
     const api = await mockApi(page, appointment(), [])
@@ -309,30 +309,38 @@ test.describe('appointment visits: works of an appointment', () => {
     await dialog.getByRole('button', { name: 'Add work' }).click()
     const panel = dialog.getByRole('region', { name: 'Add work' })
 
-    // Every picked work has a tooth button.
     await panel.locator('#visit-items-0-category').click()
-    await page.getByRole('option', { name: 'Cleaning' }).click()
-    await expect(panel.getByTestId('visit-items-0-teeth')).toBeVisible()
+    await page.getByRole('option', { name: 'Crown' }).click()
     // The category keeps a usable width in the narrow panel (its own line).
     const select = await panel.locator('#visit-items-0-category').boundingBox()
     expect(select!.width).toBeGreaterThan(250)
-
-    await panel.locator('#visit-items-0-category').click()
-    await page.getByRole('option', { name: 'Crown' }).click()
     await panel.locator('#visit-items-0-quantity').fill('2')
-    await panel.getByTestId('visit-items-0-teeth').click()
-    // The chart opens as a further step of the side panel, not as a stacked dialog.
-    const teeth = dialog
-    await expect(teeth.getByRole('heading', { name: 'Teeth · Crown' })).toBeVisible()
-    await expect(page.getByRole('dialog')).toHaveCount(0)
-    await expect(panel).toBeHidden()
-    await expect(teeth.getByRole('tab', { name: 'Adult' })).toHaveAttribute('aria-selected', 'true')
-    await teeth.locator('[data-tooth="16"]').click()
-    await teeth.locator('[data-tooth="46"]').click()
-    await teeth.getByRole('button', { name: 'Save teeth' }).click()
+    await panel.getByTestId('visit-items-teeth').click()
 
-    // Back on the "Add work" step, the typed quantity is kept.
+    // The chart covers the calendar, its size; the side panel stays beside it, still usable.
+    const overlay = page.getByTestId('work-teeth-overlay')
+    await expect(overlay.getByRole('heading', { name: 'Teeth of this work' })).toBeVisible()
+    const calendar = (await page.getByTestId('appointments-calendar').boundingBox())!
+    const box = (await overlay.boundingBox())!
+    expect(Math.abs(box.x - calendar.x)).toBeLessThan(2)
+    expect(Math.abs(box.width - calendar.width)).toBeLessThan(2)
+    expect(Math.abs(box.height - calendar.height)).toBeLessThan(2)
+    await expect(panel).toBeVisible()
+
+    await expect(overlay.getByRole('tab', { name: 'Adult' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    for (const code of ['16', '46']) {
+      await overlay.locator(`[data-tooth="${code}"]`).click()
+      await overlay.getByRole('checkbox', { name: 'Crown' }).click()
+    }
+    await overlay.getByRole('button', { name: 'Save teeth' }).click()
+    await expect(overlay).toHaveCount(0)
+
+    // Back on the "Add work" step: the typed quantity is kept (it equals the teeth: no warning).
     await expect(panel.locator('#visit-items-0-quantity')).toHaveValue('2')
+    await expect(panel.getByTestId('visit-items-0-teeth-mismatch')).toHaveCount(0)
     await expect(panel.getByTestId('visit-items-total')).toHaveText('$400')
     await panel.getByRole('button', { name: 'Add work' }).click()
     await expect.poll(() => api.posts.length).toBe(1)
@@ -341,6 +349,38 @@ test.describe('appointment visits: works of an appointment', () => {
         items: [{ workCategoryId: 'c3', quantity: 2, chartType: 'ADULT', teeth: ['16', '46'] }],
       },
     })
+  })
+
+  test('the chart over the calendar closes with its ✕ or Escape, asking first about changes', async ({
+    page,
+  }) => {
+    await mockApi(page, appointment(), [])
+    const dialog = await openAppointment(page)
+    await dialog.getByRole('button', { name: 'Add work' }).click()
+    const panel = dialog.getByRole('region', { name: 'Add work' })
+    await panel.locator('#visit-items-0-category').click()
+    await page.getByRole('option', { name: 'Filling' }).click()
+
+    const overlay = page.getByTestId('work-teeth-overlay')
+    // Nothing changed: Escape closes it at once, and only it (the panel stays on its step).
+    await panel.getByTestId('visit-items-teeth').click()
+    await expect(overlay).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(overlay).toHaveCount(0)
+    await expect(panel).toBeVisible()
+
+    // A tooth ticked: ✕ asks; Cancel keeps it, Discard closes it.
+    await panel.getByTestId('visit-items-teeth').click()
+    await overlay.locator('[data-tooth="11"]').click()
+    await overlay.getByRole('checkbox', { name: 'Filling' }).click()
+    await overlay.getByRole('button', { name: 'Close' }).click()
+    const confirm = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' })
+    await confirm.getByRole('button', { name: 'Cancel' }).click()
+    await expect(overlay.locator('[data-tooth="11"]')).toHaveAttribute('data-selected', 'true')
+    await overlay.getByRole('button', { name: 'Close' }).click()
+    await confirm.getByRole('button', { name: 'Discard changes' }).click()
+    await expect(overlay).toHaveCount(0)
+    await expect(panel.getByTestId('visit-items-0-teeth-list')).toHaveCount(0)
   })
 
   test('links an existing work, then returns to the appointment', async ({ page }) => {

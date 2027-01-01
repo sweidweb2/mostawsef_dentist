@@ -185,7 +185,26 @@ async function mockApi(page: Page) {
     const patientId = new URL(route.request().url()).searchParams.get('patientId')
     const own = store.works.filter((w) => w.patientId === patientId)
     const teeth = [...new Set(own.flatMap((w) => w.items.flatMap((i) => i.teeth)))].sort()
-    return route.fulfill({ json: { patientId, teeth } })
+    // Each tooth's treatments for the tooltip, newest work first.
+    const treatments: Record<string, { latest: unknown[]; total: number }> = {}
+    for (const w of own) {
+      for (const i of w.items) {
+        for (const code of i.teeth) {
+          const entry = (treatments[code] ??= { latest: [], total: 0 })
+          entry.total += 1
+          if (entry.latest.length < 5) {
+            entry.latest.push({
+              workItemId: i.id,
+              workId: w.id,
+              workCategory: { id: i.workCategory.id, name: i.workCategory.name },
+              addedOn: i.addedOn,
+              doctor: w.doctor,
+            })
+          }
+        }
+      }
+    }
+    return route.fulfill({ json: { patientId, teeth, treatments } })
   })
   await page.route(/\/api\/v1\/works\/teeth\/history(\?.*)?$/, (route) => {
     const query = new URL(route.request().url()).searchParams
@@ -251,75 +270,92 @@ test.describe('clinic: tooth chart on work items', () => {
     await page.clock.setFixedTime(NOW)
   })
 
-  test('any work takes teeth; the quantity stays typed; saved with its chart', async ({ page }) => {
+  test('one chart for the work: a tooth, then its works; the quantity stays typed', async ({
+    page,
+  }) => {
     const store = await mockApi(page)
     const dialog = await startNewWork(page, 'p1')
 
-    // No work picked yet: no tooth button. Once picked, every work has one.
-    await expect(dialog.getByTestId('work-items-0-teeth')).toHaveCount(0)
-    await dialog.getByRole('combobox', { name: 'Work' }).click()
-    await page.getByRole('option', { name: 'Cleaning' }).click()
-    await expect(dialog.getByTestId('work-items-0-teeth')).toBeVisible()
-
+    // No work picked yet: nothing to put teeth on.
+    await expect(dialog.getByTestId('work-items-teeth')).toBeDisabled()
     await dialog.getByRole('combobox', { name: 'Work' }).click()
     await page.getByRole('option', { name: 'Filling' }).click()
     await dialog.locator('#work-items-0-quantity').fill('3')
 
-    await dialog.getByTestId('work-items-0-teeth').click()
-    const teeth = page.getByRole('dialog', { name: 'Teeth · Filling' })
-    // No birth date: the adult chart. Teeth are optional: saving none is allowed.
+    await dialog.getByTestId('work-items-teeth').click()
+    const teeth = page.getByRole('dialog', { name: 'Teeth of this work' })
+    // No birth date: the adult chart. Nothing chosen yet: the box says what to do.
     await expect(teeth.getByRole('tab', { name: 'Adult' })).toHaveAttribute('aria-selected', 'true')
-    await expect(teeth.getByRole('button', { name: 'Save teeth' })).toBeEnabled()
+    await expect(teeth).toContainText('Click a tooth on the chart to choose the works done on it.')
+
+    // A tooth, then the works done on it.
     await tooth(teeth, '16').click()
+    await expect(teeth.getByRole('heading', { name: 'Works done on tooth 16' })).toBeVisible()
+    await expect(teeth).toContainText('Upper right first molar')
+    await teeth.getByRole('checkbox', { name: 'Filling' }).click()
     await tooth(teeth, '26').focus()
     await page.keyboard.press('Enter')
-    await expect(tooth(teeth, '16')).toHaveAttribute('aria-pressed', 'true')
-    await expect(tooth(teeth, '16')).toHaveAttribute('aria-label', /Upper right first molar/)
-    await expect(teeth.getByTestId('teeth-selected')).toContainText('16, 26')
+    await teeth.getByRole('checkbox', { name: 'Filling' }).click()
+    await expect(tooth(teeth, '16')).toHaveAttribute('data-selected', 'true')
+    await expect(tooth(teeth, '26')).toHaveAttribute('data-selected', 'true')
+    // The box sums up each work's teeth, and points out a different count than its quantity.
+    await expect(teeth.getByRole('list', { name: 'Works on the chart' })).toContainText('16, 26')
+    await expect(teeth).toContainText('Teeth: 2 · quantity: 3')
     await teeth.getByRole('button', { name: 'Save teeth' }).click()
     await expect(teeth).toHaveCount(0)
 
-    // Back in the form: the typed quantity is kept and editable; the total follows it.
+    // Back in the form: the quantity is kept (teeth never change it), with the same warning.
     await expect(dialog.locator('#work-items-0-quantity')).toHaveValue('3')
-    await expect(dialog.locator('#work-items-0-quantity')).not.toHaveAttribute('readonly')
     await expect(dialog.getByTestId('work-items-0-teeth-list')).toContainText('16, 26')
+    await expect(dialog.getByTestId('work-items-0-teeth-mismatch')).toHaveText(
+      'Teeth: 2 · quantity: 3',
+    )
     await expect(dialog.getByTestId('work-items-total')).toHaveText('$150')
+    // A matching quantity: no warning.
+    await dialog.locator('#work-items-0-quantity').fill('2')
+    await expect(dialog.getByTestId('work-items-0-teeth-mismatch')).toHaveCount(0)
     await dialog.getByRole('button', { name: 'Create' }).click()
 
     await expect(page).toHaveURL(/work=new1/)
     expect(store.bodies[0]).toMatchObject({
-      items: [{ workCategoryId: 'c1', quantity: 3, chartType: 'ADULT', teeth: ['16', '26'] }],
+      items: [{ workCategoryId: 'c1', quantity: 2, chartType: 'ADULT', teeth: ['16', '26'] }],
     })
     await expect(sheet(page)).toContainText('Teeth: 16, 26')
   })
 
-  test("a child's new item starts on the child chart; switching charts asks first", async ({
+  test("a child's work starts on the child chart; another chart keeps ticked teeth (mixed)", async ({
     page,
   }) => {
-    await mockApi(page)
+    const store = await mockApi(page)
     const dialog = await startNewWork(page, 'p2')
     await dialog.getByRole('combobox', { name: 'Work' }).click()
     await page.getByRole('option', { name: 'Root canal' }).click()
-    await dialog.getByTestId('work-items-0-teeth').click()
+    await dialog.getByTestId('work-items-teeth').click()
 
-    const teeth = page.getByRole('dialog', { name: 'Teeth · Root canal' })
+    const teeth = page.getByRole('dialog', { name: 'Teeth of this work' })
     await expect(teeth.getByRole('tab', { name: 'Child' })).toHaveAttribute('aria-selected', 'true')
     await expect(teeth.locator('[data-tooth]')).toHaveCount(20)
     await tooth(teeth, '55').click()
+    await teeth.getByRole('checkbox', { name: 'Root canal' }).click()
 
+    // The adult chart would hide the baby tooth: both sets are shown instead.
     await teeth.getByRole('tab', { name: 'Adult' }).click()
-    const confirm = page.getByRole('alertdialog', { name: 'Switch the chart?' })
-    await expect(confirm).toContainText('55')
-    await confirm.getByRole('button', { name: 'Cancel' }).click()
-    await expect(teeth.getByRole('tab', { name: 'Child' })).toHaveAttribute('aria-selected', 'true')
-
-    // Mixed keeps the baby tooth: no question.
-    await teeth.getByRole('tab', { name: 'Mixed' }).click()
+    await expect(teeth.getByRole('tab', { name: 'Mixed' })).toHaveAttribute('aria-selected', 'true')
+    await expect(teeth).toContainText('Some teeth are on the other chart')
     await expect(teeth.locator('[data-tooth]')).toHaveCount(52)
-    await expect(tooth(teeth, '55')).toHaveAttribute('aria-pressed', 'true')
+    await expect(tooth(teeth, '55')).toHaveAttribute('data-selected', 'true')
+    // An adult tooth too: the item's chart follows from its teeth (both: mixed).
+    await tooth(teeth, '16').click()
+    await teeth.getByRole('checkbox', { name: 'Root canal' }).click()
+    await teeth.getByRole('button', { name: 'Save teeth' }).click()
+    await dialog.getByRole('button', { name: 'Create' }).click()
+    await expect(page).toHaveURL(/work=new1/)
+    expect(store.bodies[0]).toMatchObject({
+      items: [{ workCategoryId: 'c2', chartType: 'MIXED', teeth: ['16', '55'] }],
+    })
   })
 
-  test('reopening a saved item shows its teeth; a paid work confirms its new total', async ({
+  test('reopening a work shows each tooth with its works; a paid work confirms its new total', async ({
     page,
   }) => {
     const store = await mockApi(page)
@@ -338,11 +374,16 @@ test.describe('clinic: tooth chart on work items', () => {
 
     await sheet(page).getByRole('button', { name: 'Edit work' }).click()
     const edit = page.getByRole('dialog', { name: 'Edit work' })
-    await edit.getByTestId('work-items-1-teeth').click()
-    const teeth = page.getByRole('dialog', { name: 'Teeth · Filling' })
-    await expect(tooth(teeth, '16')).toHaveAttribute('aria-pressed', 'true')
-    await expect(tooth(teeth, '26')).toHaveAttribute('aria-pressed', 'true')
+    await edit.getByTestId('work-items-teeth').click()
+    const teeth = page.getByRole('dialog', { name: 'Teeth of this work' })
+    // Tooth 16 has both works; 26 only the filling.
+    await tooth(teeth, '16').click()
+    await expect(teeth.getByRole('checkbox', { name: 'Root canal' })).toBeChecked()
+    await expect(teeth.getByRole('checkbox', { name: 'Filling' })).toBeChecked()
+    await tooth(teeth, '26').click()
+    await expect(teeth.getByRole('checkbox', { name: 'Root canal' })).not.toBeChecked()
     await tooth(teeth, '36').click()
+    await teeth.getByRole('checkbox', { name: 'Filling' }).click()
     await teeth.getByRole('button', { name: 'Save teeth' }).click()
     // The quantity is typed, not counted from the teeth.
     await expect(edit.locator('#work-items-1-quantity')).toHaveValue('2')
@@ -371,19 +412,34 @@ test.describe('clinic: tooth chart on work items', () => {
     await mockApi(page)
     await page.goto('/clinic/patients/p1?tab=teeth')
 
-    const card = page
+    const teethCard = page
       .getByRole('heading', { name: 'Teeth', level: 2 })
       .locator('xpath=ancestor::*[@data-slot="card"]')
-    await expect(card).toContainText('Choose a tooth to see its history.')
-    const chart = card.getByRole('group', { name: 'Teeth' })
+    await expect(teethCard).toContainText('Choose a tooth to see its history.')
+    const chart = teethCard.getByRole('group', { name: 'Teeth' })
     await expect(chart.locator('[data-tooth="16"]')).toHaveAttribute('data-selected', 'true')
     await expect(chart.locator('[data-tooth="26"]')).toHaveAttribute('data-selected', 'true')
     await expect(chart.locator('[data-tooth="36"]')).not.toHaveAttribute('data-selected', 'true')
 
+    // Pointing at a treated tooth shows its treatments; leaving hides them.
+    const card = page.getByRole('tooltip')
+    await chart.locator('[data-tooth="16"]').hover()
+    await expect(card).toContainText('16 · Upper right first molar')
+    await expect(card).toContainText('Root canal')
+    await expect(card).toContainText('Filling')
+    await expect(card).toContainText('Dr. Sami')
+    await chart.locator('[data-tooth="11"]').hover()
+    await expect(card).toHaveCount(0)
+    // Keyboard focus shows it too.
+    await chart.locator('[data-tooth="26"]').focus()
+    await expect(card).toContainText('Filling')
+    await chart.locator('[data-tooth="26"]').blur()
+    await expect(card).toHaveCount(0)
+
     // Tooth 16: both items of the work (root canal and filling).
     await chart.locator('[data-tooth="16"]').click()
     await expect(chart.locator('[data-tooth="16"]')).toHaveAttribute('aria-pressed', 'true')
-    const history = card.getByRole('region', { name: /Tooth 16/ })
+    const history = teethCard.getByRole('region', { name: /Tooth 16/ })
     await expect(history).toContainText('Upper right first molar')
     await expect(history.getByRole('link')).toHaveCount(2)
     await expect(history).toContainText('Root canal')
@@ -392,9 +448,9 @@ test.describe('clinic: tooth chart on work items', () => {
 
     // An untreated tooth has nothing yet; a link opens the work.
     await chart.locator('[data-tooth="11"]').click()
-    await expect(card).toContainText('Nothing recorded on this tooth yet.')
+    await expect(teethCard).toContainText('Nothing recorded on this tooth yet.')
     await chart.locator('[data-tooth="26"]').click()
-    await card.getByRole('link', { name: /Filling/ }).click()
+    await teethCard.getByRole('link', { name: /Filling/ }).click()
     // The work opens in this patient's Works tab.
     await expect(page).toHaveURL(/\/clinic\/patients\/p1\?tab=works&work=w1$/)
     await expect(sheet(page).getByRole('heading', { level: 2 })).toContainText('Filling')
@@ -406,13 +462,14 @@ test.describe('clinic: tooth chart on work items', () => {
     const dialog = await startNewWork(page, 'p1')
     await dialog.getByRole('combobox', { name: 'Work' }).click()
     await page.getByRole('option', { name: 'Filling' }).click()
-    await dialog.getByTestId('work-items-0-teeth').click()
-    const teeth = page.getByRole('dialog', { name: 'Teeth · Filling' })
+    await dialog.getByTestId('work-items-teeth').click()
+    const teeth = page.getByRole('dialog', { name: 'Teeth of this work' })
     const scroller = teeth.locator('svg').first().locator('..')
     expect(await scroller.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
     await tooth(teeth, '48').scrollIntoViewIfNeeded()
     await tooth(teeth, '48').click()
-    await expect(teeth.getByTestId('teeth-selected')).toContainText('48')
+    await teeth.getByRole('checkbox', { name: 'Filling' }).click()
+    await expect(tooth(teeth, '48')).toHaveAttribute('data-selected', 'true')
   })
 
   test('work rows on a phone: a labelled card per work', async ({ page }) => {
@@ -434,17 +491,15 @@ test.describe('clinic: tooth chart on work items', () => {
       }
     }
 
-    // Each work and its remove button, then Teeth · Qty · Price on the next line.
+    // Each work and its remove button, then Qty · Price on the next line.
     for (const [i, name] of [
       [0, 'Filling'],
       [1, 'Cleaning'],
     ] as const) {
       const [work, qty, price] = await rowBoxes(dialog, i)
-      const teeth = (await dialog.getByTestId(`work-items-${i}-teeth`).boundingBox())!
       const remove = (await dialog.getByRole('button', { name: `Remove ${name}` }).boundingBox())!
       expect(qty.y).toBeGreaterThan(work.y + work.height)
-      expect(Math.abs(teeth.x - work.x)).toBeLessThan(2)
-      expect(qty.x).toBeGreaterThan(teeth.x + teeth.width)
+      expect(Math.abs(qty.x - work.x)).toBeLessThan(2)
       expect(price.x).toBeGreaterThan(qty.x + qty.width)
       expect(Math.abs(price.y - qty.y)).toBeLessThan(2)
       expect(remove.x).toBeGreaterThan(work.x + work.width)
@@ -489,5 +544,22 @@ test.describe('clinic: tooth chart on work items', () => {
       'aria-label',
       /الرحى الأولى/,
     )
+
+    // The work's chart: its box and texts in Arabic, the chart itself left-to-right.
+    await sheet(page).getByRole('button', { name: 'تعديل العمل' }).click()
+    await page.getByTestId('work-items-teeth').click()
+    const chart = page.getByRole('dialog', { name: 'أسنان هذا العمل' })
+    await chart.locator('[data-tooth="16"]').click()
+    await expect(chart.getByRole('heading', { name: 'الأعمال على السن 16' })).toBeVisible()
+    await expect(chart.locator('svg[role="group"]').locator('..')).toHaveAttribute('dir', 'ltr')
+    const right16 = await chart.locator('[data-tooth="18"]').boundingBox()
+    const left16 = await chart.locator('[data-tooth="28"]').boundingBox()
+    expect(right16!.x).toBeLessThan(left16!.x)
+    await page.keyboard.press('Escape')
+
+    // The patient chart's tooltip, in Arabic.
+    await page.goto('/clinic/patients/p1?tab=teeth')
+    await page.locator('[data-tooth="16"]').first().hover()
+    await expect(page.getByRole('tooltip')).toContainText('الرحى الأولى')
   })
 })

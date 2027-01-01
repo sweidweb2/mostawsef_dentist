@@ -34,6 +34,7 @@ import {
 import type { EntryType } from '../calendar-blocks/EntryTypeTabs'
 import { MoveBlockDialog } from '../calendar-blocks/MoveBlockDialog'
 import { useCalendarBlocks } from '../calendar-blocks/useCalendarBlocks'
+import { CalendarOverlayHost, CalendarOverlayProvider } from '../components/CalendarOverlay'
 import { SidePanel, SidePanelPlaceholder } from '../components/SidePanel'
 import { useUnsavedGuard } from '../components/useUnsavedChanges'
 import { CLINIC_PATHS, scheduleForOf } from '../paths'
@@ -446,74 +447,80 @@ export function AppointmentsPage() {
        * chosen) and on the physical right in both languages (the clinic's choice), so the row is
        * reversed in RTL; below `md` it shows only when filled, covering the calendar full width.
        */}
-      <div className="relative flex min-h-0 flex-1 rtl:flex-row-reverse">
-        {/* The calendar's grids scroll without showing a scrollbar (wheel, touch, keyboard). */}
-        <div
-          className="min-h-0 min-w-0 flex-1 [&_*]:[scrollbar-width:none] [&_*::-webkit-scrollbar]:hidden"
-          data-testid="appointments-calendar"
-          aria-busy={status === 'loading'}
-        >
-          <AppCalendar
-            height="100%"
-            initialView="timeGridWeek"
-            headerToolbar={HEADER_TOOLBAR}
-            buttons={buttons}
-            events={events}
-            editable
-            selectable
-            selectMirror
-            nowIndicator
-            allDaySlot={false}
-            slotMinTime="00:00:00"
-            slotMaxTime="24:00:00"
-            scrollTime="08:00:00"
-            snapDuration="00:15:00"
-            dayMaxEvents
-            eventAllow={eventAllow}
-            selectAllow={selectAllow}
-            datesSet={(info) => showRange({ from: toDateKey(info.start), to: toDateKey(info.end) })}
-            select={onSelect}
-            eventClick={onEventClick}
-            eventDrop={(info) => onMove(info.event, info.revert)}
-            eventResize={(info) => onMove(info.event, info.revert)}
-          />
-        </div>
+      <CalendarOverlayProvider>
+        <div className="relative flex min-h-0 flex-1 rtl:flex-row-reverse">
+          {/* The calendar's grids scroll without showing a scrollbar (wheel, touch, keyboard). Big
+            views opened from the side panel (a work's tooth chart) cover it, same size. */}
+          <div
+            className="relative min-h-0 min-w-0 flex-1 [&_*]:[scrollbar-width:none] [&_*::-webkit-scrollbar]:hidden"
+            data-testid="appointments-calendar"
+            aria-busy={status === 'loading'}
+          >
+            <AppCalendar
+              height="100%"
+              initialView="timeGridWeek"
+              headerToolbar={HEADER_TOOLBAR}
+              buttons={buttons}
+              events={events}
+              editable
+              selectable
+              selectMirror
+              nowIndicator
+              allDaySlot={false}
+              slotMinTime="00:00:00"
+              slotMaxTime="24:00:00"
+              scrollTime="08:00:00"
+              snapDuration="00:15:00"
+              dayMaxEvents
+              eventAllow={eventAllow}
+              selectAllow={selectAllow}
+              datesSet={(info) =>
+                showRange({ from: toDateKey(info.start), to: toDateKey(info.end) })
+              }
+              select={onSelect}
+              eventClick={onEventClick}
+              eventDrop={(info) => onMove(info.event, info.revert)}
+              eventResize={(info) => onMove(info.event, info.revert)}
+            />
+            <CalendarOverlayHost />
+          </div>
 
-        {rail
-          ? unsaved.provider(
-              <Suspense fallback={railPlaceholder}>
-                <CalendarRail
-                  state={rail}
-                  appointments={items}
-                  doctors={doctors.data ?? []}
-                  onClose={closeRail}
-                  onCloseNow={closeRailNow}
-                  onSubmitAppointment={onSubmit}
-                  onDeleteAppointment={(id) => {
-                    void remove(id)
-                    setRail(null)
-                  }}
-                  onCreateBlock={(input: CalendarBlockInput) => {
-                    blocks.create(input)
-                    setRail(null)
-                  }}
-                  onUpdateBlock={(id: string, input: CalendarBlockUpdate) => {
-                    blocks.update(id, input)
-                    setRail(null)
-                  }}
-                  onDeleteBlock={(id, target: { scope: CalendarBlockScope; date?: string }) => {
-                    blocks.remove(id, target)
-                    setRail(null)
-                  }}
-                  onSwitchEntry={switchEntry}
-                  onSlotChange={(slot) =>
-                    rail.mode === 'create' && setTyped({ key: rail.key, slot })
-                  }
-                />
-              </Suspense>,
-            )
-          : doctorRail}
-      </div>
+          {rail
+            ? unsaved.provider(
+                <Suspense fallback={railPlaceholder}>
+                  <CalendarRail
+                    state={rail}
+                    appointments={items}
+                    doctors={doctors.data ?? []}
+                    onClose={closeRail}
+                    onCloseNow={closeRailNow}
+                    onSubmitAppointment={onSubmit}
+                    onDeleteAppointment={(id) => {
+                      void remove(id)
+                      setRail(null)
+                    }}
+                    onCreateBlock={(input: CalendarBlockInput) => {
+                      blocks.create(input)
+                      setRail(null)
+                    }}
+                    onUpdateBlock={(id: string, input: CalendarBlockUpdate) => {
+                      blocks.update(id, input)
+                      setRail(null)
+                    }}
+                    onDeleteBlock={(id, target: { scope: CalendarBlockScope; date?: string }) => {
+                      blocks.remove(id, target)
+                      setRail(null)
+                    }}
+                    onSwitchEntry={switchEntry}
+                    onSlotChange={(slot) =>
+                      rail.mode === 'create' && setTyped({ key: rail.key, slot })
+                    }
+                  />
+                </Suspense>,
+              )
+            : doctorRail}
+        </div>
+      </CalendarOverlayProvider>
 
       {unsaved.dialog}
 

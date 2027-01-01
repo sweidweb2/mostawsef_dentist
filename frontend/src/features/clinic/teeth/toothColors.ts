@@ -15,7 +15,10 @@ const ITEM_COLORS = [
   '#f97316',
 ]
 
+/** The colour of the item at `index` on a chart of the whole work. */
+export const itemColorAt = (index: number) => ITEM_COLORS[index % ITEM_COLORS.length]!
+
 /** Each item's colour on a chart of the whole work. */
 export function itemColors(work: Pick<Work, 'items'>): Map<string, string> {
-  return new Map(work.items.map((item, i) => [item.id, ITEM_COLORS[i % ITEM_COLORS.length]!]))
+  return new Map(work.items.map((item, i) => [item.id, itemColorAt(i)]))
 }

@@ -14,8 +14,6 @@ export type ItemDraft = {
   /** null when it has no teeth. */
   chartType: ChartType | null
   teeth: string[]
-  /** The teeth the work already has for this row's category (edits), as the API matches them. */
-  saved: { workCategoryId: string; teeth: string[] } | null
 }
 
 let nextKey = 0
@@ -28,7 +26,6 @@ export const emptyItem = (): ItemDraft => ({
   quantity: '1',
   chartType: null,
   teeth: [],
-  saved: null,
 })
 
 /** The rows of an existing work, to edit. */
@@ -40,14 +37,10 @@ export const draftsOf = (work: Work): ItemDraft[] =>
     quantity: String(item.quantity),
     chartType: item.chartType,
     teeth: item.teeth,
-    saved: { workCategoryId: item.workCategoryId, teeth: item.teeth },
   }))
 
-/** The row's saved teeth, if it still has the category they were saved with. */
-export const savedTeethOf = (draft: ItemDraft) =>
-  draft.saved && draft.saved.workCategoryId === draft.workCategoryId ? draft.saved.teeth : null
-
-const parseQuantity = (text: string) => {
+/** A typed quantity as a number, or null while it isn't a valid one. */
+export const parseQuantity = (text: string) => {
   const value = Number(text.trim())
   return Number.isInteger(value) && value >= 1 && value <= MAX_ITEM_QUANTITY ? value : null
 }

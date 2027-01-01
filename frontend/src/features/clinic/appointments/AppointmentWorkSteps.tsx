@@ -1,5 +1,3 @@
-import { useState } from 'react'
-
 import { Form } from '@/components/forms'
 import { useI18n } from '@/i18n'
 import type { Appointment } from '@/services/appointments'
@@ -14,7 +12,6 @@ import {
   SidePanelStep,
 } from '../components/SidePanel'
 import { useUnsavedChanges } from '../components/useUnsavedChanges'
-import { TeethPanelStep, type TeethRequest } from '../teeth/TeethDialog'
 import { useWorkCache } from '../works/useWorkCache'
 import { useWorkForm } from '../works/useWorkForm'
 import { AppointmentPaymentStep } from './AppointmentPayments'
@@ -125,7 +122,6 @@ function AppointmentWorkEditStep({
 }: AppointmentWorkEditStepProps) {
   const { t } = useI18n()
   const syncCache = useWorkCache()
-  const [teethRequest, setTeethRequest] = useState<TeethRequest | null>(null)
   const form = useWorkForm({
     target: { kind: 'edit', work },
     fixed: { patient: { ...appointment.patient, phone: null }, doctor: appointment.doctor },
@@ -140,7 +136,6 @@ function AppointmentWorkEditStep({
       onBack()
     },
     idPrefix: 'edit-work',
-    onPickTeeth: setTeethRequest,
     resetKey: work.id,
   })
   const unsaved = useUnsavedChanges(form.isDirty && !form.isBusy)
@@ -148,7 +143,7 @@ function AppointmentWorkEditStep({
 
   return (
     <>
-      <SidePanelStep active={teethRequest === null}>
+      <SidePanelStep>
         <section aria-label={t('works.editWork')} className="flex min-h-0 flex-1 flex-col">
           <Form
             onSubmit={form.submit}
@@ -175,15 +170,6 @@ function AppointmentWorkEditStep({
           </Form>
         </section>
       </SidePanelStep>
-      {teethRequest ? (
-        <SidePanelStep>
-          <TeethPanelStep
-            request={teethRequest}
-            onBack={() => setTeethRequest(null)}
-            onClose={onClose}
-          />
-        </SidePanelStep>
-      ) : null}
       {form.confirmations}
     </>
   )

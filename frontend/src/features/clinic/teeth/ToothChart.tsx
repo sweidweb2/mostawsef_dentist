@@ -1,4 +1,11 @@
-import { type KeyboardEvent, useEffect, useId, useState } from 'react'
+import {
+  type FocusEvent,
+  type KeyboardEvent,
+  type PointerEvent,
+  useEffect,
+  useId,
+  useState,
+} from 'react'
 import {
   CHART_ROWS,
   type ChartType,
@@ -39,6 +46,11 @@ type ToothChartProps = {
   activeTooth?: string | null
   /** Flash the selected teeth for about 2 seconds when the chart opens (not with reduced motion). */
   flashOnOpen?: boolean
+  /**
+   * A tooth was pointed at (mouse or touch) or focused, or left (`code` null). `anchor` is its box
+   * on screen, to place a card next to it. A touch never reports leaving (it has no hover).
+   */
+  onToothPeek?: (peek: { code: string; anchor: DOMRect } | null) => void
   /** Accessible name of the chart. */
   label: string
   className?: string
@@ -94,6 +106,7 @@ export function ToothChart({
   fills,
   activeTooth,
   flashOnOpen = false,
+  onToothPeek,
   label,
   className,
 }: ToothChartProps) {
@@ -127,6 +140,13 @@ export function ToothChart({
   }
 
   const midX = width / 2
+
+  const peek = (event: PointerEvent<SVGGElement> | FocusEvent<SVGGElement>, code: string) =>
+    onToothPeek?.({ code, anchor: event.currentTarget.getBoundingClientRect() })
+  const unpeek = (event: PointerEvent<SVGGElement> | FocusEvent<SVGGElement>) => {
+    if ('pointerType' in event && event.pointerType === 'touch') return
+    onToothPeek?.(null)
+  }
 
   return (
     <div className={cn('flex min-w-0 flex-col gap-1', className)}>
@@ -197,9 +217,14 @@ export function ToothChart({
                 aria-label={`${tooth.code} · ${name}`}
                 onClick={isClickable ? () => activate(tooth.code) : undefined}
                 onKeyDown={isClickable ? (e) => onKeyDown(e, tooth.code) : undefined}
+                onPointerEnter={onToothPeek ? (e) => peek(e, tooth.code) : undefined}
+                onPointerLeave={onToothPeek ? unpeek : undefined}
+                onFocus={onToothPeek ? (e) => peek(e, tooth.code) : undefined}
+                onBlur={onToothPeek ? unpeek : undefined}
                 className={cn('group outline-none', isClickable && 'cursor-pointer')}
               >
-                <title>{`${tooth.code} · ${name}`}</title>
+                {/* The host's card replaces the browser's own tooltip when it peeks. */}
+                {onToothPeek ? null : <title>{`${tooth.code} · ${name}`}</title>}
                 {/* Focus / active ring, and a wide hit area for small fingers. */}
                 <rect
                   x={tooth.x - GAP / 2}

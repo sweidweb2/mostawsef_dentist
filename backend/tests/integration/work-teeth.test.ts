@@ -200,6 +200,18 @@ describe.skipIf(!hasDb)('work item teeth (integration)', () => {
     expect(ok.body.work.items[0]).toMatchObject({ quantity: 1, teeth: ['16', '55'] })
   })
 
+  it('the chart summary sends the latest few treatments per tooth and counts them all', async () => {
+    for (let i = 0; i < 7; i++) {
+      await createWork([
+        { workCategoryId: filling, price: 50, quantity: 1, chartType: 'ADULT', teeth: ['11'] },
+      ])
+    }
+    const res = await request(app).get(`/api/v1/works/teeth?patientId=${patientId}`)
+    expect(res.status).toBe(200)
+    expect(res.body.treatments['11'].total).toBe(7)
+    expect(res.body.treatments['11'].latest).toHaveLength(5)
+  })
+
   it("lists a patient's treated teeth and one tooth's history; deletion rules unchanged", async () => {
     const { body: first } = await createWork([
       { workCategoryId: canal, price: 200, quantity: 1, chartType: 'ADULT', teeth: ['16'] },
@@ -209,7 +221,18 @@ describe.skipIf(!hasDb)('work item teeth (integration)', () => {
     ])
 
     const teeth = await request(app).get(`/api/v1/works/teeth?patientId=${patientId}`)
-    expect(teeth.body).toEqual({ patientId, teeth: ['16', '46'] })
+    expect(teeth.body.teeth).toEqual(['16', '46'])
+    // Each tooth's treatments for the chart's tooltip: newest first (the filling came second).
+    expect(teeth.body.treatments['16'].total).toBe(2)
+    expect(
+      teeth.body.treatments['16'].latest.map(
+        (t: { workCategory: { name: string } }) => t.workCategory.name,
+      ),
+    ).toEqual(['Filling', 'Root canal'])
+    expect(teeth.body.treatments['46']).toMatchObject({
+      total: 1,
+      latest: [{ workCategory: { id: filling }, addedOn: today(), doctor: { id: doctorId } }],
+    })
     expect((await request(app).get('/api/v1/works/teeth?patientId=missing')).status).toBe(404)
 
     const history = await request(app).get(

@@ -4,12 +4,16 @@ export type {
   ItemTeethRefusal,
   SavedItemTeeth,
   ToothHistoryEntry,
+  ToothTreatment,
+  ToothTreatments,
 } from '../../../../shared/src/teeth.js'
 export {
   CHART_TYPES,
   MAX_ITEM_TEETH,
   resolveItemTeeth,
+  sortTeeth,
   TOOTH_CODE_PATTERN,
+  TOOTH_TOOLTIP_LIMIT,
 } from '../../../../shared/src/teeth.js'
 export type {
   Payment,

@@ -68,7 +68,7 @@ describe('work item drafts with teeth', () => {
     })
   })
 
-  it('an edited work keeps each row with its saved teeth and chart', () => {
+  it('an edited work keeps each row with its teeth and chart', () => {
     const [row] = draftsOf({
       items: [
         {
@@ -83,10 +83,6 @@ describe('work item drafts with teeth', () => {
         },
       ],
     } as Work)
-    expect(row).toMatchObject({
-      chartType: 'MIXED',
-      teeth: ['16', '55'],
-      saved: { workCategoryId: 'canal', teeth: ['16', '55'] },
-    })
+    expect(row).toMatchObject({ workCategoryId: 'canal', chartType: 'MIXED', teeth: ['16', '55'] })
   })
 })

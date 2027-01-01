@@ -19,7 +19,6 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { useDoctors } from '../doctors/useDoctors'
 import { formatPrice } from '../settings/price'
 import { useWorkCategories } from '../settings/useWorkCategories'
-import type { TeethRequest } from '../teeth/TeethDialog'
 import { useWorkCache } from './useWorkCache'
 import { draftsOf, draftsTotal, emptyItem, type ItemDraft, parseItems } from './workItems'
 import { WorkItemsField } from './WorkItemsField'
@@ -53,8 +52,6 @@ export type UseWorkFormOptions = {
   onDeleted?: (work: Work) => void
   /** Prefix of the fields' ids (one form per screen). */
   idPrefix: string
-  /** Opens a row's tooth chart in the host (a side-panel step) instead of a dialog. */
-  onPickTeeth?: (request: TeethRequest) => void
   /** Reopening with another target starts the form afresh. */
   resetKey: unknown
 }
@@ -72,7 +69,6 @@ export function useWorkForm({
   onSaved,
   onDeleted,
   idPrefix,
-  onPickTeeth,
   resetKey,
 }: UseWorkFormOptions) {
   const { t, intl, toastError } = useI18n()
@@ -235,7 +231,6 @@ export function useWorkForm({
         categories={categories}
         patientId={patient?.id}
         error={errors.items}
-        onPickTeeth={onPickTeeth}
       />
       {isBelowPaid ? (
         <p role="status" className="text-sm text-action-info">

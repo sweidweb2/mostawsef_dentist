@@ -5,6 +5,7 @@ import {
   CircleCheck,
   CircleX,
   DatabaseBackup,
+  DatabaseZap,
   FilterX,
   RefreshCw,
   TriangleAlert,
@@ -21,7 +22,14 @@ import { AsyncState } from '@/components/feedback'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { useListSearchParams } from '@/hooks/useListSearchParams'
 import { queryKeys } from '@/lib/query'
@@ -38,6 +46,7 @@ import {
   getBackupStats,
   listBackups,
   rerunBackup,
+  resetData,
   restoreBackup,
 } from '@/services/backups'
 import { toastApiError } from '@/services/toast'
@@ -52,6 +61,7 @@ import {
 import { BackupsTable } from './components/BackupsTable'
 import { DeleteBackupDialog } from './components/DeleteBackupDialog'
 import { NewBackupDialog } from './components/NewBackupDialog'
+import { ResetDataDialog } from './components/ResetDataDialog'
 import { RestoreBackupDialog } from './components/RestoreBackupDialog'
 
 /** SUPER portal · Backups — full copies of the database, with their history. */
@@ -83,6 +93,7 @@ export function BackupsPage() {
   const [isCreateOpen, setCreateOpen] = useState(false)
   const [toDelete, setToDelete] = useState<Backup | null>(null)
   const [toRestore, setToRestore] = useState<Backup | null>(null)
+  const [isResetOpen, setResetOpen] = useState(false)
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: queryKeys.backups.all })
 
@@ -131,6 +142,21 @@ export function BackupsPage() {
     onError: (error) => toastApiError(error, 'The restore failed'),
     onSettled: () => void invalidate(),
   })
+
+  const resetAll = useMutation({
+    mutationFn: resetData,
+    onSuccess: (result) => {
+      setResetOpen(false)
+      toast.success('All data was reset', {
+        description: `Rows deleted: ${result.rowCount} · Accounts removed: ${result.usersRemoved}. The data from just before is saved as ${result.safetyBackup.fileName}.`,
+      })
+      // Every screen's data changed: refetch everything.
+      void queryClient.invalidateQueries()
+    },
+    onError: (error) => toastApiError(error, 'The reset failed'),
+    onSettled: () => void invalidate(),
+  })
+  const isBusy = run.isPending || restore.isPending || resetAll.isPending
 
   async function download(backup: Backup) {
     try {
@@ -275,7 +301,7 @@ export function BackupsPage() {
             <BackupsTable
               rows={result?.data}
               isLoading={backups.isFetching}
-              isBusy={run.isPending || restore.isPending}
+              isBusy={isBusy}
               onDownload={(backup) => void download(backup)}
               onRerun={(backup) => run.mutate({ rerunOf: backup })}
               onRestore={setToRestore}
@@ -294,6 +320,22 @@ export function BackupsPage() {
         </CardContent>
       </Card>
 
+      <Card className="mt-6 border-destructive/40" aria-labelledby="danger-zone-title">
+        <CardHeader>
+          <CardTitle id="danger-zone-title">Danger zone</CardTitle>
+          <CardDescription>
+            Reset all data to start over with an empty clinic. Only your account, the backups and
+            the settings are kept, and a safety backup is taken first.
+          </CardDescription>
+          <CardAction>
+            <Button variant="destructive" onClick={() => setResetOpen(true)} disabled={isBusy}>
+              <DatabaseZap aria-hidden />
+              Reset all data
+            </Button>
+          </CardAction>
+        </CardHeader>
+      </Card>
+
       <NewBackupDialog
         open={isCreateOpen}
         isPending={run.isPending}
@@ -305,6 +347,12 @@ export function BackupsPage() {
         isPending={restore.isPending}
         onClose={() => setToRestore(null)}
         onConfirm={(backup) => restore.mutate(backup)}
+      />
+      <ResetDataDialog
+        open={isResetOpen}
+        isPending={resetAll.isPending}
+        onClose={() => setResetOpen(false)}
+        onConfirm={(input) => resetAll.mutate(input)}
       />
       <DeleteBackupDialog
         backup={toDelete}

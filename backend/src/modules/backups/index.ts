@@ -3,6 +3,7 @@ import type { RequestHandler } from 'express'
 import type { AppConfig } from '../../config/index.js'
 import { conflict } from '../../errors/app-error.js'
 import { countDataChangesSince, getActivityLogger } from '../activity-logs/index.js'
+import { checkUserPassword } from '../auth/index.js'
 import { reportError } from '../error-logs/index.js'
 import { createBackupsController } from './backups.controller.js'
 import { createBackupsRepository } from './backups.repository.js'
@@ -30,6 +31,7 @@ function getService(config: AppConfig): BackupsService {
     settingsEditable: config.backupSettingsEditable,
     activity: getActivityLogger(),
     countChangesSince: countDataChangesSince,
+    checkPassword: (userId, password) => checkUserPassword(config, userId, password),
     reportError: (error, meta) => reportError(error, { source: 'API', meta }),
   })
   shared = { config, service }

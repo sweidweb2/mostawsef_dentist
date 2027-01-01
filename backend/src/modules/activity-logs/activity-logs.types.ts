@@ -62,6 +62,8 @@ export const ActivityActions = {
   /** Old automatic backups deleted to keep the configured number. */
   BACKUP_PRUNE: 'backup.prune',
   BACKUP_SETTINGS_UPDATE: 'backup.settings-update',
+  /** The admin emptied the clinic data (after a safety backup); the first entry of the new log. */
+  DATA_RESET: 'data.reset',
   SYSTEM_MAINTENANCE: 'system.maintenance',
 } as const
 

@@ -10,7 +10,8 @@ export type BackupStatus = (typeof BACKUP_STATUSES)[number]
 /**
  * Why a backup ran. MANUAL = someone clicked; the others are automatic:
  * ON_START (data changed in a session that ended without a backup), DAILY (app open for a day),
- * ON_CLOSE (the app was closed), BEFORE_RESTORE (safety copy taken before a restore).
+ * ON_CLOSE (the app was closed), BEFORE_RESTORE (safety copy taken before a restore),
+ * BEFORE_RESET (safety copy taken before the clinic data was reset).
  */
 export const BACKUP_TRIGGERS = [
   'MANUAL',
@@ -18,6 +19,7 @@ export const BACKUP_TRIGGERS = [
   'DAILY',
   'ON_CLOSE',
   'BEFORE_RESTORE',
+  'BEFORE_RESET',
 ] as const
 export type BackupTrigger = (typeof BACKUP_TRIGGERS)[number]
 
@@ -89,6 +91,26 @@ export type RestoreResult = {
   safetyBackup: Backup
   tableCount: number
   rowCount: number
+}
+
+/**
+ * `POST /backups/reset`: empties the clinic data, keeping only the signed-in admin's account,
+ * the backup history and files, and the app settings. Needs the admin's password again.
+ */
+export type ResetDataInput = {
+  password: string
+  /** Keep the price list (work categories) so the clinic doesn't have to type it again. */
+  keepPriceList: boolean
+}
+
+export type ResetDataResult = {
+  /** Safety copy of the data as it was just before the reset (restore it to undo). */
+  safetyBackup: Backup
+  /** Tables emptied, rows deleted (accounts excluded). */
+  tableCount: number
+  rowCount: number
+  /** Other sign-in accounts deleted. */
+  usersRemoved: number
 }
 
 /** Can the app write there right now? NOT_SET = no folder chosen. */

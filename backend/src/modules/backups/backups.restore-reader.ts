@@ -36,16 +36,87 @@ type BackupDocument = {
   tables?: { name?: unknown; rows?: unknown }[]
 }
 
-async function readAll(stream: Readable): Promise<string> {
-  const chunks: Buffer[] = []
-  for await (const chunk of stream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
-  return Buffer.concat(chunks).toString('utf8')
+const FORMAT_LINE = `"format": ${JSON.stringify(BACKUP_DOCUMENT_FORMAT)},`
+
+const rowsEntry = (table: string, rows: string[]): RestoreEntry => ({
+  table,
+  rows: `[${rows.join(',')}]`,
+  count: rows.length,
+})
+
+/**
+ * The JSON document as this app writes it (see `renderJson`): one row per line — `row_to_json`
+ * text never holds a line break — so the rows stream in batches and the file is never held whole
+ * in memory. Each batch is JSON-parsed by PostgreSQL; a damaged line fails the restore.
+ */
+async function* readJsonLines(lines: AsyncIterable<string>): AsyncGenerator<RestoreEntry> {
+  let table: string | null = null
+  let inRows = false
+  let complete = false
+  let batch: string[] = []
+  for await (const raw of lines) {
+    const line = raw.trim()
+    if (inRows) {
+      if (line === ']' || line === '],') {
+        if (batch.length > 0) yield rowsEntry(table!, batch)
+        batch = []
+        inRows = false
+        table = null
+      } else if (line.startsWith('{')) {
+        batch.push(line.endsWith(',') ? line.slice(0, -1) : line)
+        if (batch.length >= BATCH_SIZE) {
+          yield rowsEntry(table!, batch)
+          batch = []
+        }
+      } else {
+        throw invalidFile('a table entry is malformed')
+      }
+    } else if (line.startsWith('"name":')) {
+      table = tableNameOf(line)
+    } else if (line === '"rows": [' || line === '"rows": [],') {
+      if (table === null) throw invalidFile('a table entry is malformed')
+      inRows = line === '"rows": ['
+      if (!inRows) table = null
+    } else if (line === ']' || line === '"tables": []') {
+      complete = true // the end of the tables list
+    }
+  }
+  if (!complete) throw invalidFile('the file is incomplete')
+}
+
+function tableNameOf(line: string): string {
+  try {
+    const { name } = JSON.parse(`{${line.replace(/,$/, '')}}`) as { name?: unknown }
+    if (typeof name === 'string') return name
+  } catch {
+    // reported below
+  }
+  throw invalidFile('a table entry is malformed')
 }
 
 async function* readJson(stream: Readable): AsyncGenerator<RestoreEntry> {
+  const lines = createInterface({ input: stream, crlfDelay: Infinity })[Symbol.asyncIterator]()
+  const head: string[] = []
+  for (let i = 0; i < 2; i += 1) {
+    const next = await lines.next()
+    if (next.done) break
+    head.push(next.value)
+  }
+  const rest = { [Symbol.asyncIterator]: () => lines }
+  if (head[0] === '{' && head[1]?.trim() === FORMAT_LINE) {
+    yield* readJsonLines(rest)
+    return
+  }
+  // Another layout (e.g. re-formatted by a tool): read the whole document.
+  const text = [...head]
+  for await (const line of rest) text.push(line)
+  yield* readJsonDocument(text.join('\n'))
+}
+
+async function* readJsonDocument(text: string): AsyncGenerator<RestoreEntry> {
   let doc: BackupDocument
   try {
-    doc = JSON.parse(await readAll(stream)) as BackupDocument
+    doc = JSON.parse(text) as BackupDocument
   } catch {
     throw invalidFile('not valid JSON')
   }

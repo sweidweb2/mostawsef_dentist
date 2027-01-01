@@ -68,6 +68,7 @@ export function fakeRepository(overrides: Partial<BackupsRepository> = {}) {
     settings: null as BackupSettingsInput | null,
     restored: [] as RestoreEntry[],
     restoreKeep: null as ReadonlySet<string> | null,
+    reset: null as { keep: ReadonlySet<string>; keepUserId: string } | null,
     schemaVersion: SCHEMA_VERSION as string | null,
   }
   let seq = 0
@@ -134,6 +135,10 @@ export function fakeRepository(overrides: Partial<BackupsRepository> = {}) {
         rowCount += entry.count
       }
       return { tableCount: tables.size, rowCount }
+    },
+    reset: async (keep, keepUserId) => {
+      state.reset = { keep, keepUserId }
+      return { tableCount: 12, rowCount: 40, usersRemoved: 2 }
     },
     ...overrides,
   }

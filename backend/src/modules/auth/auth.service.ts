@@ -45,6 +45,8 @@ export type AuthService = {
   refreshTokens: (refreshToken: string | null) => Promise<AuthTokens>
   /** Revokes the refresh token (from the cookie), if any. */
   logout: (refreshToken: string | null) => Promise<void>
+  /** Whether `password` is this active account's (re-confirming a sensitive action). */
+  checkPassword: (userId: string, password: string) => Promise<boolean>
   /** Housekeeping: drop refresh-token rows that expired before `before`. */
   pruneExpiredRefreshTokens: (before: Date) => Promise<number>
 }
@@ -215,6 +217,12 @@ export function createAuthService(
       await repository.revokeAllRefreshTokens(user.id)
       await recordActivity(user.id, ActivityActions.AUTH_PASSWORD_CHANGE)
       return { user: toUserDto(user), tokens: await issueTokens(user) }
+    },
+
+    async checkPassword(userId, password) {
+      const user = await repository.findById(userId)
+      if (!user || user.status !== 'ACTIVE') return verifyAgainstDummyHash(password)
+      return verifyPassword(password, user.passwordHash)
     },
 
     async recoverPassword(input) {

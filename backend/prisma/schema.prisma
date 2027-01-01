@@ -489,6 +489,7 @@ enum BackupTrigger {
   DAILY
   ON_CLOSE
   BEFORE_RESTORE
+  BEFORE_RESET
 }
 
 model Backup {

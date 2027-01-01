@@ -66,6 +66,7 @@ async function mockBackupsApi(page: Page, initial: FakeBackup[] = [], options: M
     reruns: [] as string[],
     deleted: [] as string[],
     restored: [] as { id: string; body: unknown }[],
+    resets: [] as unknown[],
     lists: [] as URLSearchParams[],
   }
 
@@ -116,6 +117,26 @@ async function mockBackupsApi(page: Page, initial: FakeBackup[] = [], options: M
     rows.unshift(safety)
     await route.fulfill({
       json: { backupId: id, safetyBackup: safety, tableCount: 9, rowCount: 117 },
+    })
+  })
+  // Reset: the fake admin's password is "password1".
+  await page.route('**/api/v1/backups/reset', async (route) => {
+    const body = route.request().postDataJSON() as { password: string }
+    calls.resets.push(body)
+    if (body.password !== 'password1') {
+      await route.fulfill({
+        status: 403,
+        json: { code: 'WRONG_PASSWORD', message: 'The password is not correct' },
+      })
+      return
+    }
+    const safety: FakeBackup = {
+      ...makeBackup(rows.length + 1, 'DUMP'),
+      trigger: 'BEFORE_RESET',
+    }
+    rows.unshift(safety)
+    await route.fulfill({
+      json: { safetyBackup: safety, tableCount: 12, rowCount: 240, usersRemoved: 1 },
     })
   })
   // Download = a single-use link, then the browser opens the file itself (streamed to disk).
@@ -311,6 +332,48 @@ test.describe('backups: why, where, restore', () => {
 
     await expect(page.getByRole('button', { name: `Restore ${gone.fileName}` })).toBeDisabled()
     await expect(page.getByRole('table', { name: 'Backups' })).toContainText('File not found')
+  })
+})
+
+test.describe('backups: reset all data', () => {
+  test('resets only with the password and RESET typed, then reports the safety copy', async ({
+    page,
+  }) => {
+    await mockAuthApi(page)
+    const calls = await mockBackupsApi(page, [makeBackup(1, 'SQL')])
+    await openBackups(page)
+
+    await page.getByRole('button', { name: 'Reset all data' }).click()
+    const dialog = page.getByRole('alertdialog')
+    await expect(dialog).toContainText('Reset all data?')
+    await expect(dialog).toContainText('A safety backup of the current data is taken first')
+    const keep = dialog.getByRole('checkbox', { name: 'Keep the price list (work categories)' })
+    await expect(keep).toBeChecked()
+    const confirm = dialog.getByRole('button', { name: 'Reset all data' })
+    await expect(confirm).toBeDisabled()
+
+    await dialog.getByLabel('Type RESET to confirm').fill('reset')
+    await expect(confirm).toBeDisabled() // no password yet
+
+    // A wrong password: refused, the dialog stays open.
+    await dialog.getByLabel('Your password').fill('wrong')
+    await confirm.click()
+    await expect(page.getByText('The password is not correct')).toBeVisible()
+    await expect(dialog).toBeVisible()
+
+    await dialog.getByLabel('Your password').fill('password1')
+    await keep.click()
+    await confirm.click()
+
+    await expect(dialog).toBeHidden()
+    expect(calls.resets).toEqual([
+      { password: 'wrong', keepPriceList: true },
+      { password: 'password1', keepPriceList: false },
+    ])
+    await expect(page.getByText('All data was reset')).toBeVisible()
+    await expect(
+      page.getByRole('table', { name: 'Backups' }).locator('tbody tr').first(),
+    ).toContainText('Safety copy · before data reset')
   })
 })
 

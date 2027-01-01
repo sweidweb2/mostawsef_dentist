@@ -26,6 +26,12 @@ export const backupIdParamsSchema = idParamsSchema
 /** A restore replaces the clinic's data: the caller must say so explicitly. */
 export const restoreBackupBodySchema = z.strictObject({ confirm: z.literal(true) })
 
+/** Resetting the data: the admin's password again (a stolen open session is not enough). */
+export const resetDataBodySchema = z.strictObject({
+  password: z.string().min(1).max(128),
+  keepPriceList: z.boolean(),
+})
+
 /** Sent by the desktop shell (when the app closes) or the jobs. */
 export const autoBackupBodySchema = z.strictObject({
   trigger: z.enum(AUTO_BACKUP_TRIGGERS),
@@ -85,3 +91,4 @@ export type BackupIdParams = z.infer<typeof backupIdParamsSchema>
 export type AutoBackupBody = z.infer<typeof autoBackupBodySchema>
 export type BackupSettingsBody = z.infer<typeof backupSettingsBodySchema>
 export type DownloadTokenQuery = z.infer<typeof downloadTokenQuerySchema>
+export type ResetDataBody = z.infer<typeof resetDataBodySchema>

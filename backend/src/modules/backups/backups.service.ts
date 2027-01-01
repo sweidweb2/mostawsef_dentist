@@ -8,7 +8,9 @@ import {
   forbidden,
   notFound,
   serviceUnavailable,
+  unauthorized,
 } from '../../errors/app-error.js'
+import { ErrorCodes } from '../../errors/error-codes.js'
 import { describeError } from '../../errors/error-sanitize.js'
 import { getLogger } from '../../logging/index.js'
 import { ActivityActions, type ActivityLogger } from '../activity-logs/index.js'
@@ -18,15 +20,18 @@ import {
   closeStream,
   CONTENT_TYPES,
   discardFile,
+  hashWhileReading,
   writeBackupFile,
 } from './backups.file.js'
+import { MIGRATIONS_TABLE } from './backups.format.js'
 import { decideAutoBackup } from './backups.policy.js'
 import type { BackupRecord, BackupsRepository } from './backups.repository.js'
-import { readBackupEntries } from './backups.restore-reader.js'
+import { readBackupEntries, type RestoreEntry } from './backups.restore-reader.js'
 import {
   type BackupSettingsBody,
   type ListBackupsQuery,
   parseStoredSettings,
+  type ResetDataBody,
 } from './backups.schema.js'
 import type { BackupStorage } from './backups.storage.js'
 import {
@@ -41,6 +46,7 @@ import {
   type DeleteBackupResult,
   type FolderState,
   type Paginated,
+  type ResetDataResult,
   type RestoreResult,
 } from './backups.types.js'
 
@@ -71,7 +77,13 @@ export type BackupsService = {
   ) => Promise<AutoBackupOutcome>
   /** Replaces the clinic data with a backup's, after a safety backup of the current data. */
   restore: (id: string, actorId: string | null) => Promise<RestoreResult>
-  /** True from the safety backup until a restore ends: clinic writes are refused meanwhile. */
+  /**
+   * Empties the clinic data, keeping only the admin's own account, the backup history and the
+   * settings (and the price list when asked), after checking their password and taking a safety
+   * backup. Clinic writes are refused meanwhile, as during a restore.
+   */
+  resetData: (actorId: string | null, input: ResetDataBody) => Promise<ResetDataResult>
+  /** True from the safety backup until a restore/reset ends: clinic writes are refused meanwhile. */
   isRestoring: () => boolean
   /** Marks rows left RUNNING by an app that stopped mid-backup (call once at start-up). */
   failInterrupted: () => Promise<number>
@@ -95,6 +107,8 @@ export type BackupsServiceDeps = {
   activity?: ActivityLogger
   /** Clinic data changes since a date (activity engine). Absent = always "changed". */
   countChangesSince?: (since: Date) => Promise<number>
+  /** Whether `password` is this active account's (auth module). Absent = every reset is refused. */
+  checkPassword?: (userId: string, password: string) => Promise<boolean>
   /** Reports an unexpected failure that is answered with a 4xx (System errors page). */
   reportError?: (error: unknown, meta: Record<string, string>) => Promise<void>
   /** Injectable clock (tests). */
@@ -120,6 +134,32 @@ export const RESTORE_KEEPS_TABLES: ReadonlySet<string> = new Set([
   'refresh_tokens',
 ])
 
+/**
+ * Tables a backup file leaves out: everything a restore keeps, except the schema history (it
+ * tells which app version the data fits). So a file — often on a USB drive or a synced folder —
+ * never carries password or recovery-code hashes, sessions or audit logs, which no restore uses.
+ */
+export const BACKUP_SKIPS_TABLES: ReadonlySet<string> = new Set(
+  [...RESTORE_KEEPS_TABLES].filter((name) => name !== MIGRATIONS_TABLE),
+)
+
+/**
+ * Tables a reset leaves as they are: the schema history, the backup history and settings (so
+ * the clinic's backups stay listed and restorable), and the accounts — from which every account
+ * but the admin's is then deleted. Everything else, logs included, is emptied.
+ */
+export const RESET_KEEPS_TABLES: ReadonlySet<string> = new Set([
+  '_prisma_migrations',
+  'backups',
+  'app_settings',
+  'users',
+  'profiles',
+  'refresh_tokens',
+])
+
+/** Also kept when the admin chooses to keep the price list. */
+export const PRICE_LIST_TABLE = 'work_categories'
+
 /** The safety copy before a restore is always the compact, complete format. */
 const SAFETY_FORMAT: BackupFormat = 'DUMP'
 
@@ -139,6 +179,40 @@ const fileMissing = () =>
     'The backup file is no longer in its folder (deleted, moved, or the drive is not connected)',
     'BACKUP_FILE_MISSING',
   )
+
+/** `checkFolder`, asked once per folder (for one request or job run: folders come and go). */
+function folderChecks(disk: BackupStorage): (dir: string) => Promise<FolderState> {
+  const states = new Map<string, Promise<FolderState>>()
+  return (dir) => {
+    let state = states.get(dir)
+    if (!state) {
+      state = disk.checkFolder(dir)
+      states.set(dir, state)
+    }
+    return state
+  }
+}
+
+const fileChanged = () =>
+  new AppError(
+    'BACKUP_FILE_CHANGED',
+    'This backup file has changed since it was made (damaged or replaced), so it cannot be ' +
+      'restored. Nothing was changed: the data is as it was.',
+    422,
+  )
+
+/**
+ * The restore's entries, then a check that the file read to its end matches the checksum stored
+ * when it was written (none stored: nothing to compare). Throwing here rolls the restore back.
+ */
+async function* verifiedEntries(
+  entries: AsyncIterable<RestoreEntry>,
+  digest: () => string,
+  checksum: string | null,
+): AsyncGenerator<RestoreEntry> {
+  yield* entries
+  if (checksum && digest() !== checksum) throw fileChanged()
+}
 
 function failureReason(error: unknown): string {
   const safe = describeError(error)
@@ -255,7 +329,7 @@ export function createBackupsService(deps: BackupsServiceDeps): BackupsService {
       const written = await repository.snapshot((reader) => {
         schemaVersion = reader.schemaVersion
         return writeBackupFile(reader, format, file, { createdAt, appName })
-      })
+      }, BACKUP_SKIPS_TABLES)
       const done = await repository.markSucceeded(row.id, { ...written, schemaVersion })
       await activity?.record({
         action: ActivityActions.BACKUP_CREATE,
@@ -298,9 +372,10 @@ export function createBackupsService(deps: BackupsServiceDeps): BackupsService {
   async function pruneAutomatic(keep: number): Promise<number> {
     if (!storage) return 0
     let removed = 0
+    const checkFolder = folderChecks(storage)
     for (const row of await repository.findAutomaticBeyond(keep, 'SUCCEEDED')) {
       const dir = dirOf(row)
-      if ((await storage.checkFolder(dir)) !== 'OK') continue
+      if ((await checkFolder(dir)) !== 'OK') continue
       await storage.remove(dir, row.fileName)
       await repository.delete(row.id)
       removed += 1
@@ -361,10 +436,16 @@ export function createBackupsService(deps: BackupsServiceDeps): BackupsService {
   return {
     async list(query) {
       const { items, total } = await repository.findPage(query)
+      // Each folder is checked once: a file in a folder that can't be reached (drive unplugged,
+      // network share offline) is not looked for, so the page never waits on it row by row.
+      const checkFolder = storage ? folderChecks(storage) : null
       const available = await Promise.all(
-        items.map((row) =>
-          storage && row.status === 'SUCCEEDED' ? storage.exists(dirOf(row), row.fileName) : false,
-        ),
+        items.map(async (row) => {
+          if (!storage || !checkFolder || row.status !== 'SUCCEEDED') return false
+          const dir = dirOf(row)
+          if ((await checkFolder(dir)) === 'MISSING') return false
+          return storage.exists(dir, row.fileName)
+        }),
       )
       return toPage(
         items.map((row, i) => toDto(row, available[i] ?? false)),
@@ -430,6 +511,30 @@ export function createBackupsService(deps: BackupsServiceDeps): BackupsService {
         restoring = true
         try {
           return await restoreLocked(row, actorId)
+        } finally {
+          restoring = false
+        }
+      })
+    },
+
+    async resetData(actorId, input) {
+      if (!actorId) throw unauthorized()
+      if (!storage) throw backupsDisabled()
+      const passwordOk = deps.checkPassword
+        ? await deps.checkPassword(actorId, input.password)
+        : false
+      if (!passwordOk) {
+        await activity?.record({
+          action: ActivityActions.DATA_RESET,
+          outcome: 'FAILURE',
+          meta: { reason: 'wrong-password' },
+        })
+        throw forbidden('The password is not correct', ErrorCodes.WRONG_PASSWORD)
+      }
+      return exclusive(async () => {
+        restoring = true
+        try {
+          return await resetLocked(actorId, input.keepPriceList)
         } finally {
           restoring = false
         }
@@ -526,6 +631,39 @@ export function createBackupsService(deps: BackupsServiceDeps): BackupsService {
     },
   }
 
+  /** The reset itself; the caller holds the slot and the `restoring` flag. */
+  async function resetLocked(actorId: string, keepPriceList: boolean): Promise<ResetDataResult> {
+    // The data as it is now, so the reset can be undone by restoring it.
+    const safetyBackup = await takeBackup({
+      format: SAFETY_FORMAT,
+      trigger: 'BEFORE_RESET',
+      actorId,
+    })
+    const keep = keepPriceList
+      ? new Set([...RESET_KEEPS_TABLES, PRICE_LIST_TABLE])
+      : RESET_KEEPS_TABLES
+    let result: { tableCount: number; rowCount: number; usersRemoved: number }
+    try {
+      result = await repository.reset(keep, actorId)
+    } catch (error) {
+      // Rolled back: nothing changed.
+      await deps.reportError?.(error, { job: 'data-reset' })
+      throw new AppError(
+        'DATA_RESET_FAILED',
+        'The data could not be reset. Nothing was changed: the data is as it was.',
+        422,
+      )
+    }
+    // The logs were emptied with the rest: this is the first entry of the new log.
+    await activity?.record({
+      action: ActivityActions.DATA_RESET,
+      entity: 'backup',
+      entityId: safetyBackup.id,
+      meta: { safetyBackupId: safetyBackup.id, keepPriceList, ...result },
+    })
+    return { safetyBackup, ...result }
+  }
+
   /** The restore itself; the caller holds the slot and the `restoring` flag. */
   async function restoreLocked(row: BackupRecord, actorId: string | null): Promise<RestoreResult> {
     if (!storage) throw backupsDisabled()
@@ -538,10 +676,13 @@ export function createBackupsService(deps: BackupsServiceDeps): BackupsService {
     })
     const file = await storage.openRead(dirOf(row), row.fileName)
     if (!file) throw fileMissing()
+    // The bytes restored are the bytes hashed: a file damaged or swapped since it was written
+    // fails at its end, inside the restore's transaction, so nothing of it is kept.
+    const hashed = hashWhileReading(file.stream)
     let result: { tableCount: number; rowCount: number }
     try {
       result = await repository.restore(
-        readBackupEntries(row.format, file.stream),
+        verifiedEntries(readBackupEntries(row.format, hashed.stream), hashed.digest, row.checksum),
         RESTORE_KEEPS_TABLES,
       )
     } catch (error) {
@@ -555,6 +696,7 @@ export function createBackupsService(deps: BackupsServiceDeps): BackupsService {
         422,
       )
     } finally {
+      hashed.stream.destroy()
       file.stream.destroy()
     }
     await activity?.record({

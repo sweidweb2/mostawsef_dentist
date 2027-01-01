@@ -2,7 +2,11 @@ import { Readable } from 'node:stream'
 import { gzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 
-import { renderJson, renderSql } from '../../src/modules/backups/backups.format.js'
+import {
+  renderJson,
+  renderSql,
+  type SnapshotReader,
+} from '../../src/modules/backups/backups.format.js'
 import {
   readBackupEntries,
   type RestoreEntry,
@@ -66,6 +70,44 @@ describe('restore reader', () => {
       ],
       works: [{ id: 'w1', doctorId: 'd1', total: 12.5 }],
     })
+  })
+
+  it('JSON: streams the rows in batches of 500, one row per line', async () => {
+    const rows = Array.from({ length: 1201 }, (_, i) => JSON.stringify({ id: `p${i}`, n: i }))
+    const reader: SnapshotReader = {
+      schemaVersion: '1_init',
+      tables: [
+        { name: 'empty', columns: [] },
+        { name: 'patients', columns: [] },
+      ],
+      // Pages of 500 rows, as the repository reads them.
+      async *rows(table) {
+        if (table !== 'patients') return
+        for (let i = 0; i < rows.length; i += 500) yield rows.slice(i, i + 500)
+      },
+    }
+    const text = await collect(
+      renderJson(reader, { createdAt: AT, appName: 'App' }, { tableCount: 0, rowCount: 0 }),
+    )
+    const entries = await read('JSON', text)
+    expect(entries.map((e) => [e.table, e.count])).toEqual([
+      ['patients', 500],
+      ['patients', 500],
+      ['patients', 201],
+    ])
+    expect(byTable(entries).patients).toEqual(rows.map((row) => JSON.parse(row) as unknown))
+  })
+
+  it('JSON: refuses a file cut short', async () => {
+    const text = (await render('JSON')).toString('utf8')
+    const cut = text.slice(0, text.indexOf('"works"'))
+    await expect(read('JSON', cut)).rejects.toMatchObject({ code: 'BACKUP_FILE_INVALID' })
+  })
+
+  it('JSON: still reads a document re-formatted by another tool', async () => {
+    const text = (await render('JSON')).toString('utf8')
+    const compact = JSON.stringify(JSON.parse(text) as unknown)
+    expect(byTable(await read('JSON', compact))).toEqual(byTable(await read('JSON', text)))
   })
 
   it('refuses a file that is not one of our backups', async () => {

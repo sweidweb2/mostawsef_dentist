@@ -9,6 +9,7 @@ import type { ActivityLogger } from '../../src/modules/activity-logs/index.js'
 import {
   type BackupsServiceDeps,
   createBackupsService,
+  RESET_KEEPS_TABLES,
   RESTORE_KEEPS_TABLES,
 } from '../../src/modules/backups/backups.service.js'
 import { createLocalBackupStorage } from '../../src/modules/backups/backups.storage.js'
@@ -347,6 +348,126 @@ describe('backups service', () => {
     })
   })
 
+  describe('reset data', () => {
+    const checkPassword = vi.fn(async (_userId: string, password: string) => password === 'right')
+    const RIGHT = { password: 'right', keepPriceList: false }
+
+    it('checks the password, takes a safety backup, then empties all but the kept tables', async () => {
+      const { service, state, rows } = setup({}, { checkPassword })
+
+      const result = await service.resetData('u1', RIGHT)
+
+      expect(checkPassword).toHaveBeenCalledWith('u1', 'right')
+      expect(result.safetyBackup).toMatchObject({ trigger: 'BEFORE_RESET', format: 'DUMP' })
+      expect(rows.get(result.safetyBackup.id)?.status).toBe('SUCCEEDED')
+      expect(result).toMatchObject({ tableCount: 12, rowCount: 40, usersRemoved: 2 })
+      expect(state.reset).toEqual({ keep: RESET_KEEPS_TABLES, keepUserId: 'u1' })
+      for (const kept of ['users', 'profiles', 'backups', 'app_settings', '_prisma_migrations']) {
+        expect(RESET_KEEPS_TABLES.has(kept)).toBe(true)
+      }
+      // Logs and the price list are emptied unless asked otherwise.
+      for (const emptied of ['activity_logs', 'error_logs', 'work_categories', 'patients']) {
+        expect(RESET_KEEPS_TABLES.has(emptied)).toBe(false)
+      }
+      expect(actions()).toEqual(['backup.create', 'data.reset'])
+    })
+
+    it('keeps the price list when asked', async () => {
+      const { service, state } = setup({}, { checkPassword })
+
+      await service.resetData('u1', { password: 'right', keepPriceList: true })
+
+      expect(state.reset?.keep.has('work_categories')).toBe(true)
+      expect(state.reset?.keep.has('patients')).toBe(false)
+    })
+
+    it('refuses a wrong password: nothing backed up or deleted, the attempt is logged', async () => {
+      const { service, state, rows } = setup({}, { checkPassword })
+
+      await expect(
+        service.resetData('u1', { password: 'wrong', keepPriceList: false }),
+      ).rejects.toMatchObject({ status: 403, code: 'WRONG_PASSWORD' })
+
+      expect(state.reset).toBeNull()
+      expect(rows.size).toBe(0)
+      expect(activity.record).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'data.reset', outcome: 'FAILURE' }),
+      )
+    })
+
+    it('refuses without a signed-in admin, a password checker, or a backup folder', async () => {
+      await expect(
+        setup({}, { checkPassword }).service.resetData(null, RIGHT),
+      ).rejects.toMatchObject({ status: 401 })
+      await expect(setup().service.resetData('u1', RIGHT)).rejects.toMatchObject({
+        code: 'WRONG_PASSWORD',
+      })
+      const noStorage = setup({}, { checkPassword, storage: null })
+      await expect(noStorage.service.resetData('u1', RIGHT)).rejects.toMatchObject({
+        code: 'BACKUPS_DISABLED',
+      })
+      expect(noStorage.state.reset).toBeNull()
+    })
+
+    it('does not reset when the safety backup fails', async () => {
+      const { service, state } = setup(
+        {
+          snapshot: async () => {
+            throw new Error('disk full')
+          },
+        },
+        { checkPassword },
+      )
+
+      await expect(service.resetData('u1', RIGHT)).rejects.toThrow('disk full')
+      expect(state.reset).toBeNull()
+    })
+
+    it('a failing reset is reported and answered with a clear 422 (nothing changed)', async () => {
+      const reportError = vi.fn(async () => {})
+      const { service } = setup(
+        {
+          reset: async () => {
+            throw new Error('deadlock detected')
+          },
+        },
+        { checkPassword, reportError },
+      )
+
+      await expect(service.resetData('u1', RIGHT)).rejects.toMatchObject({
+        status: 422,
+        code: 'DATA_RESET_FAILED',
+      })
+      expect(reportError).toHaveBeenCalledWith(expect.any(Error), { job: 'data-reset' })
+      expect(service.isRestoring()).toBe(false)
+    })
+
+    it('blocks clinic writes from the safety backup to the end of the reset', async () => {
+      const seen: boolean[] = []
+      const { fakeReader } = await import('../helpers/backups-fakes.js')
+      const ref: { isRestoring?: () => boolean } = {}
+      const { service } = setup(
+        {
+          snapshot: async (read) => {
+            seen.push(ref.isRestoring?.() ?? false)
+            return read(fakeReader())
+          },
+          reset: async () => {
+            seen.push(ref.isRestoring?.() ?? false)
+            return { tableCount: 0, rowCount: 0, usersRemoved: 0 }
+          },
+        },
+        { checkPassword },
+      )
+      ref.isRestoring = service.isRestoring
+
+      await service.resetData('u1', RIGHT)
+
+      expect(seen).toEqual([true, true])
+      expect(service.isRestoring()).toBe(false)
+    })
+  })
+
   describe('settings', () => {
     it('defaults: app folder, automatic on, keep 30, compressed dump', async () => {
       const { service } = setup()
@@ -451,6 +572,38 @@ describe('backups service', () => {
   })
 
   describe('fixes from the audit', () => {
+    it('lists backups checking each folder once, never looking in an unreachable one', async () => {
+      const local = createLocalBackupStorage(appDir)
+      const checked: string[] = []
+      const looked: string[] = []
+      const storage = {
+        ...local,
+        checkFolder: async (dir: string) => {
+          checked.push(dir)
+          return dir === 'X:\\offline' ? ('MISSING' as const) : local.checkFolder(dir)
+        },
+        exists: async (dir: string, fileName: string) => {
+          looked.push(dir)
+          return local.exists(dir, fileName)
+        },
+      }
+      await mkdir(appDir, { recursive: true })
+      const { service, rows } = setup({}, { storage })
+      for (let i = 1; i <= 4; i += 1) {
+        const directory = i % 2 === 0 ? 'X:\\offline' : null
+        rows.set(
+          `b${i}`,
+          record({ id: `b${i}`, status: 'SUCCEEDED', fileName: `f${i}.sql`, directory }),
+        )
+      }
+
+      const page = await service.list({ page: 1, limit: 20 })
+
+      expect(page.data.every((b) => !b.fileAvailable)).toBe(true)
+      expect(checked.sort()).toEqual([appDir, 'X:\\offline'].sort())
+      expect(looked).toEqual([appDir, appDir])
+    })
+
     it('failed runs never push good automatic backups out', async () => {
       let failing = false
       const { fakeReader } = await import('../helpers/backups-fakes.js')

@@ -66,9 +66,13 @@ export type BackupsRepository = {
   }>
   /**
    * Runs `read` inside one read-only REPEATABLE READ transaction, so every table is read at the
-   * same instant (a consistent backup while the clinic keeps working).
+   * same instant (a consistent backup while the clinic keeps working). The tables in `skip` are
+   * left out of the reader.
    */
-  snapshot: <T>(read: (reader: SnapshotReader) => Promise<T>) => Promise<T>
+  snapshot: <T>(
+    read: (reader: SnapshotReader) => Promise<T>,
+    skip: ReadonlySet<string>,
+  ) => Promise<T>
   /** Start time of the newest successful backup (any trigger). */
   lastSuccessAt: () => Promise<Date | null>
   /**
@@ -93,6 +97,15 @@ export type BackupsRepository = {
     entries: AsyncIterable<RestoreEntry>,
     keep: ReadonlySet<string>,
   ) => Promise<{ tableCount: number; rowCount: number }>
+  /**
+   * Empties every table except `keep` and deletes every account but `keepUserId` (their profile
+   * and sessions go with them), in one transaction. Returns the tables emptied and rows deleted
+   * (accounts apart).
+   */
+  reset: (
+    keep: ReadonlySet<string>,
+    keepUserId: string,
+  ) => Promise<{ tableCount: number; rowCount: number; usersRemoved: number }>
 }
 
 const SETTINGS_KEY = 'backups'
@@ -151,6 +164,24 @@ async function readSchemaVersion(tx: Tx, tables: readonly string[]): Promise<str
      ORDER BY migration_name DESC LIMIT 1`,
   )
   return rows[0]?.name ?? null
+}
+
+/**
+ * Deletes every row of every table except `keep`, children first (so no row is left pointing at
+ * a deleted parent). Returns the tables emptied, parents first, and how many rows went.
+ */
+async function emptyTables(
+  tx: Tx,
+  keep: ReadonlySet<string>,
+): Promise<{ tables: string[]; rowCount: number }> {
+  const names = await listTables(tx)
+  const tables = orderForRestore(names, await listReferences(tx)).filter((name) => !keep.has(name))
+  let rowCount = 0
+  for (const name of [...tables].reverse()) {
+    // `name` comes from pg_class (never from a request) and is quoted.
+    rowCount += await tx.$executeRawUnsafe(`DELETE FROM ${quoteIdent(name)}`)
+  }
+  return { tables, rowCount }
 }
 
 let cursorSeq = 0
@@ -256,11 +287,11 @@ export function createBackupsRepository(): BackupsRepository {
       }
     },
 
-    snapshot(read) {
+    snapshot(read, skip) {
       return prisma.$transaction(
         async (tx) => {
           await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY')
-          const names = await listTables(tx)
+          const names = (await listTables(tx)).filter((name) => !skip.has(name))
           // One connection: queries run one after another.
           const references = await listReferences(tx)
           const columns = await listColumns(tx)
@@ -316,16 +347,8 @@ export function createBackupsRepository(): BackupsRepository {
     restore(entries, keep) {
       return prisma.$transaction(
         async (tx) => {
-          const names = await listTables(tx)
-          const order = orderForRestore(names, await listReferences(tx)).filter(
-            (name) => !keep.has(name),
-          )
-          const restorable = new Set(order)
+          const restorable = new Set((await emptyTables(tx, keep)).tables)
           const columns = await listColumns(tx)
-          // Children first, so no row is left pointing at a deleted parent.
-          for (const name of [...order].reverse()) {
-            await tx.$executeRawUnsafe(`DELETE FROM ${quoteIdent(name)}`)
-          }
           const tables = new Set<string>()
           let rowCount = 0
           for await (const entry of entries) {
@@ -352,6 +375,22 @@ export function createBackupsRepository(): BackupsRepository {
             tables.add(entry.table)
           }
           return { tableCount: tables.size, rowCount }
+        },
+        { maxWait: 10_000, timeout: RESTORE_TIMEOUT_MS },
+      )
+    },
+
+    reset(keep, keepUserId) {
+      return prisma.$transaction(
+        async (tx) => {
+          const emptied = await emptyTables(tx, keep)
+          // Profiles and refresh tokens cascade; backups made by them keep a null author.
+          const users = await tx.user.deleteMany({ where: { id: { not: keepUserId } } })
+          return {
+            tableCount: emptied.tables.length,
+            rowCount: emptied.rowCount,
+            usersRemoved: users.count,
+          }
         },
         { maxWait: 10_000, timeout: RESTORE_TIMEOUT_MS },
       )

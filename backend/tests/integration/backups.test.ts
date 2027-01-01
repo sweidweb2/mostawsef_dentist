@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -112,7 +113,11 @@ describe.skipIf(!hasDb)('backups (integration)', () => {
     expect(download.headers['content-disposition']).toContain(created.body.fileName)
     const script = gunzipSync(download.body as Buffer).toString('utf8')
     expect(script).toContain('TRUNCATE TABLE')
-    expect(script).toContain('INSERT INTO "users"')
+    expect(script).toContain('\n-- patients\n')
+    // What a restore never brings back stays out of the file (password hashes, sessions, logs).
+    for (const table of ['users', 'profiles', 'refresh_tokens', 'activity_logs', 'backups']) {
+      expect(script).not.toContain(`"${table}"`)
+    }
 
     const rerun = await request(app).post(`/api/v1/backups/${created.body.id}/rerun`).set(auth)
     expect(rerun.status).toBe(201)
@@ -267,6 +272,79 @@ describe.skipIf(!hasDb)('backups (integration)', () => {
     })
   })
 
+  describe('reset data', () => {
+    const URL = '/api/v1/backups/reset'
+
+    it('keeps only the admin, backups and settings (and the price list when asked)', async () => {
+      const prisma = getPrisma()
+      await mkdir(dir, { recursive: true })
+      const token = await tokenFor('SUPER')
+      const auth = { Authorization: `Bearer ${token}` }
+      const other = await prisma.user.create({
+        data: { email: 'assistant-reset@example.com', passwordHash: 'x', role: 'USER' },
+      })
+      await prisma.doctor.create({ data: { name: 'Dr. Reset' } })
+      const category = await prisma.workCategory.create({
+        data: { name: 'Reset filling', price: 10 },
+      })
+      await prisma.appSetting.create({ data: { key: 'reset-test', value: { kept: true } } })
+
+      const res = await request(app)
+        .post(URL)
+        .set(auth)
+        .send({ password: 'password1', keepPriceList: true })
+
+      expect(res.status).toBe(200)
+      expect(res.body).toMatchObject({
+        safetyBackup: { trigger: 'BEFORE_RESET', status: 'SUCCEEDED' },
+        usersRemoved: 1,
+      })
+      expect(await prisma.doctor.count()).toBe(0)
+      expect(await prisma.workCategory.findUnique({ where: { id: category.id } })).not.toBeNull()
+      expect(await prisma.user.findUnique({ where: { id: other.id } })).toBeNull()
+      expect(await prisma.user.count()).toBe(1)
+      expect(await prisma.appSetting.count({ where: { key: 'reset-test' } })).toBe(1)
+      expect(await prisma.backup.count()).toBe(1)
+      // The log starts over with the reset itself.
+      expect((await prisma.activityLog.findMany()).map((row) => row.action)).toEqual(['data.reset'])
+      // Still signed in: the same session keeps working.
+      expect((await request(app).get('/api/v1/backups').set(auth)).status).toBe(200)
+
+      // Without keeping the price list, it goes too.
+      const again = await request(app)
+        .post(URL)
+        .set(auth)
+        .send({ password: 'password1', keepPriceList: false })
+      expect(again.status).toBe(200)
+      expect(await prisma.workCategory.count()).toBe(0)
+    })
+
+    it('requires SUPER and the right password', async () => {
+      const prisma = getPrisma()
+      await mkdir(dir, { recursive: true })
+      await prisma.doctor.create({ data: { name: 'Dr. Stays' } })
+      const body = { password: 'password1', keepPriceList: false }
+
+      expect((await request(app).post(URL).send(body)).status).toBe(401)
+      const user = await tokenFor('USER')
+      expect(
+        (await request(app).post(URL).set('Authorization', `Bearer ${user}`).send(body)).status,
+      ).toBe(403)
+
+      const admin = { Authorization: `Bearer ${await tokenFor('SUPER')}` }
+      const wrong = await request(app)
+        .post(URL)
+        .set(admin)
+        .send({ password: 'nope', keepPriceList: false })
+      expect(wrong.status).toBe(403)
+      expect(wrong.body.code).toBe('WRONG_PASSWORD')
+      expect((await request(app).post(URL).set(admin).send({})).status).toBe(400)
+      expect(await prisma.doctor.count()).toBe(1)
+      expect(await prisma.backup.count()).toBe(0)
+      await prisma.doctor.deleteMany()
+    })
+  })
+
   describe('fixes from the audit', () => {
     it('download link: streams the file once, without a sign-in header, then expires', async () => {
       const token = await tokenFor('SUPER')
@@ -284,7 +362,7 @@ describe.skipIf(!hasDb)('backups (integration)', () => {
       const file = await request(app).get(`/api/v1${link.body.path}`)
       expect(file.status).toBe(200)
       expect(file.headers['content-disposition']).toContain(backup.body.fileName)
-      expect(file.text).toContain('INSERT INTO')
+      expect(file.text).toContain('TRUNCATE TABLE')
 
       const again = await request(app).get(`/api/v1${link.body.path}`)
       expect(again.status).toBe(403)
@@ -304,7 +382,13 @@ describe.skipIf(!hasDb)('backups (integration)', () => {
       const file = path.join(backup.body.directory, backup.body.fileName)
       const { readFile, writeFile } = await import('node:fs/promises')
       const text = await readFile(file, 'utf8')
-      await writeFile(file, text.replace(/,"isActive":(true|false)/g, ''))
+      const older = text.replace(/,"isActive":(true|false)/g, '')
+      await writeFile(file, older)
+      // Such a file was written as it is now, so its checksum is the one stored.
+      await prisma.backup.update({
+        where: { id: backup.body.id },
+        data: { checksum: createHash('sha256').update(older).digest('hex') },
+      })
 
       const restored = await request(app)
         .post(`/api/v1/backups/${backup.body.id}/restore`)
@@ -315,6 +399,30 @@ describe.skipIf(!hasDb)('backups (integration)', () => {
       expect(await prisma.doctor.findUnique({ where: { id: doctor.id } })).toMatchObject({
         name: 'Dr. Old Backup',
         isActive: true,
+      })
+    })
+
+    it('refuses to restore a file changed since it was written, and changes nothing', async () => {
+      const prisma = getPrisma()
+      const token = await tokenFor('SUPER')
+      const auth = { Authorization: `Bearer ${token}` }
+      const doctor = await prisma.doctor.create({ data: { name: 'Dr. Original' } })
+      const backup = await request(app).post('/api/v1/backups').set(auth).send({ format: 'JSON' })
+      await prisma.doctor.update({ where: { id: doctor.id }, data: { name: 'Dr. Current' } })
+
+      const file = path.join(backup.body.directory, backup.body.fileName)
+      const { readFile, writeFile } = await import('node:fs/promises')
+      const text = await readFile(file, 'utf8')
+      await writeFile(file, text.replace('Dr. Original', 'Dr. Swapped'))
+
+      const restored = await request(app)
+        .post(`/api/v1/backups/${backup.body.id}/restore`)
+        .set(auth)
+        .send({ confirm: true })
+      expect(restored.status).toBe(422)
+      expect(restored.body.code).toBe('BACKUP_FILE_CHANGED')
+      expect(await prisma.doctor.findUnique({ where: { id: doctor.id } })).toMatchObject({
+        name: 'Dr. Current',
       })
     })
 

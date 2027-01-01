@@ -35,6 +35,7 @@ export const TRIGGER_LABELS: Record<BackupTrigger, string> = {
   DAILY: 'Automatic · daily',
   ON_CLOSE: 'Automatic · on close',
   BEFORE_RESTORE: 'Safety copy · before restore',
+  BEFORE_RESET: 'Safety copy · before data reset',
 }
 
 export const TRIGGER_OPTIONS = (Object.keys(TRIGGER_LABELS) as BackupTrigger[]).map((value) => ({

@@ -14,6 +14,7 @@ import {
   createBackupBodySchema,
   downloadTokenQuerySchema,
   listBackupsQuerySchema,
+  resetDataBodySchema,
   restoreBackupBodySchema,
 } from './backups.schema.js'
 
@@ -42,7 +43,8 @@ function requireInternalToken(token: string | undefined): RequestHandler {
 
 /**
  * `/backups`: the clinic owner's backups (SUPER only — every file holds the whole database),
- * plus `/backups/auto` for the desktop shell.
+ * the data reset (`/backups/reset`, a safety backup first), plus `/backups/auto` for the desktop
+ * shell.
  */
 export function createBackupsRoutes(controller: BackupsController, config: AppConfig): Router {
   const router = Router()
@@ -67,6 +69,7 @@ export function createBackupsRoutes(controller: BackupsController, config: AppCo
   superOnly.get('/', validate({ query: listBackupsQuerySchema }), controller.list)
   superOnly.get('/stats', controller.stats)
   superOnly.post('/', validate({ body: createBackupBodySchema }), controller.create)
+  superOnly.post('/reset', validate({ body: resetDataBodySchema }), controller.resetData)
   superOnly.post('/:id/rerun', validate({ params: backupIdParamsSchema }), controller.rerun)
   superOnly.post(
     '/:id/restore',

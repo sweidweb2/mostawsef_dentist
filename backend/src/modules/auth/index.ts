@@ -15,6 +15,15 @@ export function createAuthModule(config: AppConfig = loadConfig()) {
   return createAuthRoutes(controller, config)
 }
 
+/** Whether `password` is this active account's — for other modules re-confirming a sensitive action. */
+export function checkUserPassword(
+  config: AppConfig,
+  userId: string,
+  password: string,
+): Promise<boolean> {
+  return buildAuthService(config).checkPassword(userId, password)
+}
+
 /** Public housekeeping entry (daily maintenance): delete refresh tokens that expired before `before`. */
 export function pruneExpiredRefreshTokens(config: AppConfig, before: Date): Promise<number> {
   return buildAuthService(config).pruneExpiredRefreshTokens(before)

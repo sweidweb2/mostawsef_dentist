@@ -10,6 +10,8 @@ export type {
   BackupTrigger,
   DeleteBackupResult,
   FolderState,
+  ResetDataInput,
+  ResetDataResult,
   RestoreResult,
 } from '../../../../shared/src/backups.js'
 export {

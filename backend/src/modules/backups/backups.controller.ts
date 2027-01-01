@@ -11,6 +11,7 @@ import type {
   CreateBackupBody,
   DownloadTokenQuery,
   ListBackupsQuery,
+  ResetDataBody,
 } from './backups.schema.js'
 import type { BackupDownload, BackupsService } from './backups.service.js'
 
@@ -48,6 +49,9 @@ export function createBackupsController(service: BackupsService) {
     },
     async restore(req: Req<{ params: BackupIdParams }>, res: Response) {
       res.status(200).json(await service.restore(req.params.id, req.user?.id ?? null))
+    },
+    async resetData(req: Req<{ body: ResetDataBody }>, res: Response) {
+      res.status(200).json(await service.resetData(req.user?.id ?? null, req.body))
     },
     async runAutomatic(req: Req<{ body: AutoBackupBody }>, res: Response) {
       res.status(200).json(await service.runAutomatic(req.body.trigger, { force: req.body.force }))

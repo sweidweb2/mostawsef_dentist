@@ -56,6 +56,24 @@ export async function writeBackupFile(
   return { ...counts, sizeBytes, checksum: hash.digest('hex') }
 }
 
+/**
+ * Passes `source` through unchanged while hashing it (SHA-256 of the file's bytes, as
+ * `writeBackupFile` measured them). `digest` is valid once the returned stream has been read to
+ * the end. A read error of `source` reaches the returned stream.
+ */
+export function hashWhileReading(source: Readable): { stream: Readable; digest: () => string } {
+  const hash = createHash('sha256')
+  const stream = new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      hash.update(chunk)
+      callback(null, chunk)
+    },
+  })
+  source.on('error', (error) => stream.destroy(error))
+  source.pipe(stream)
+  return { stream, digest: () => hash.digest('hex') }
+}
+
 /** Closes a file left open when the snapshot failed before writing (Windows can't delete it). */
 export async function closeStream(stream: Writable | undefined): Promise<void> {
   if (!stream || stream.closed) return

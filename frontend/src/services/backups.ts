@@ -8,6 +8,8 @@ import type {
   BackupStatus,
   BackupTrigger,
   DeleteBackupResult,
+  ResetDataInput,
+  ResetDataResult,
   RestoreResult,
 } from '@shared/backups'
 import type { Page } from '@shared/page'
@@ -25,6 +27,8 @@ export type {
   BackupTrigger,
   DeleteBackupResult,
   FolderState,
+  ResetDataInput,
+  ResetDataResult,
   RestoreResult,
 } from '@shared/backups'
 export {
@@ -77,6 +81,18 @@ export function restoreBackup(id: string): Promise<RestoreResult> {
   return apiRequest(`${withId(BASE, id)}/restore`, {
     method: 'POST',
     body: JSON.stringify({ confirm: true }),
+    timeoutMs: BACKUP_TIMEOUT_MS,
+  })
+}
+
+/**
+ * Empties the clinic data, keeping only the signed-in admin's account, the backups and the
+ * settings (and the price list when asked). The server first saves a safety backup (returned).
+ */
+export function resetData(input: ResetDataInput): Promise<ResetDataResult> {
+  return apiRequest(`${BASE}/reset`, {
+    method: 'POST',
+    body: JSON.stringify(input),
     timeoutMs: BACKUP_TIMEOUT_MS,
   })
 }

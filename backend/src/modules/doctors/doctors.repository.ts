@@ -138,7 +138,10 @@ export function createDoctorsRepository(): DoctorsRepository {
             select: { appointmentId: true, workId: true },
           })
           for (const link of links) {
-            workIds.set(link.appointmentId, [...(workIds.get(link.appointmentId) ?? []), link.workId])
+            workIds.set(link.appointmentId, [
+              ...(workIds.get(link.appointmentId) ?? []),
+              link.workId,
+            ])
           }
           // A work planned in one of them stays (with its payments), but that day won't come: what
           // it says was done there is done today, like a work recorded outside an appointment —

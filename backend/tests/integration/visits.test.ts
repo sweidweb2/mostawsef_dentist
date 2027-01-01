@@ -562,7 +562,11 @@ describe.skipIf(!hasDb)('appointment visits API (integration)', () => {
       endTime: '10:30',
       status: 'COMPLETED',
     })
-    const teeth = (codes: string[]) => ({ ...item(100, codes.length), chartType: 'ADULT', teeth: codes })
+    const teeth = (codes: string[]) => ({
+      ...item(100, codes.length),
+      chartType: 'ADULT',
+      teeth: codes,
+    })
     const created = await request(app)
       .post(visits(res.body.id))
       .send({ newWork: { items: [teeth(['16', '17'])] } })

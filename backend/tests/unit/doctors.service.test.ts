@@ -245,7 +245,12 @@ describe('itemDoneIn / buildWorkStats', () => {
   })
 
   it('never counts a tooth before its item', () => {
-    const item = { workCategory: filling, quantity: 1, addedOn: '2026-04-05', teeth: ['2026-03-30'] }
+    const item = {
+      workCategory: filling,
+      quantity: 1,
+      addedOn: '2026-04-05',
+      teeth: ['2026-03-30'],
+    }
     expect(itemDoneIn(item, ...march)).toBeNull()
     expect(itemDoneIn(item, ...april)).toBe(1)
   })

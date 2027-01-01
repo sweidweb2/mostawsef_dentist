@@ -180,8 +180,8 @@ export function createCalendarBlocksService(
   }
 
   return {
-    async list({ from, to }) {
-      const blocks = await repository.findInRange(from, to)
+    async list({ from, to, doctorId }) {
+      const blocks = await repository.findInRange(from, to, doctorId)
       return blocks
         .flatMap((block) => occurrenceDates(block, from, to).map((date) => ({ date, block })))
         .sort(

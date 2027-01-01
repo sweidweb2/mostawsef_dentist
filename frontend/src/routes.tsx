@@ -14,9 +14,14 @@ import { UnexpectedErrorPage } from '@/features/errors/UnexpectedErrorPage'
 
 import { RootLayout } from './RootLayout'
 
-/** Route loader: starts this week's appointments request alongside the page's code. */
-function prefetchCurrentWeek() {
-  void import('@/features/clinic/appointments/prefetch').then((m) => m.prefetchCurrentWeek())
+/**
+ * Route loader: starts this week's appointments request alongside the page's code — the
+ * `:doctorId` calendar's, or every doctor's for the doctors page.
+ */
+function prefetchCurrentWeek({ params }: { params: { doctorId?: string } }) {
+  void import('@/features/clinic/appointments/prefetch').then((m) =>
+    m.prefetchCurrentWeek(params.doctorId),
+  )
   return null
 }
 

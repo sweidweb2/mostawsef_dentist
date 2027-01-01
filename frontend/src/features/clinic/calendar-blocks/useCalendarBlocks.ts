@@ -13,16 +13,17 @@ import {
 } from '@/services/calendarBlocks'
 
 /**
- * The blocks of the visible calendar range, and their create / edit / delete. A failed load just
+ * The blocks one doctor's calendar shows in its visible range (theirs and the whole clinic's), and
+ * their create / edit / delete. A failed load just
  * shows no blocks (the appointments stay usable); a failed change shows a toast. Every change
  * reloads the blocks: one edit of a repeating block can change many days.
  */
-export function useCalendarBlocks(range: { from: string; to: string } | null) {
+export function useCalendarBlocks(range: { from: string; to: string } | null, doctorId: string) {
   const { toastError } = useI18n()
   const queryClient = useQueryClient()
   const query = useQuery({
-    queryKey: queryKeys.calendarBlocks.range(range?.from ?? '', range?.to ?? ''),
-    queryFn: ({ signal }) => listCalendarBlocks(range!, signal),
+    queryKey: queryKeys.calendarBlocks.range(range?.from ?? '', range?.to ?? '', doctorId),
+    queryFn: ({ signal }) => listCalendarBlocks({ ...range!, doctorId }, signal),
     enabled: range !== null,
     placeholderData: keepPreviousData,
   })

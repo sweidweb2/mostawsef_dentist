@@ -72,7 +72,8 @@ export type DoctorMissing = 'doctor-missing'
 
 export type CalendarBlocksRepository = {
   /** Series that can occur in `[from, to)` (expanded by the service). */
-  findInRange: (from: string, to: string) => Promise<CalendarBlock[]>
+  /** Series that may occur in `[from, to)`; with `doctorId`, theirs and the whole clinic's. */
+  findInRange: (from: string, to: string, doctorId?: string) => Promise<CalendarBlock[]>
   create: (write: CalendarBlockWrite) => Promise<CalendarBlock | DoctorMissing>
   /**
    * Locks the series, reads it and lets `plan` decide the writes from that current row — one
@@ -88,12 +89,15 @@ export type CalendarBlocksRepository = {
 
 export function createCalendarBlocksRepository(): CalendarBlocksRepository {
   return {
-    async findInRange(from, to) {
+    async findInRange(from, to, doctorId) {
       const rows = await prisma.calendarBlock.findMany({
         where: {
           date: { lt: toDbDate(to) },
-          // A deactivated doctor's blocks are hidden (and back if they are made active again).
-          AND: [{ OR: [{ doctorId: null }, { doctor: { isActive: true } }] }],
+          AND: [
+            // A deactivated doctor's blocks are hidden (and back if they are made active again).
+            { OR: [{ doctorId: null }, { doctor: { isActive: true } }] },
+            ...(doctorId ? [{ OR: [{ doctorId: null }, { doctorId }] }] : []),
+          ],
           OR: [
             { repeat: 'NONE', date: { gte: toDbDate(from) } },
             { repeat: { not: 'NONE' }, repeatUntil: null },

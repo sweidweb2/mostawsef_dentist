@@ -16,7 +16,7 @@ import {
   updatePaymentBodySchema,
   updateWorkBodySchema,
 } from '../../src/modules/works/works.schema.js'
-import { createWorksService } from '../../src/modules/works/works.service.js'
+import { createWorksService, refusePaymentWrite } from '../../src/modules/works/works.service.js'
 import type { PaymentType, Work } from '../../src/modules/works/works.types.js'
 
 const work: Work = {
@@ -49,18 +49,27 @@ const work: Work = {
 }
 
 /**
- * Runs the service's rule against fixed totals, like the real repository does. An existing row
- * (edit/delete) is 30 of `existingType`.
+ * Runs the service's rules against a fixed ledger, like the real repository does: what is paid
+ * came in on 1 December, and an existing row (edit/delete) is 30 of `existingType`.
  */
-function ruleWrite(
-  totals: { total: number; paid: number; refunded?: number },
-  existingType: PaymentType = 'PAYMENT',
-) {
+function ruleWrite(totals: { total: number; paid: number }, existingType: PaymentType = 'PAYMENT') {
   return vi.fn<WorksRepository['writePayment']>(async (_workId, write, refuse) => {
-    const previousAmount = write.kind === 'create' ? 0 : 30
-    const nextAmount = write.kind === 'delete' ? 0 : (write.input.amount ?? previousAmount)
-    const type = write.kind === 'create' ? write.input.type : existingType
-    const reason = refuse({ refunded: 0, ...totals, type, previousAmount, nextAmount })
+    const previous =
+      write.kind === 'create'
+        ? null
+        : { id: write.paymentId, type: existingType, cents: 3000, day: '2026-12-01' }
+    const paidRow = {
+      id: 'paid',
+      type: 'PAYMENT' as const,
+      cents: totals.paid * 100,
+      day: '2026-12-01',
+    }
+    const reason = refuse(write, {
+      totalCents: totals.total * 100,
+      paidCents: totals.paid * 100,
+      payments: [...(totals.paid > 0 ? [paidRow] : []), ...(previous ? [previous] : [])],
+      previous,
+    })
     if (reason) return { status: 'refused', reason }
     return { status: 'ok', payment: null, work }
   })
@@ -481,6 +490,31 @@ describe('works service', () => {
       409,
       'PAYMENT_BELOW_REFUNDED',
     ])
+  })
+
+  it("a refund can't be dated before the work's first payment, nor that payment moved after it", () => {
+    const payment = { id: 'p1', type: 'PAYMENT' as const, cents: 8000, day: '2026-12-10' }
+    const refundRow = { id: 'r1', type: 'REFUND' as const, cents: 1000, day: '2026-12-12' }
+    const ledger = { totalCents: 5000, paidCents: 7000, payments: [payment, refundRow] }
+    const newRefund = (paidAt: string) =>
+      refusePaymentWrite(
+        { kind: 'create', input: { type: 'REFUND', amount: 5, paidAt, notes: null } },
+        { ...ledger, previous: null },
+      )
+    expect(newRefund('2026-12-09')).toBe('refund-before-payment')
+    expect(newRefund('2026-12-10')).toBeNull()
+
+    const movePayment = (paidAt: string) =>
+      refusePaymentWrite(
+        { kind: 'update', paymentId: 'p1', input: { paidAt } },
+        { ...ledger, previous: payment },
+      )
+    expect(movePayment('2026-12-13')).toBe('refund-before-payment')
+    expect(movePayment('2026-12-11')).toBeNull()
+    // The amount rule comes first: deleting the only payment leaves the refund unpaid for.
+    expect(
+      refusePaymentWrite({ kind: 'delete', paymentId: 'p1' }, { ...ledger, previous: payment }),
+    ).toBe('below-refunded')
   })
 
   it('lowering or deleting a refund is always allowed', async () => {

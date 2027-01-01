@@ -2,15 +2,17 @@
  * Optimistic mutations: the screen changes before the server answers, the server's copy wins on
  * success, and only the failed appointment rolls back on error.
  */
+import { createElement, type ReactNode } from 'react'
+import { notifyManager, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   APPOINTMENTS_REFRESH_MS,
-  clearAppointmentsCache,
   RANGE_FRESH_MS,
   useAppointments,
 } from '@/features/clinic/appointments/useAppointments'
+import { queryClient } from '@/lib/query'
 import { ApiError } from '@/services/api'
 import type { Appointment } from '@/services/appointments'
 import * as api from '@/services/appointments'
@@ -27,6 +29,13 @@ vi.mock('@/services/appointments', async (importOriginal) => ({
 vi.mock('@/services/toast', () => ({ toastApiError: vi.fn() }))
 
 const NOW = new Date(2026, 11, 22, 10, 0)
+
+// Query results reach the hook in a microtask, not a timer (these tests fake the clock).
+notifyManager.setScheduler(queueMicrotask)
+
+/** The app's query cache: the hook keeps its ranges there. */
+const wrapper = ({ children }: { children: ReactNode }) =>
+  createElement(QueryClientProvider, { client: queryClient }, children)
 const RANGE = { from: '2026-12-20', to: '2026-12-27' }
 
 function appt(overrides: Partial<Appointment> = {}): Appointment {
@@ -59,7 +68,7 @@ function deferred<T>() {
 
 async function renderLoaded(rows: Appointment[]) {
   vi.mocked(api.listAppointments).mockResolvedValue(rows)
-  const hook = renderHook(() => useAppointments())
+  const hook = renderHook(() => useAppointments('d1'), { wrapper })
   act(() => hook.result.current.showRange(RANGE))
   await waitFor(() => expect(hook.result.current.status).toBe('ready'))
   return hook
@@ -76,7 +85,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.clearAllMocks()
-  clearAppointmentsCache()
+  queryClient.clear()
 })
 
 describe('useAppointments — optimistic mutations', () => {
@@ -240,7 +249,7 @@ describe('useAppointments — background refresh', () => {
 
   async function renderOpen(rows: Appointment[]) {
     vi.mocked(api.listAppointments).mockResolvedValue(rows)
-    const hook = renderHook(() => useAppointments())
+    const hook = renderHook(() => useAppointments('d1'), { wrapper })
     act(() => hook.result.current.showRange(RANGE))
     await tick(0)
     expect(hook.result.current.status).toBe('ready')
@@ -254,7 +263,10 @@ describe('useAppointments — background refresh', () => {
     vi.mocked(api.listAppointments).mockResolvedValue([appt({ status: 'COMPLETED' })])
     await tick(APPOINTMENTS_REFRESH_MS)
     expect(api.listAppointments).toHaveBeenCalledTimes(2)
-    expect(api.listAppointments).toHaveBeenLastCalledWith(RANGE)
+    expect(api.listAppointments).toHaveBeenLastCalledWith(
+      { ...RANGE, doctorId: 'd1' },
+      expect.anything(),
+    )
     expect(find(hook, 'a1')?.status).toBe('COMPLETED')
     expect(hook.result.current.status).toBe('ready')
   })
@@ -283,7 +295,7 @@ describe('useAppointments — range cache', () => {
     first.unmount()
     expect(api.listAppointments).toHaveBeenCalledTimes(1)
 
-    const again = renderHook(() => useAppointments())
+    const again = renderHook(() => useAppointments('d1'), { wrapper })
     act(() => again.result.current.showRange(RANGE))
     expect(again.result.current.status).toBe('ready')
     expect(find(again, 'a1')).toMatchObject({ id: 'a1' })
@@ -297,7 +309,7 @@ describe('useAppointments — range cache', () => {
     const server = deferred<Appointment[]>()
     vi.mocked(api.listAppointments).mockReturnValue(server.promise)
 
-    const again = renderHook(() => useAppointments())
+    const again = renderHook(() => useAppointments('d1'), { wrapper })
     act(() => again.result.current.showRange(RANGE))
     // Cached copy on screen, no loading state, while the reload runs.
     expect(again.result.current.status).toBe('ready')
@@ -325,7 +337,7 @@ describe('useAppointments — range cache', () => {
     vi.setSystemTime(NOW.getTime() + RANGE_FRESH_MS + 1)
     vi.mocked(api.listAppointments).mockRejectedValue(new ApiError(500, 'boom'))
 
-    const again = renderHook(() => useAppointments())
+    const again = renderHook(() => useAppointments('d1'), { wrapper })
     act(() => again.result.current.showRange(RANGE))
     await waitFor(() => expect(toastApiError).toHaveBeenCalledTimes(1))
     expect(again.result.current.status).toBe('ready')

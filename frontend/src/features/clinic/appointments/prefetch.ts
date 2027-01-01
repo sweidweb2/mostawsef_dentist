@@ -1,8 +1,8 @@
 /**
- * Starts loading the calendar's first week from the route loader, alongside the calendar's code,
- * instead of waiting for FullCalendar to mount and report its dates. The load goes into the range
- * cache, so `useAppointments` shares it when its first range matches; a miss (other locale, other
- * view) just loads as usual.
+ * Starts loading the first week from the route loader, alongside the page's code, instead of
+ * waiting for FullCalendar to mount and report its dates. The load goes into the range cache, so
+ * the page shares it when its first range matches; a miss (other locale, other view) just loads
+ * as usual.
  */
 import { toDateKey } from '@shared/appointment-status'
 
@@ -24,7 +24,10 @@ export function currentWeekRange(locale = useLocaleStore.getState().clinicLocale
   return { from: toDateKey(start), to: toDateKey(end) }
 }
 
-/** Route loader side: fire the request (the calendar reports an error if it uses this load). */
-export function prefetchCurrentWeek() {
-  prefetchRange(currentWeekRange())
+/**
+ * Route loader side: fire the request — one doctor's week for their calendar, every doctor's for
+ * the doctors page. A failure is reported by the page that uses this load.
+ */
+export function prefetchCurrentWeek(doctorId = '') {
+  prefetchRange(currentWeekRange(), doctorId)
 }

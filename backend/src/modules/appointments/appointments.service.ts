@@ -123,7 +123,7 @@ export function createAppointmentsService(
       // Settle pending visits whose time has passed before reading (the scheduled sweep in
       // jobs/appointment-sweep.ts keeps the table current between reads).
       await (settle ?? completePast)()
-      return repository.findInRange(query.from, query.to)
+      return repository.findInRange(query.from, query.to, query.doctorId)
     },
 
     async create(input) {

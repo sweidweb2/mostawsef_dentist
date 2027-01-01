@@ -85,6 +85,21 @@ describe.skipIf(!hasDb)('appointments API (integration)', () => {
     })
   })
 
+  it("lists only one doctor's appointments when asked", async () => {
+    const otherId = (await getPrisma().doctor.create({ data: { name: 'Dr. Lina' } })).id
+    const { body: mine } = await create({ date: tomorrow })
+    await create({ date: tomorrow, doctorId: otherId, startTime: '10:00', endTime: '10:30' })
+    const range = { from: yesterday, to: dayKey(2) }
+
+    const all = await request(app).get('/api/v1/appointments').query(range).expect(200)
+    expect(all.body.data).toHaveLength(2)
+    const own = await request(app)
+      .get('/api/v1/appointments')
+      .query({ ...range, doctorId })
+      .expect(200)
+    expect(own.body.data.map((a: { id: string }) => a.id)).toEqual([mine.id])
+  })
+
   it('applies the status rules on move', async () => {
     const { body: a } = await create({ date: tomorrow, status: 'CANCELLED' })
     const patch = (body: Record<string, unknown>) =>

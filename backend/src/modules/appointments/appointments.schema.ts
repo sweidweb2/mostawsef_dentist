@@ -17,9 +17,12 @@ const notesSchema = z.string().trim().max(2000).nullable()
 
 export const appointmentIdParamsSchema = idParamsSchema
 
-/** Visible calendar range, `to` exclusive. Capped so one request can't pull years of rows. */
+/**
+ * Visible calendar range, `to` exclusive. Capped so one request can't pull years of rows.
+ * `doctorId`: only that doctor's appointments (a doctor's calendar); omitted = every doctor's.
+ */
 export const listAppointmentsQuerySchema = z
-  .object({ from: dateSchema, to: dateSchema })
+  .object({ from: dateSchema, to: dateSchema, doctorId: idSchema.optional() })
   .refine((q) => q.from < q.to, { message: '`from` must be before `to`', path: ['to'] })
   .refine((q) => Date.parse(q.to) - Date.parse(q.from) <= 92 * 86_400_000, {
     message: 'Range is limited to 92 days',

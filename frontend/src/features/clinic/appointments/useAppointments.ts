@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { useI18n } from '@/i18n'
 import { ApiError } from '@/services/api'
@@ -11,7 +12,13 @@ import {
   type UpdateAppointmentInput,
 } from '@/services/appointments'
 
-import { cachedRange, clearAppointmentsCache, type DateRange, fetchRange } from './rangeCache'
+import {
+  clearAppointmentsCache,
+  type DateRange,
+  rangeQuery,
+  removeFromRange,
+  upsertInRange,
+} from './rangeCache'
 import { mergeSlot, resolveStatus } from './status'
 
 export { clearAppointmentsCache, type DateRange, RANGE_FRESH_MS } from './rangeCache'
@@ -34,264 +41,203 @@ export const APPOINTMENTS_REFRESH_MS = 30 * 60 * 1000
 const TEMP_PREFIX = 'tmp-'
 export const isTempId = (id: string) => id.startsWith(TEMP_PREFIX)
 
+/** Changes not confirmed yet, by id, drawn over the cached range: a copy, or null = deleted. */
+type Pending = ReadonlyMap<string, CalendarAppointment | null>
+
+const NO_RANGE: DateRange = { from: '', to: '' }
+
 /**
- * Appointments of the visible range + optimistic create / update / delete. Ranges are loaded and
- * remembered through `rangeCache` (the app's query cache); this hook owns what is on screen.
+ * One doctor's appointments in the visible range (the query cache, `rangeCache`) + optimistic
+ * create / update / delete.
  *
- * Every mutation changes the screen first (status included, via the same rule as the server),
- * then calls the API: success swaps in the server's copy, failure rolls back only that
- * appointment to its last confirmed version and shows a toast.
- * Per-appointment op counters make sure a slow, older response never overwrites a newer change,
- * and a range reload never drops changes still in flight.
+ * Every change shows at once (status included, via the same rule as the server) as a pending copy
+ * over the cached range, then calls the API: success writes the server's copy into the cache and
+ * drops the pending one; failure only drops it, so the appointment is back to its last confirmed
+ * version, with a toast. Per-appointment op numbers make sure a slow, older answer never
+ * overwrites a newer change; a range reload never hides changes still in flight.
  */
-export function useAppointments() {
+export function useAppointments(doctorId: string) {
   const { toastError } = useI18n()
-  const [items, setItems] = useState<CalendarAppointment[]>([])
+  const queryClient = useQueryClient()
   const [range, setRange] = useState<DateRange | null>(null)
-  const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
+  const [pending, setPending] = useState<Pending>(() => new Map())
+  // Synchronous mirror of `pending`, so back-to-back changes see each other.
+  const pendingRef = useRef<Pending>(pending)
+  const changePending = (change: (next: Map<string, CalendarAppointment | null>) => void) => {
+    const next = new Map(pendingRef.current)
+    change(next)
+    pendingRef.current = next
+    setPending(next)
+  }
+  const query = useQuery({
+    ...rangeQuery(range ?? NO_RANGE, doctorId),
+    enabled: range !== null,
+    // The last week stays on screen while the next one loads.
+    placeholderData: keepPreviousData,
+  })
+  const key = rangeQuery(range ?? NO_RANGE, doctorId).queryKey
 
-  // Synchronous mirror of `items`, so back-to-back mutations see each other's changes.
-  const itemsRef = useRef<CalendarAppointment[]>([])
-  /** Last version the server confirmed, per id (rollback target). */
-  const confirmed = useRef(new Map<string, Appointment>())
-  /** Latest op number per id; only the latest op may write its result. */
-  const latestOp = useRef(new Map<string, number>())
-  /** In-flight op count per id (a reload keeps the local copy of these). */
-  const inFlight = useRef(new Map<string, number>())
-  const deleting = useRef(new Set<string>())
-  const seq = useRef(0)
-  const loadTicket = useRef(0)
-  /** True while the latest range load is in flight. */
-  const loading = useRef(false)
+  const items = useMemo(() => {
+    const base = query.data ?? []
+    const shown: CalendarAppointment[] = base
+      .filter((a) => pending.get(a.id) !== null)
+      .map((a) => pending.get(a.id) ?? a)
+    const inRange = new Set(base.map((a) => a.id))
+    for (const [id, a] of pending) if (a && !inRange.has(id)) shown.push(a)
+    return shown
+  }, [query.data, pending])
+  // A failed load is told once — except the 30-minute refresh, which just keeps the data.
+  const quietRefresh = useRef(false)
+  const { error, errorUpdatedAt, refetch } = query
+  useEffect(() => {
+    if (!error) return
+    if (quietRefresh.current) quietRefresh.current = false
+    else toastError(error, 'appointments.toast.loadFailed')
+  }, [error, errorUpdatedAt, toastError])
 
-  const commit = useCallback((update: (list: CalendarAppointment[]) => CalendarAppointment[]) => {
-    itemsRef.current = update(itemsRef.current)
-    setItems(itemsRef.current)
-  }, [])
-
-  // Refs only (and the stable `commit`): these never change between renders.
-  const begin = useCallback((id: string) => {
-    const op = ++seq.current
-    latestOp.current.set(id, op)
-    inFlight.current.set(id, (inFlight.current.get(id) ?? 0) + 1)
-    return op
-  }, [])
-  const end = useCallback((id: string) => {
-    const left = (inFlight.current.get(id) ?? 1) - 1
-    if (left > 0) inFlight.current.set(id, left)
-    else inFlight.current.delete(id)
-  }, [])
-  const isLatest = useCallback((id: string, op: number) => latestOp.current.get(id) === op, [])
-
-  const replaceItem = useCallback(
-    (id: string, next: CalendarAppointment) =>
-      commit((list) => list.map((a) => (a.id === id ? next : a))),
-    [commit],
-  )
-
-  /** Puts a server answer for the range on screen, keeping local changes still in flight. */
-  const show = useCallback(
-    (data: Appointment[]) => {
-      for (const a of data) confirmed.current.set(a.id, a)
-      commit((current) => {
-        const local = new Map(current.map((a) => [a.id, a]))
-        const fetchedIds = new Set(data.map((a) => a.id))
-        const merged = data
-          .filter((a) => !deleting.current.has(a.id))
-          .map((a) => (inFlight.current.has(a.id) ? (local.get(a.id) ?? a) : a))
-        // Keep unconfirmed creates and in-flight edits that this range didn't return.
-        const pendingLocal = current.filter(
-          (a) => !fetchedIds.has(a.id) && (isTempId(a.id) || inFlight.current.has(a.id)),
-        )
-        return [...merged, ...pendingLocal]
+  const isOpen = range !== null
+  useEffect(() => {
+    if (!isOpen) return
+    const timer = setInterval(() => {
+      quietRefresh.current = true
+      void refetch().then((r) => {
+        if (!r.isError) quietRefresh.current = false
       })
-    },
-    [commit],
-  )
-
-  const load = useCallback(
-    /**
-     * `silent`: background refresh — no loading state, and a failure keeps the current data.
-     * `force`: skip the range cache (timed refresh, "Try again").
-     */
-    async (target: DateRange, { silent = false, force = false } = {}) => {
-      // A background refresh never supersedes a load already on its way.
-      if (silent && loading.current) return
-      const ticket = ++loadTicket.current
-
-      // A range seen before shows at once; a fresh one needs no request at all.
-      const cached = force ? null : cachedRange(target)
-      const fromCache = cached !== null
-      if (cached) {
-        show(cached.data)
-        setStatus('ready')
-        if (cached.isFresh) {
-          loading.current = false
-          return
-        }
-        silent = true
-      }
-
-      loading.current = true
-      if (!silent) setStatus('loading')
-      try {
-        // Shares the route loader's prefetch of this range when it is still on its way.
-        const data = await fetchRange(target)
-        if (ticket !== loadTicket.current) return
-        show(data)
-        setStatus('ready')
-      } catch (error) {
-        if (ticket !== loadTicket.current) return
-        // A week shown from the cache stays on screen, but the user is told it may be out of date.
-        if (fromCache) toastError(error, 'appointments.toast.loadFailed')
-        if (silent) return
-        setStatus('error')
-        toastError(error, 'appointments.toast.loadFailed')
-      } finally {
-        if (ticket === loadTicket.current) loading.current = false
-      }
-    },
-    [show, toastError],
-  )
-
-  useEffect(() => {
-    if (range) void load(range)
-  }, [range, load])
-
-  useEffect(() => {
-    if (!range) return
-    const timer = setInterval(
-      () => void load(range, { silent: true, force: true }),
-      APPOINTMENTS_REFRESH_MS,
-    )
+    }, APPOINTMENTS_REFRESH_MS)
     return () => clearInterval(timer)
-  }, [range, load])
+  }, [isOpen, refetch])
 
   /** Called by the calendar when its visible dates change. */
   const showRange = useCallback((next: DateRange) => {
     setRange((prev) => (prev && prev.from === next.from && prev.to === next.to ? prev : next))
   }, [])
 
-  const reload = useCallback(() => {
-    if (range) void load(range, { force: true })
-  }, [range, load])
+  const seq = useRef(0)
+  /** Latest op number per id: only it may drop the pending copy. */
+  const latestOp = useRef(new Map<string, number>())
+  /** Op number of the newest server copy written per id: an older answer is never written. */
+  const confirmedOp = useRef(new Map<string, number>())
 
-  const create = useCallback(
-    async (input: CreateAppointmentInput, display: Required<AppointmentDisplay>) => {
-      const id = `${TEMP_PREFIX}${++seq.current}`
-      const slot = { date: input.date, startTime: input.startTime, endTime: input.endTime }
-      const nowIso = new Date().toISOString()
-      const temp: CalendarAppointment = {
-        id,
-        ...slot,
-        patientId: input.patientId ?? display.patient.id,
-        doctorId: input.doctorId,
-        notes: input.notes ?? null,
-        status:
-          resolveStatus({
-            slot,
-            previous: null,
-            requested: input.status,
-            slotChanged: true,
-            now: new Date(),
-          }) ?? 'PENDING',
-        patient: display.patient,
-        doctor: display.doctor,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-        optimistic: true,
-      }
-      commit((list) => [...list, temp])
-      clearAppointmentsCache()
+  const begin = (id: string, copy: CalendarAppointment | null) => {
+    const op = ++seq.current
+    latestOp.current.set(id, op)
+    changePending((next) => next.set(id, copy))
+    // Other cached weeks may hold this appointment: they reload when shown again.
+    clearAppointmentsCache({ reloadShown: false })
+    return op
+  }
+  const settle = (id: string, op: number) => {
+    if (latestOp.current.get(id) !== op) return
+    latestOp.current.delete(id)
+    changePending((next) => next.delete(id))
+  }
+  /** The appointment as shown now: its pending copy, else the cached one (none if deleted). */
+  const shown = (id: string): CalendarAppointment | undefined =>
+    pendingRef.current.has(id)
+      ? (pendingRef.current.get(id) ?? undefined)
+      : queryClient.getQueryData<Appointment[]>(key)?.find((a) => a.id === id)
+  const confirm = (op: number, saved: Appointment) => {
+    if (op < (confirmedOp.current.get(saved.id) ?? 0)) return
+    confirmedOp.current.set(saved.id, op)
+    upsertInRange(key, saved)
+    clearAppointmentsCache({ reloadShown: false })
+  }
 
-      try {
-        const saved = await createAppointment(input)
-        confirmed.current.set(saved.id, saved)
-        replaceItem(id, saved)
-      } catch (error) {
-        commit((list) => list.filter((a) => a.id !== id))
-        toastError(error, 'appointments.toast.createFailed')
-      }
-    },
-    [commit, replaceItem, toastError],
-  )
+  async function create(input: CreateAppointmentInput, display: Required<AppointmentDisplay>) {
+    const id = `${TEMP_PREFIX}${++seq.current}`
+    const slot = { date: input.date, startTime: input.startTime, endTime: input.endTime }
+    const nowIso = new Date().toISOString()
+    const op = begin(id, {
+      id,
+      ...slot,
+      patientId: input.patientId ?? display.patient.id,
+      doctorId: input.doctorId,
+      notes: input.notes ?? null,
+      status:
+        resolveStatus({
+          slot,
+          previous: null,
+          requested: input.status,
+          slotChanged: true,
+          now: new Date(),
+        }) ?? 'PENDING',
+      patient: display.patient,
+      doctor: display.doctor,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      optimistic: true,
+    })
+    try {
+      confirm(op, await createAppointment(input))
+    } catch (error) {
+      toastError(error, 'appointments.toast.createFailed')
+    } finally {
+      settle(id, op)
+    }
+  }
 
-  const update = useCallback(
-    async (id: string, patch: UpdateAppointmentInput, display: AppointmentDisplay = {}) => {
-      const prev = itemsRef.current.find((a) => a.id === id)
-      if (!prev || isTempId(id)) return
+  async function update(
+    id: string,
+    patch: UpdateAppointmentInput,
+    display: AppointmentDisplay = {},
+  ) {
+    const prev = shown(id)
+    if (!prev || isTempId(id)) return
 
-      const { slot, slotChanged } = mergeSlot(prev, patch)
-      const next: CalendarAppointment = {
-        ...prev,
-        ...slot,
-        patientId: patch.patientId ?? prev.patientId,
-        doctorId: patch.doctorId ?? prev.doctorId,
-        notes: patch.notes === undefined ? prev.notes : patch.notes,
-        patient: display.patient ?? prev.patient,
-        doctor: display.doctor ?? prev.doctor,
-        status:
-          resolveStatus({
-            slot,
-            previous: prev.status,
-            requested: patch.status,
-            slotChanged,
-            now: new Date(),
-          }) ?? prev.status,
-        optimistic: true,
-      }
-      replaceItem(id, next)
-      clearAppointmentsCache()
+    const { slot, slotChanged } = mergeSlot(prev, patch)
+    const op = begin(id, {
+      ...prev,
+      ...slot,
+      patientId: patch.patientId ?? prev.patientId,
+      doctorId: patch.doctorId ?? prev.doctorId,
+      notes: patch.notes === undefined ? prev.notes : patch.notes,
+      patient: display.patient ?? prev.patient,
+      doctor: display.doctor ?? prev.doctor,
+      status:
+        resolveStatus({
+          slot,
+          previous: prev.status,
+          requested: patch.status,
+          slotChanged,
+          now: new Date(),
+        }) ?? prev.status,
+      optimistic: true,
+    })
+    try {
+      confirm(op, await updateAppointment(id, patch))
+    } catch (error) {
+      toastError(error, 'appointments.toast.saveFailed')
+    } finally {
+      settle(id, op)
+    }
+  }
 
-      const op = begin(id)
-      try {
-        const saved = await updateAppointment(id, patch)
-        confirmed.current.set(id, saved)
-        if (isLatest(id, op)) replaceItem(id, saved)
-      } catch (error) {
-        if (isLatest(id, op)) {
-          const back = confirmed.current.get(id) ?? { ...prev, optimistic: false }
-          replaceItem(id, back)
-        }
-        toastError(error, 'appointments.toast.saveFailed')
-      } finally {
-        end(id)
-      }
-    },
-    [begin, end, isLatest, replaceItem, toastError],
-  )
+  async function remove(id: string) {
+    const prev = shown(id)
+    if (!prev || isTempId(id)) return
 
-  const remove = useCallback(
-    async (id: string) => {
-      const prev = itemsRef.current.find((a) => a.id === id)
-      if (!prev || isTempId(id)) return
+    const op = begin(id, null)
+    try {
+      await deleteAppointment(id)
+      removeFromRange(key, id)
+    } catch (error) {
+      // Already gone on the server: the delete is what we wanted.
+      if (error instanceof ApiError && error.status === 404) removeFromRange(key, id)
+      else toastError(error, 'appointments.toast.deleteFailed')
+    } finally {
+      settle(id, op)
+    }
+  }
 
-      commit((list) => list.filter((a) => a.id !== id))
-      clearAppointmentsCache()
-      deleting.current.add(id)
-      const op = begin(id)
-      try {
-        await deleteAppointment(id)
-        confirmed.current.delete(id)
-      } catch (error) {
-        // Already gone on the server: the delete is what we wanted.
-        if (error instanceof ApiError && error.status === 404) {
-          confirmed.current.delete(id)
-        } else {
-          if (isLatest(id, op)) {
-            const back = confirmed.current.get(id) ?? { ...prev, optimistic: false }
-            commit((list) => [...list.filter((a) => a.id !== id), back])
-          }
-          toastError(error, 'appointments.toast.deleteFailed')
-        }
-      } finally {
-        deleting.current.delete(id)
-        end(id)
-      }
-    },
+  const status: 'idle' | 'loading' | 'ready' | 'error' = !isOpen
+    ? 'idle'
+    : query.data !== undefined && !query.isPlaceholderData
+      ? 'ready'
+      : query.isFetching
+        ? 'loading'
+        : query.isError
+          ? 'error'
+          : 'ready'
 
-    [begin, commit, end, isLatest, toastError],
-  )
-
-  return { items, status, range, showRange, reload, create, update, remove }
+  return { items, status, range, showRange, create, update, remove }
 }

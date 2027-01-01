@@ -16,7 +16,6 @@ import {
   type ChartType,
   type PatientTeeth,
   type Payment,
-  type PaymentChange,
   type PaymentInput,
   type PaymentRefusal,
   type PaymentType,
@@ -121,7 +120,20 @@ export async function lockWork(tx: Tx, workId: string): Promise<boolean> {
 }
 
 /** A payment/refund row of a work, as the money rules need it (amount in whole cents). */
-type StoredPayment = { id: string; type: PaymentType; cents: number; day: string }
+export type StoredPayment = { id: string; type: PaymentType; cents: number; day: string }
+
+/** What a work holds, read under its row lock, when a payment write is checked (whole cents). */
+export type PaymentLedger = {
+  totalCents: number
+  /** Net paid before the write: received − refunded. */
+  paidCents: number
+  payments: readonly StoredPayment[]
+  /** The row being edited or deleted; null for a new one. */
+  previous: StoredPayment | null
+}
+
+/** The money rules (the works service): why `write` is refused, or null to let it through. */
+export type RefusePayment = (write: PaymentWrite, ledger: PaymentLedger) => PaymentRefusal | null
 
 /** Sum of one payment type, in whole cents. */
 const sumOf = (payments: readonly StoredPayment[], type: PaymentType) =>
@@ -264,39 +276,6 @@ export async function createWorkTx(tx: Tx, input: WorkWrite, day: string): Promi
   return toWork(await tx.work.findUniqueOrThrow({ where: { id }, include: workInclude }))
 }
 
-/**
- * Whether the write would leave a refund dated before the work's first payment. Only the writes
- * that can make that happen are looked at: a refund's date, or a payment moved later or deleted.
- */
-function refundBeforePayment(
-  write: PaymentWrite,
-  payments: readonly StoredPayment[],
-  previous: StoredPayment | null,
-): boolean {
-  const type = write.kind === 'create' ? write.input.type : previous!.type
-  const newDate = write.kind === 'delete' ? undefined : write.input.paidAt
-  const moves =
-    type === 'REFUND' ? newDate !== undefined : write.kind === 'delete' || newDate !== undefined
-  if (!moves) return false
-
-  const after = payments
-    .filter((row) => !(write.kind === 'delete' && row.id === previous?.id))
-    .map((row) =>
-      write.kind === 'update' && row.id === previous?.id && newDate
-        ? { type: row.type, day: newDate }
-        : { type: row.type, day: row.day },
-    )
-  if (write.kind === 'create') after.push({ type, day: write.input.paidAt })
-  const first = (t: PaymentType) =>
-    after
-      .filter((row) => row.type === t)
-      .map((row) => row.day)
-      .sort()[0]
-  const firstRefund = first('REFUND')
-  const firstPayment = first('PAYMENT')
-  return firstRefund !== undefined && (firstPayment === undefined || firstRefund < firstPayment)
-}
-
 /** The work's payment rows once `write` is applied (amounts in whole cents). */
 function paymentsAfter(
   write: PaymentWrite,
@@ -316,17 +295,16 @@ function paymentsAfter(
 }
 
 /**
- * One payment/refund write inside the caller's transaction: takes the work's row lock, lets
- * `refuse` (the money rule) see the change, writes it and refreshes the work's totals.
- * A refused write changes nothing; the caller decides whether to roll back its own writes.
- * The work's payments are read once, under the lock: the money rule, the refund dates check and
- * the new totals (paid = money received − money refunded) all come from that read.
+ * One payment/refund write in a transaction: takes the work's row lock, lets `refuse` (the money
+ * rules) see the write against the work's ledger, writes it and refreshes the work's totals.
+ * A refused write changes nothing. The work's payments are read once, under the lock: the rules
+ * and the new totals (paid = money received − money refunded) both come from that read.
  */
-export async function writePaymentTx(
+async function writePaymentTx(
   tx: Tx,
   workId: string,
   write: PaymentWrite,
-  refuse: (change: PaymentChange) => PaymentRefusal | null,
+  refuse: RefusePayment,
 ): Promise<PaymentWriteResult> {
   if (!(await lockWork(tx, workId))) return { status: 'work-not-found' }
   const [work, rows] = await Promise.all([
@@ -348,20 +326,13 @@ export async function writePaymentTx(
     previous = payments.find((p) => p.id === write.paymentId) ?? null
     if (!previous) return { status: 'payment-not-found' }
   }
-  const nextAmount =
-    write.kind === 'delete' ? 0 : (write.input.amount ?? (previous ? previous.cents / 100 : 0))
-  const reason = refuse({
-    total: work.total.toNumber(),
-    paid: work.paid.toNumber(),
-    type: write.kind === 'create' ? write.input.type : (previous?.type ?? 'PAYMENT'),
-    previousAmount: previous ? previous.cents / 100 : 0,
-    nextAmount,
-    refunded: sumOf(payments, 'REFUND') / 100,
+  const reason = refuse(write, {
+    totalCents: centsOf(work.total),
+    paidCents: centsOf(work.paid),
+    payments,
+    previous,
   })
   if (reason) return { status: 'refused', reason }
-  if (refundBeforePayment(write, payments, previous)) {
-    return { status: 'refused', reason: 'refund-before-payment' }
-  }
 
   let payment: PaymentRow | null = null
   if (write.kind === 'create') {
@@ -480,12 +451,12 @@ export type WorksRepository = {
   ) => Promise<{ items: Payment[]; total: number } | null>
   /**
    * Writes one payment/refund under the work's row lock and refreshes the work's totals in the
-   * same transaction. `refuse` is the business rule: it sees the change and may refuse it.
+   * same transaction. `refuse` holds the business rules: it sees the write and may refuse it.
    */
   writePayment: (
     workId: string,
     write: PaymentWrite,
-    refuse: (change: PaymentChange) => PaymentRefusal | null,
+    refuse: RefusePayment,
   ) => Promise<PaymentWriteResult>
 }
 

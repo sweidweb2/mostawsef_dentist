@@ -76,12 +76,17 @@ export const queryKeys = {
   /** Free / unavailable time on the calendar, per visible range. */
   calendarBlocks: {
     all: ['calendar-blocks'] as const,
-    range: (from: string, to: string) => ['calendar-blocks', from, to] as const,
+    range: (from: string, to: string, doctorId: string) =>
+      ['calendar-blocks', from, to, doctorId] as const,
   },
-  /** The calendar's appointments per visible range (see `appointments/rangeCache.ts`). */
+  /**
+   * The calendar's appointments per visible range and doctor ('' = every doctor's), see
+   * `appointments/rangeCache.ts`.
+   */
   appointments: {
     all: ['appointments'] as const,
-    range: (from: string, to: string) => ['appointments', 'range', from, to] as const,
+    range: (from: string, to: string, doctorId: string) =>
+      ['appointments', 'range', from, to, doctorId] as const,
   },
   /** Works linked to an appointment (`/appointments/:id/visits`). */
   visits: {

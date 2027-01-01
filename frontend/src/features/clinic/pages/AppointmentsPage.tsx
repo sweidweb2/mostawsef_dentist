@@ -160,8 +160,6 @@ const pickPatient = (p: { id: string; fullName: string; fileNumber: string | nul
 export function AppointmentsPage() {
   const { t } = useI18n()
   useDocumentTitle(t('appointments.title'))
-  const { items, status, range, showRange, create, update, remove } = useAppointments()
-  const blocks = useCalendarBlocks(range)
   const unsaved = useUnsavedGuard()
   /** Numbers each new-entry opening, so a new slot starts a fresh form. */
   const createSeq = useRef(0)
@@ -184,6 +182,10 @@ export function AppointmentsPage() {
   const navigate = useNavigate()
   // The doctor whose calendar this is (the doctors page opens it; the back button returns there).
   const doctorId = useParams<'doctorId'>().doctorId ?? ''
+  // This doctor's appointments: the API sends no one else's.
+  const { items, status, range, showRange, create, update, remove } = useAppointments(doctorId)
+  // The API sends only what this doctor's calendar shows: their blocks and the whole clinic's.
+  const blocks = useCalendarBlocks(range, doctorId)
   // Arriving from a patient's "New appointment" button: open the panel with that patient chosen.
   const [rail, setRail] = useState<CalendarRailState | null>(() => {
     const patient = scheduleForOf(location.state)
@@ -261,26 +263,25 @@ export function AppointmentsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the slot's fields, not its object
     [draftSlot?.date, draftSlot?.startTime, draftSlot?.endTime, draftTitle],
   )
-  /** The doctor's appointments (the calendar loads every doctor's). */
-  const own = useMemo(() => items.filter((a) => a.doctorId === doctorId), [items, doctorId])
   // The doctor's appointments, and the free time that is theirs or the whole clinic's.
   const events = useMemo(
     () => [
-      ...blocks.occurrences
-        .filter((o) => !o.block.doctor || o.block.doctor.id === doctorId)
-        .map((o) => toBlockEvent(o, t(`calendarBlocks.kinds.${o.block.kind}`), selectedId)),
-      ...own.map((a) => toEvent(a, selectedId)),
+      ...blocks.occurrences.map((o) =>
+        toBlockEvent(o, t(`calendarBlocks.kinds.${o.block.kind}`), selectedId),
+      ),
+      ...items.map((a) => toEvent(a, selectedId)),
       ...(draftEvent ? [draftEvent] : []),
     ],
-    [own, blocks.occurrences, t, selectedId, doctorId, draftEvent],
+    [items, blocks.occurrences, t, selectedId, draftEvent],
   )
   /** The doctor's appointments on the dates on screen (the empty panel lists them). */
   const inView = useMemo(
-    () => (range ? own.filter((a) => a.date >= range.from && a.date < range.to) : []),
-    [own, range],
+    () => (range ? items.filter((a) => a.date >= range.from && a.date < range.to) : []),
+    [items, range],
   )
   // The doctor's name: from the active doctors, else (inactive since) from their appointments.
-  const doctorName = doctors.data?.find((d) => d.id === doctorId)?.name ?? own[0]?.doctor.name ?? ''
+  const doctorName =
+    doctors.data?.find((d) => d.id === doctorId)?.name ?? items[0]?.doctor.name ?? ''
   // Appointments reopens this calendar after a visit to another page — only for a doctor the API
   // lists (an unknown or inactive one sends Appointments back to the doctors list).
   const isListedDoctor = doctors.data ? doctors.data.some((d) => d.id === doctorId) : null

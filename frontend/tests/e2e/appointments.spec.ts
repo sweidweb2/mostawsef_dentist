@@ -90,7 +90,11 @@ async function mockAppointmentsApi(
     if (req.method() === 'GET') {
       const from = url.searchParams.get('from') ?? ''
       const to = url.searchParams.get('to') ?? ''
-      const data = [...rows.values()].filter((a) => a.date >= from && a.date < to)
+      // Like the API: a doctor's calendar asks for their appointments only.
+      const doctorId = url.searchParams.get('doctorId')
+      const data = [...rows.values()].filter(
+        (a) => a.date >= from && a.date < to && (!doctorId || a.doctorId === doctorId),
+      )
       return route.fulfill({ json: { data } })
     }
 

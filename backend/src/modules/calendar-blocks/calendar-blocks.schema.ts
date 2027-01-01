@@ -20,9 +20,12 @@ const weekDaysSchema = z
 
 export const calendarBlockIdParamsSchema = idParamsSchema
 
-/** Visible calendar range, `to` exclusive — the same cap as the appointments list. */
+/**
+ * Visible calendar range, `to` exclusive — the same cap as the appointments list. `doctorId`: only
+ * the blocks a doctor's calendar shows (theirs and the whole clinic's); omitted = every block.
+ */
 export const listCalendarBlocksQuerySchema = z
-  .object({ from: isoDateSchema, to: isoDateSchema })
+  .object({ from: isoDateSchema, to: isoDateSchema, doctorId: idSchema.optional() })
   .refine((q) => q.from < q.to, { message: '`from` must be before `to`', path: ['to'] })
   .refine((q) => Date.parse(q.to) - Date.parse(q.from) <= 92 * 86_400_000, {
     message: 'Range is limited to 92 days',

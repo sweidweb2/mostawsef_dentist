@@ -1,64 +1,43 @@
-import { useSyncExternalStore } from 'react'
+import { create } from 'zustand'
+import { createJSONStorage, persist } from 'zustand/middleware'
 
 import { CLINIC_PATHS, doctorCalendarPath } from '../paths'
 
 /**
  * Where Appointments was left: one doctor's calendar, or the doctors list (nothing remembered).
  * The bottom navigation and `/clinic` open it again, so leaving for another page and coming back
- * returns to the same calendar. Kept for the browser tab / app window (sessionStorage) and in
- * memory, so reads during render cost nothing.
+ * returns to the same calendar. UI state only, kept for the browser tab / app window.
  */
-const STORAGE_KEY = 'clinic.appointments.doctorId'
 
 /** Only ids the API could have made (cuid-like); anything else stored is ignored. */
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/
 
-const listeners = new Set<() => void>()
-
-function read(): string | null {
-  try {
-    const value = sessionStorage.getItem(STORAGE_KEY)
-    return value && SAFE_ID.test(value) ? value : null
-  } catch {
-    return null
-  }
-}
-
-let current: string | null = read()
-
-function set(next: string | null) {
-  if (next === current) return
-  current = next
-  try {
-    if (next) sessionStorage.setItem(STORAGE_KEY, next)
-    else sessionStorage.removeItem(STORAGE_KEY)
-  } catch {
-    // Storage blocked: the memory copy still works for this session.
-  }
-  listeners.forEach((notify) => notify())
-}
+const useLastCalendar = create<{ doctorId: string | null }>()(
+  persist(() => ({ doctorId: null as string | null }), {
+    name: 'clinic-last-calendar',
+    storage: createJSONStorage(() => sessionStorage),
+    merge: (persisted, current) => {
+      const saved = (persisted as { doctorId?: unknown } | undefined)?.doctorId
+      return typeof saved === 'string' && SAFE_ID.test(saved) ? { doctorId: saved } : current
+    },
+  }),
+)
 
 /** A doctor's calendar was opened (call with an id the API returned). */
 export function rememberCalendar(doctorId: string) {
-  if (SAFE_ID.test(doctorId)) set(doctorId)
+  if (SAFE_ID.test(doctorId)) useLastCalendar.setState({ doctorId })
 }
 
 /** The doctors list was opened (or the doctor is gone): Appointments opens the list again. */
 export function forgetCalendar() {
-  set(null)
+  useLastCalendar.setState({ doctorId: null })
 }
+
+const homePathOf = (doctorId: string | null) =>
+  doctorId ? doctorCalendarPath(doctorId) : CLINIC_PATHS.appointments
 
 /** Where Appointments opens: the last doctor's calendar, or the doctors list. */
-export function appointmentsHomePath(): string {
-  return current ? doctorCalendarPath(current) : CLINIC_PATHS.appointments
-}
-
-function subscribe(notify: () => void) {
-  listeners.add(notify)
-  return () => listeners.delete(notify)
-}
+export const appointmentsHomePath = () => homePathOf(useLastCalendar.getState().doctorId)
 
 /** `appointmentsHomePath()`, re-rendering when it changes (the navigation link). */
-export function useAppointmentsHomePath(): string {
-  return useSyncExternalStore(subscribe, appointmentsHomePath, appointmentsHomePath)
-}
+export const useAppointmentsHomePath = () => homePathOf(useLastCalendar((s) => s.doctorId))

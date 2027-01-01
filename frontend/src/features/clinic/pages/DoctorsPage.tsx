@@ -14,7 +14,7 @@ import { listDoctorOptions } from '@/services/appointments'
 
 import { forgetCalendar } from '../appointments/lastCalendar'
 import { currentWeekRange } from '../appointments/prefetch'
-import { fetchRange } from '../appointments/rangeCache'
+import { rangeQuery } from '../appointments/rangeCache'
 import { doctorCalendarPath, scheduleForOf } from '../paths'
 
 const initialsOf = (name: string) =>
@@ -47,10 +47,7 @@ export function DoctorsPage() {
   // This week's appointments, counted per doctor (the route loader has started the request,
   // and the calendar opens on the same week from the same cache).
   const week = currentWeekRange()
-  const appointments = useQuery({
-    queryKey: [...queryKeys.appointments.all, 'week-counts', week.from, week.to],
-    queryFn: () => fetchRange(week),
-  })
+  const appointments = useQuery(rangeQuery(week))
   const countOf = (doctorId: string) =>
     appointments.data?.filter((a) => a.doctorId === doctorId).length
 

@@ -51,9 +51,11 @@ async function mockApi(page: Page, initial: CalendarBlock[] = []) {
     if (req.method() === 'GET') {
       const from = url.searchParams.get('from')!
       const to = url.searchParams.get('to')!
-      const data = [...blocks.values()].flatMap((block) =>
-        occurrenceDates(block, from, to).map((date) => ({ date, block })),
-      )
+      // Like the API: a doctor's calendar gets their blocks and the whole clinic's.
+      const doctorId = url.searchParams.get('doctorId')
+      const data = [...blocks.values()]
+        .filter((block) => !doctorId || !block.doctor || block.doctor.id === doctorId)
+        .flatMap((block) => occurrenceDates(block, from, to).map((date) => ({ date, block })))
       return route.fulfill({ json: { data } })
     }
     const body = req.method() === 'DELETE' ? null : (req.postDataJSON() as Record<string, unknown>)

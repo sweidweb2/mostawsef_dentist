@@ -61,6 +61,28 @@ describe.skipIf(!hasDb)('calendar blocks API (integration)', () => {
     expect(res.body.data[0].block.id).toBe(created.body.id)
   })
 
+  it("lists a doctor's own blocks and the whole clinic's, not another doctor's", async () => {
+    const prisma = getPrisma()
+    const otherId = (await prisma.doctor.create({ data: { name: 'Dr. Blocks' } })).id
+    const post = (body: Record<string, unknown>) =>
+      request(app)
+        .post('/api/v1/calendar-blocks')
+        .send({ date: '2027-02-01', startTime: '09:00', endTime: '10:00', ...body })
+        .expect(201)
+    const { body: own } = await post({ doctorId, title: 'Own' })
+    const { body: clinic } = await post({ title: 'Clinic' })
+    await post({ doctorId: otherId, title: 'Other' })
+
+    const ids = (res: request.Response) =>
+      (res.body.data as { block: { id: string } }[]).map((o) => o.block.id).sort()
+    expect(ids(await list('2027-02-01', '2027-02-02'))).toHaveLength(3)
+    const mine = await request(app)
+      .get('/api/v1/calendar-blocks')
+      .query({ from: '2027-02-01', to: '2027-02-02', doctorId })
+      .expect(200)
+    expect(ids(mine)).toEqual([own.id, clinic.id].sort())
+  })
+
   it('splits a series on "only this" and "this and following", and deletes one day', async () => {
     const { body: block } = await request(app)
       .post('/api/v1/calendar-blocks')

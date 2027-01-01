@@ -8,6 +8,7 @@ import {
   recordAll,
 } from '../activity-logs/index.js'
 import type {
+  PaymentLedger,
   PaymentWrite,
   PaymentWriteResult,
   StoredItem,
@@ -34,6 +35,7 @@ import {
   type PaymentRefusal,
   type PaymentResult,
   type PaymentsPage,
+  type PaymentType,
   resolveItemTeeth,
   toCents,
   type ToothHistoryPage,
@@ -182,7 +184,60 @@ const inactiveDoctor = () => validationError('This doctor is inactive', { field:
 const hasVisits = () =>
   conflict('This work is linked to appointments. Remove it from them first.', 'WORK_HAS_VISITS')
 
-/** HTTP answer for each way the money rule (`paymentChangeRefusal`) can refuse a write. */
+/**
+ * Whether the write would leave a refund dated before the work's first payment (money can't be
+ * given back before it was received). Only the writes that can make that happen are looked at: a
+ * refund's date, or a payment moved or deleted.
+ */
+function refundBeforePayment(write: PaymentWrite, ledger: PaymentLedger): boolean {
+  const { previous } = ledger
+  const type = write.kind === 'create' ? write.input.type : previous!.type
+  const newDate = write.kind === 'delete' ? undefined : write.input.paidAt
+  const moves =
+    type === 'REFUND' ? newDate !== undefined : write.kind === 'delete' || newDate !== undefined
+  if (!moves) return false
+
+  const after = ledger.payments
+    .filter((row) => !(write.kind === 'delete' && row.id === previous?.id))
+    .map((row) => ({
+      type: row.type,
+      day: write.kind === 'update' && row.id === previous?.id && newDate ? newDate : row.day,
+    }))
+  if (write.kind === 'create') after.push({ type, day: write.input.paidAt })
+  const first = (t: PaymentType) =>
+    after
+      .filter((row) => row.type === t)
+      .map((row) => row.day)
+      .sort()[0]
+  const firstRefund = first('REFUND')
+  const firstPayment = first('PAYMENT')
+  return firstRefund !== undefined && (firstPayment === undefined || firstRefund < firstPayment)
+}
+
+/**
+ * The money rules of one payment/refund write, against the work's ledger read under its lock:
+ * the amounts first (`paymentChangeRefusal`), then the refund dates.
+ */
+export function refusePaymentWrite(write: PaymentWrite, ledger: PaymentLedger) {
+  const { previous } = ledger
+  const previousAmount = previous ? fromCents(previous.cents) : 0
+  const refundedCents = ledger.payments.reduce(
+    (sum, p) => (p.type === 'REFUND' ? sum + p.cents : sum),
+    0,
+  )
+  const reason = paymentChangeRefusal({
+    total: fromCents(ledger.totalCents),
+    paid: fromCents(ledger.paidCents),
+    type: write.kind === 'create' ? write.input.type : previous!.type,
+    previousAmount,
+    nextAmount: write.kind === 'delete' ? 0 : (write.input.amount ?? previousAmount),
+    refunded: fromCents(refundedCents),
+  })
+  if (reason) return reason
+  return refundBeforePayment(write, ledger) ? 'refund-before-payment' : null
+}
+
+/** HTTP answer for each way the money rules (`refusePaymentWrite`) can refuse a write. */
 export const PAYMENT_REFUSALS: Record<PaymentRefusal, [message: string, code: string]> = {
   'exceeds-remaining': [
     'The payment is more than what is left to pay on this work',
@@ -268,7 +323,7 @@ export function createWorksService(
   }
 
   const writePayment = (workId: string, write: PaymentWrite) =>
-    repository.writePayment(workId, write, paymentChangeRefusal).then(finish)
+    repository.writePayment(workId, write, refusePaymentWrite).then(finish)
 
   /** Payment activity: ids and the row's type only — never amounts (payment data). */
   const auditPayment = (action: ActivityAction, id: string, workId: string, type?: string) =>

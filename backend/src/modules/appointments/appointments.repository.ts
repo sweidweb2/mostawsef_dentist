@@ -83,7 +83,8 @@ export type UpdatePlan = { write: AppointmentWrite; guard?: { noVisits?: boolean
 
 export type AppointmentsRepository = {
   /** Appointments with `from <= date < to`, ordered by start. */
-  findInRange: (from: string, to: string) => Promise<Appointment[]>
+  /** `[from, to)`; only `doctorId`'s when given. */
+  findInRange: (from: string, to: string, doctorId?: string) => Promise<Appointment[]>
   findById: (id: string) => Promise<Appointment | null>
   create: (input: AppointmentWrite, guard?: WriteGuard) => Promise<Appointment | WriteRefusal>
   /**
@@ -183,9 +184,9 @@ async function guardTx(
 
 export function createAppointmentsRepository(): AppointmentsRepository {
   return {
-    async findInRange(from, to) {
+    async findInRange(from, to, doctorId) {
       const rows = await prisma.appointment.findMany({
-        where: { date: { gte: toDbDate(from), lt: toDbDate(to) } },
+        where: { date: { gte: toDbDate(from), lt: toDbDate(to) }, doctorId },
         include,
         orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
       })

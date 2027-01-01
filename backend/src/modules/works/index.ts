@@ -22,7 +22,6 @@ export {
   toWork,
   type Tx,
   workInclude,
-  writePaymentTx,
 } from './works.repository.js'
 export { workItemsSchema } from './works.schema.js'
 export { PAYMENT_REFUSALS, resolveItems, TEETH_REFUSALS } from './works.service.js'

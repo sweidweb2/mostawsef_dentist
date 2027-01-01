@@ -28,11 +28,12 @@ export type UpdateAppointmentInput = Partial<Omit<CreateAppointmentInput, 'newPa
 const BASE = '/appointments'
 
 /** Appointments with `from <= date < to` (the visible calendar range). */
+/** The appointments of `[from, to)`; with `doctorId`, only that doctor's. */
 export async function listAppointments(
-  range: { from: string; to: string },
+  { from, to, doctorId }: { from: string; to: string; doctorId?: string },
   signal?: AbortSignal,
 ): Promise<Appointment[]> {
-  const query = new URLSearchParams(range).toString()
+  const query = new URLSearchParams({ from, to, ...(doctorId ? { doctorId } : {}) }).toString()
   const { data } = await apiRequest<{ data: Appointment[] }>(`${BASE}?${query}`, { signal })
   return data
 }

@@ -43,11 +43,12 @@ export type CalendarBlockUpdate = Partial<CalendarBlockInput> & {
 const BASE = '/calendar-blocks'
 
 /** Every day a block shows on in `from <= date < to` (the visible calendar range). */
+/** The blocks of `[from, to)`; with `doctorId`, only theirs and the whole clinic's. */
 export async function listCalendarBlocks(
-  range: { from: string; to: string },
+  { from, to, doctorId }: { from: string; to: string; doctorId?: string },
   signal?: AbortSignal,
 ): Promise<CalendarBlockOccurrence[]> {
-  const query = new URLSearchParams(range).toString()
+  const query = new URLSearchParams({ from, to, ...(doctorId ? { doctorId } : {}) }).toString()
   const { data } = await apiRequest<{ data: CalendarBlockOccurrence[] }>(`${BASE}?${query}`, {
     signal,
   })

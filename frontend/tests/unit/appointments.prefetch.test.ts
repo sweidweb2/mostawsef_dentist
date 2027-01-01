@@ -1,16 +1,16 @@
 /**
- * The route loader prefetches the calendar's first week into the range cache; the calendar's own
- * load of that range shares it instead of asking again.
+ * The route loader prefetches the first week into the range cache; the page's own load of that
+ * range shares it instead of asking again.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { currentWeekRange, prefetchCurrentWeek } from '@/features/clinic/appointments/prefetch'
 import {
-  cachedRange,
   clearAppointmentsCache,
-  fetchRange,
   RANGE_FRESH_MS,
+  rangeQuery,
 } from '@/features/clinic/appointments/rangeCache'
+import { queryClient } from '@/lib/query'
 import * as api from '@/services/appointments'
 
 vi.mock('@/services/appointments', async (importOriginal) => ({
@@ -29,7 +29,7 @@ describe('appointments prefetch', () => {
     vi.mocked(api.listAppointments).mockResolvedValue([])
   })
   afterEach(() => {
-    clearAppointmentsCache()
+    queryClient.clear()
     vi.useRealTimers()
     vi.clearAllMocks()
   })
@@ -39,41 +39,41 @@ describe('appointments prefetch', () => {
     expect(currentWeekRange('ar')).toEqual({ from: '2026-12-19', to: '2026-12-26' })
   })
 
-  it('the calendar shares the prefetched load of its range (one request)', async () => {
-    prefetchCurrentWeek()
-    expect(api.listAppointments).toHaveBeenCalledWith(WEEK)
+  it("the calendar shares the prefetched load of its doctor's week (one request)", async () => {
+    prefetchCurrentWeek('d1')
+    expect(api.listAppointments).toHaveBeenCalledWith(
+      { ...WEEK, doctorId: 'd1' },
+      expect.anything(),
+    )
 
-    await expect(fetchRange(WEEK)).resolves.toEqual([])
+    await expect(queryClient.fetchQuery(rangeQuery(WEEK, 'd1'))).resolves.toEqual([])
     expect(api.listAppointments).toHaveBeenCalledTimes(1)
-    expect(cachedRange(WEEK)).toEqual({ data: [], isFresh: true })
   })
 
-  it('another range loads on its own', async () => {
+  it("the doctors page loads every doctor's week; another doctor loads on its own", async () => {
     prefetchCurrentWeek()
-    await fetchRange({ from: '2026-12-01', to: '2027-01-01' })
+    expect(api.listAppointments).toHaveBeenCalledWith(
+      { ...WEEK, doctorId: undefined },
+      expect.anything(),
+    )
+    await queryClient.fetchQuery(rangeQuery(WEEK, 'd2'))
     expect(api.listAppointments).toHaveBeenCalledTimes(2)
   })
 
   it('a week cached seconds ago is not prefetched again; an older one is', async () => {
-    await fetchRange(WEEK)
-    prefetchCurrentWeek()
+    await queryClient.fetchQuery(rangeQuery(WEEK, 'd1'))
+    prefetchCurrentWeek('d1')
     expect(api.listAppointments).toHaveBeenCalledTimes(1)
 
     vi.setSystemTime(new Date(NOW.getTime() + RANGE_FRESH_MS + 1))
-    prefetchCurrentWeek()
+    prefetchCurrentWeek('d1')
     expect(api.listAppointments).toHaveBeenCalledTimes(2)
   })
 
-  it('a change during a load: its answer is shown but not remembered, the next load asks again', async () => {
-    let resolve!: (rows: []) => void
-    vi.mocked(api.listAppointments).mockReturnValueOnce(new Promise((r) => (resolve = r)))
-    const first = fetchRange(WEEK)
+  it('a change marks the cached weeks stale: the next prefetch asks again', async () => {
+    await queryClient.fetchQuery(rangeQuery(WEEK, 'd1'))
     clearAppointmentsCache()
-    resolve([])
-    await expect(first).resolves.toEqual([])
-    expect(cachedRange(WEEK)).toBeNull()
-
-    await fetchRange(WEEK)
+    prefetchCurrentWeek('d1')
     expect(api.listAppointments).toHaveBeenCalledTimes(2)
   })
 })

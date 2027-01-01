@@ -235,6 +235,11 @@ test.describe('clinic: settings price list', () => {
     await expect(bodyRows(page)).toHaveCount(3)
     await expect(table(page).getByRole('row', { name: /تلبيس ضرس سيراميك/ })).toContainText('$80')
     await expect(page.getByText('3 work categories')).toBeVisible()
+    // An Arabic name still has its column border on the table's end side (right, in English).
+    const nameCell = bodyRows(page).first().locator('td').first()
+    await expect(nameCell.locator('[dir="auto"]')).toHaveCSS('text-align', 'start')
+    await expect(nameCell).toHaveCSS('border-right-width', '1px')
+    await expect(nameCell).toHaveCSS('border-left-width', '0px')
   })
 
   test('filters by name', async ({ page }) => {

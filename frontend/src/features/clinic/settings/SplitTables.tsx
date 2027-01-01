@@ -122,10 +122,17 @@ export function SplitTables<T>({
                   {columns.map((column) => (
                     <TableCell
                       key={column.header}
-                      dir={column.dirAuto ? 'auto' : undefined}
                       className={cn('py-1 whitespace-normal', column.className)}
                     >
-                      {column.cell(item)}
+                      {column.dirAuto ? (
+                        // On an inner block, not the cell: a right-to-left cell would move its
+                        // `border-e` to the table's outer edge (where it is clipped).
+                        <span dir="auto" className="block">
+                          {column.cell(item)}
+                        </span>
+                      ) : (
+                        column.cell(item)
+                      )}
                     </TableCell>
                   ))}
                   {active ? (

@@ -26,13 +26,14 @@ import { FormDialogFooter } from '../components/FormDialogFooter'
 import { useDialogAction } from '../hooks/useDialogAction'
 import { PatientFields } from './PatientFields'
 import {
+  type PatientFieldErrors,
   patientFieldsOf,
   patientFieldsSchema,
   type PatientFieldsState,
   toPatientInput,
 } from './patientForm'
 
-type FormField = 'fullName' | 'fileNumber' | 'dateOfBirth'
+type FormField = keyof PatientFieldErrors
 
 type EditPatientDialogProps = {
   /** The patient to correct; null = closed. */

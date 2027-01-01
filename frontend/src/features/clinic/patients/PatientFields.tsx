@@ -60,7 +60,7 @@ export function PatientFields({
         />
         <FieldError>{errors.fileNumber}</FieldError>
       </Field>
-      <Field>
+      <Field data-invalid={Boolean(errors.phone) || undefined}>
         <FieldLabel htmlFor={id('phone')}>{t('appointments.phone')}</FieldLabel>
         <Input
           id={id('phone')}
@@ -69,15 +69,19 @@ export function PatientFields({
           className="rtl:text-right"
           value={value.phone}
           onChange={(e) => onChange('phone', e.target.value)}
+          aria-invalid={Boolean(errors.phone) || undefined}
         />
+        <FieldError>{errors.phone}</FieldError>
       </Field>
-      <Field className="col-span-2">
+      <Field className="col-span-2" data-invalid={Boolean(errors.motherName) || undefined}>
         <FieldLabel htmlFor={id('mother')}>{t('appointments.motherName')}</FieldLabel>
         <Input
           id={id('mother')}
           value={value.motherName}
           onChange={(e) => onChange('motherName', e.target.value)}
+          aria-invalid={Boolean(errors.motherName) || undefined}
         />
+        <FieldError>{errors.motherName}</FieldError>
       </Field>
       <Field data-invalid={Boolean(errors.dateOfBirth) || undefined}>
         <FieldLabel htmlFor={id('dob')}>{t('appointments.dateOfBirth')}</FieldLabel>

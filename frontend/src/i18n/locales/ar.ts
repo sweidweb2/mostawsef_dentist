@@ -676,6 +676,7 @@ export const ar: Messages = {
       birthDateFuture: 'تاريخ الميلاد لا يمكن أن يكون في المستقبل',
       endAfterStart: 'يجب أن يكون وقت النهاية بعد وقت البداية',
       phoneTooLong: 'رقم الهاتف طويل جدًا',
+      fileNumberTooLong: 'رقم الملف طويل جدًا',
       nameTooLong: 'الاسم طويل جدًا',
       notesTooLong: 'الملاحظات طويلة جدًا',
     },

@@ -25,9 +25,9 @@ export const EMPTY_PATIENT_FIELDS: PatientFieldsState = {
   bloodType: '',
 }
 
-/** Fields with a validation message of their own. */
+/** Fields with a validation message of their own (every typed one; blood type is a choice). */
 export type PatientFieldErrors = Partial<
-  Record<'fullName' | 'fileNumber' | 'dateOfBirth', string | undefined>
+  Record<'fullName' | 'fileNumber' | 'phone' | 'motherName' | 'dateOfBirth', string | undefined>
 >
 
 const orNull = (v: string) => (v.trim() ? v.trim() : null)
@@ -66,7 +66,7 @@ export const patientFieldsSchema = (t: Translate) =>
       .trim()
       .min(1, t('appointments.errors.fullNameRequired'))
       .max(120, t('appointments.errors.nameTooLong')),
-    fileNumber: z.string().trim().max(40),
+    fileNumber: z.string().trim().max(40, t('appointments.errors.fileNumberTooLong')),
     phone: z.string().max(40, t('appointments.errors.phoneTooLong')),
     motherName: z.string().max(120, t('appointments.errors.nameTooLong')),
     dateOfBirth: z

@@ -535,6 +535,13 @@ test.describe('clinic: patients', () => {
     const active = dialog.getByRole('switch', { name: 'Active' })
     await expect(active).toBeChecked()
 
+    // A phone that is too long says so under the field, and nothing is sent.
+    const sent = api.patches.length
+    await dialog.getByLabel('Phone').fill('0'.repeat(41))
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog.getByText('Phone is too long')).toBeVisible()
+    expect(api.patches).toHaveLength(sent)
+
     // A plain correction doesn't send the flag.
     await dialog.getByLabel('Phone').fill('0991 000 000')
     await dialog.getByRole('button', { name: 'Save' }).click()

@@ -686,6 +686,7 @@ export const en = {
       birthDateFuture: 'Date of birth cannot be in the future',
       endAfterStart: 'End time must be after start time',
       phoneTooLong: 'Phone is too long',
+      fileNumberTooLong: 'File number is too long',
       nameTooLong: 'Name is too long',
       notesTooLong: 'Notes are too long',
     },

@@ -55,7 +55,8 @@ import { useUnsavedChanges } from '../components/useUnsavedChanges'
 import { PatientFields } from '../patients/PatientFields'
 import {
   EMPTY_PATIENT_FIELDS,
-  isBirthDateValid,
+  type PatientFieldErrors,
+  patientFieldsSchema,
   type PatientFieldsState,
   toPatientInput,
 } from '../patients/patientForm'
@@ -117,14 +118,6 @@ const formSchema = (t: Translate) =>
       patient: z
         .object({ id: z.string() }, { message: t('appointments.errors.choosePatient') })
         .nullable(),
-      newPatient: z.object({
-        fullName: z.string(),
-        fileNumber: z.string(),
-        phone: z.string().max(40, t('appointments.errors.phoneTooLong')),
-        motherName: z.string().max(120, t('appointments.errors.nameTooLong')),
-        dateOfBirth: z.string(),
-        bloodType: z.string(),
-      }),
       doctorId: z.string().min(1, t('appointments.errors.chooseDoctor')),
       status: z.string(),
       notes: z.string().max(2000, t('appointments.errors.notesTooLong')),
@@ -133,30 +126,24 @@ const formSchema = (t: Translate) =>
       message: t('appointments.errors.choosePatient'),
       path: ['patient'],
     })
-    .refine((v) => v.patientMode === 'existing' || v.newPatient.fullName.trim() !== '', {
-      message: t('appointments.errors.fullNameRequired'),
-      path: ['newFullName'],
-    })
-    .refine((v) => v.patientMode === 'existing' || isBirthDateValid(v.newPatient.dateOfBirth), {
-      message: t('appointments.errors.birthDateFuture'),
-      path: ['newDateOfBirth'],
-    })
     .refine((v) => v.endTime > v.startTime, {
       message: t('appointments.errors.endAfterStart'),
       path: ['endTime'],
     })
 
+/** A new patient's fields under the form's own names (they sit beside the appointment's). */
+const NEW_PATIENT_FIELDS = {
+  fullName: 'newFullName',
+  fileNumber: 'newFileNumber',
+  phone: 'newPhone',
+  motherName: 'newMotherName',
+  dateOfBirth: 'newDateOfBirth',
+} as const satisfies Record<keyof PatientFieldErrors, string>
+type NewPatientField = (typeof NEW_PATIENT_FIELDS)[keyof PatientFieldErrors]
+const patientKeys = Object.keys(NEW_PATIENT_FIELDS) as (keyof PatientFieldErrors)[]
+
 type FormField =
-  | 'date'
-  | 'startTime'
-  | 'endTime'
-  | 'patient'
-  | 'newFullName'
-  | 'newFileNumber'
-  | 'newDateOfBirth'
-  | 'doctorId'
-  | 'status'
-  | 'notes'
+  'date' | 'startTime' | 'endTime' | 'patient' | NewPatientField | 'doctorId' | 'status' | 'notes'
 
 const orNull = (v: string) => (v.trim() ? v.trim() : null)
 
@@ -210,7 +197,7 @@ const snapshotOf = (f: FormState) =>
 function invalidSections(errors: FieldErrors<FormField>): Set<Section> {
   const has = (...keys: FormField[]) => keys.some((key) => Boolean(errors[key]))
   const invalid = new Set<Section>()
-  if (has('patient', 'newFullName', 'newFileNumber', 'newDateOfBirth')) invalid.add('patient')
+  if (has('patient', ...Object.values(NEW_PATIENT_FIELDS))) invalid.add('patient')
   if (has('doctorId', 'date', 'startTime', 'endTime', 'notes')) invalid.add('schedule')
   return invalid
 }
@@ -326,10 +313,19 @@ export function AppointmentForm({
   function submit(event: FormEvent) {
     event.preventDefault()
     const parsed = parseForm(formSchema(t), form)
-    if (!parsed.success) {
-      setErrors(parsed.fieldErrors)
+    // A new patient's fields: the same checks as everywhere a patient is edited.
+    const patient =
+      form.patientMode === 'new' ? parseForm(patientFieldsSchema(t), form.newPatient) : null
+    if (!parsed.success || (patient && !patient.success)) {
+      const fieldErrors: FieldErrors<FormField> = parsed.success ? {} : { ...parsed.fieldErrors }
+      if (patient && !patient.success) {
+        for (const key of patientKeys) {
+          fieldErrors[NEW_PATIENT_FIELDS[key]] = patient.fieldErrors[key]
+        }
+      }
+      setErrors(fieldErrors)
       // Show the first section with a mistake.
-      const invalid = invalidSections(parsed.fieldErrors)
+      const invalid = invalidSections(fieldErrors)
       if (!invalid.has(section))
         setSection((['patient', 'schedule'] as const).find((s) => invalid.has(s)) ?? section)
       return
@@ -477,11 +473,9 @@ export function AppointmentForm({
                             idPrefix="new-patient"
                             value={form.newPatient}
                             onChange={setNew}
-                            errors={{
-                              fullName: errors.newFullName,
-                              fileNumber: errors.newFileNumber,
-                              dateOfBirth: errors.newDateOfBirth,
-                            }}
+                            errors={Object.fromEntries(
+                              patientKeys.map((key) => [key, errors[NEW_PATIENT_FIELDS[key]]]),
+                            )}
                             autoFocus
                           />
                         </div>

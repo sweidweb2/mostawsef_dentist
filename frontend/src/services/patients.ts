@@ -4,6 +4,7 @@ import type {
   PatientDetails,
   PatientSort,
   PatientsPage,
+  PatientStatus,
   PatientUpdate,
   PatientVisitsPage,
 } from '@shared/patients'
@@ -19,13 +20,17 @@ export type {
   PatientListItem,
   PatientSort,
   PatientsPage,
+  PatientStatus,
   PatientUpdate,
   PatientVisit,
   PatientVisitsPage,
   PatientVisitSummary,
 } from '@shared/patients'
 
-/** Lookup fields are AND-ed; names match word by word, phone partially, DOB exactly. */
+/**
+ * Lookup fields are AND-ed; names match word by word, phone partially, DOB exactly. Only active
+ * patients unless `status` says otherwise.
+ */
 export type ListPatientsParams = {
   page: number
   limit: number
@@ -35,6 +40,7 @@ export type ListPatientsParams = {
   /** `YYYY-MM-DD` */
   dateOfBirth?: string
   sort?: PatientSort
+  status?: PatientStatus
 }
 
 export type ListPatientVisitsParams = {
@@ -66,7 +72,7 @@ export function listPatientVisits(
   )
 }
 
-/** Corrects a patient's own fields; answers with the saved patient. */
+/** Corrects a patient's own fields or (de)activates them; answers with the saved patient. */
 export function updatePatient(id: string, input: PatientUpdate): Promise<Patient> {
   return apiRequest<Patient>(withId(BASE, id), { method: 'PATCH', body: JSON.stringify(input) })
 }

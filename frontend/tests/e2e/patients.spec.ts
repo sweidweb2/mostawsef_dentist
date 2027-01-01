@@ -26,7 +26,8 @@ const LOOKUP: Record<number, { phone: string; motherName: string; dateOfBirth: s
   3: { phone: '0944 234 000', motherName: 'Huda Saleh', dateOfBirth: '1985-07-15' },
 }
 
-const patients: PatientListItem[] = Array.from({ length: 25 }, (_, i) => {
+/** 25 active patients, then patient 26 who is inactive (hidden from the list by default). */
+const patients: PatientListItem[] = Array.from({ length: 26 }, (_, i) => {
   const n = i + 1
   return {
     id: `p${n}`,
@@ -36,6 +37,7 @@ const patients: PatientListItem[] = Array.from({ length: 25 }, (_, i) => {
     motherName: LOOKUP[n]?.motherName ?? null,
     dateOfBirth: LOOKUP[n]?.dateOfBirth ?? null,
     bloodType: BLOODS[i % 3] ?? null,
+    isActive: n !== 26,
     createdAt: NOW.toISOString(),
     updatedAt: NOW.toISOString(),
     visitsCount: n === 1 ? 12 : 0,
@@ -161,16 +163,21 @@ async function mockPatientsApi(page: Page) {
     if (!id) {
       listQueries.push(url.searchParams)
       const param = (key: string) => url.searchParams.get(key)?.toLowerCase()
-      // Same rules as the API: every given field must match; names word by word.
+      // Same rules as the API: every given field must match; names word by word; active only
+      // unless the status filter says otherwise.
       const words = (value: string | null, query: string | undefined) =>
         !query || query.split(/\s+/).every((w) => (value ?? '').toLowerCase().includes(w))
-      const rows = patients.filter(
-        (p) =>
-          words(p.fullName, param('fullName')) &&
-          words(p.motherName, param('motherName')) &&
-          (!param('phone') || (p.phone ?? '').includes(param('phone') ?? '')) &&
-          (!param('dateOfBirth') || p.dateOfBirth === param('dateOfBirth')),
-      )
+      const status = param('status') ?? 'active'
+      const rows = patients
+        .map((p) => ({ ...p, ...edits.get(p.id) }))
+        .filter(
+          (p) =>
+            (status === 'all' || p.isActive === (status === 'active')) &&
+            words(p.fullName, param('fullName')) &&
+            words(p.motherName, param('motherName')) &&
+            (!param('phone') || (p.phone ?? '').includes(param('phone') ?? '')) &&
+            (!param('dateOfBirth') || p.dateOfBirth === param('dateOfBirth')),
+        )
       const body: PatientsPage = pageOf(rows, url)
       return route.fulfill({ json: body })
     }
@@ -218,6 +225,7 @@ async function mockPatientsApi(page: Page) {
       motherName: found.motherName,
       dateOfBirth: found.dateOfBirth,
       bloodType: found.bloodType,
+      isActive: found.isActive,
       createdAt: found.createdAt,
       updatedAt: found.updatedAt,
       visits: {
@@ -350,6 +358,18 @@ test.describe('clinic: patients', () => {
     await expect(summary).toContainText('Total visits')
     await expect(summary).toContainText('12')
 
+    // Each section is a tab; the open one is kept in the URL.
+    const tabs = page.getByRole('tablist', { name: 'Patient sections' })
+    await expect(tabs.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await tabs.getByRole('tab', { name: 'Visits' }).click()
+    await expect(page).toHaveURL(/\/clinic\/patients\/p1\?tab=visits$/)
+    await expect(summary).toBeHidden()
+    await page.reload()
+    await expect(tabs.getByRole('tab', { name: 'Visits' })).toHaveAttribute('aria-selected', 'true')
+
     const visitRows = page.getByRole('table', { name: 'Visits' }).locator('tbody tr')
     await expect(visitRows).toHaveCount(10)
     await expect(visitRows.first()).toContainText('Dr. Sami')
@@ -364,6 +384,11 @@ test.describe('clinic: patients', () => {
     await page.getByRole('option', { name: 'Missed' }).click()
     await expect(page).toHaveURL(/status=MISSED/)
     await expect(visitRows).toHaveCount(3)
+
+    // Reset clears the visits filters but stays on the tab.
+    await page.getByRole('button', { name: 'Reset' }).click()
+    await expect(page).toHaveURL(/\/clinic\/patients\/p1\?tab=visits$/)
+    await expect(visitRows).toHaveCount(10)
 
     await page.getByRole('link', { name: 'All patients' }).click()
     await expect(page).toHaveURL(/\/clinic\/patients\?fullName=patient\+01$/)
@@ -459,6 +484,63 @@ test.describe('clinic: patients', () => {
     await expect(page.getByRole('dialog')).toBeHidden()
   })
 
+  test('the pencil of a row edits the patient in place and can deactivate them', async ({
+    page,
+  }) => {
+    const api = await mockPatientsApi(page)
+    await page.goto('/clinic/patients?fullName=patient+01')
+    await expect(rows(page)).toHaveCount(1)
+
+    await page.getByRole('button', { name: 'Edit Patient 01' }).click()
+    await expect(page).toHaveURL(/\/clinic\/patients\?fullName=patient\+01$/)
+    const dialog = page.getByRole('dialog', { name: 'Edit patient' })
+    await expect(dialog.getByLabel('Full name')).toHaveValue('Patient 01')
+    const active = dialog.getByRole('switch', { name: 'Active' })
+    await expect(active).toBeChecked()
+
+    // A plain correction doesn't send the flag.
+    await dialog.getByLabel('Phone').fill('0991 000 000')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toBeHidden()
+    expect(api.patches.at(-1)).not.toHaveProperty('isActive')
+
+    await page.getByRole('button', { name: 'Edit Patient 01' }).click()
+    await dialog.getByRole('switch', { name: 'Active' }).click()
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toBeHidden()
+    expect(api.patches.at(-1)).toMatchObject({ isActive: false })
+    // Inactive patients leave the default list.
+    await expect(page.getByText('No patients match these filters.')).toBeVisible()
+  })
+
+  test('inactive patients show only under the Show filter and cannot be scheduled', async ({
+    page,
+  }) => {
+    const api = await mockPatientsApi(page)
+    await page.goto('/clinic/patients')
+    await expect(page.getByText('Showing 1–20 of 25')).toBeVisible()
+    expect(api.lastListQuery()?.get('status')).toBe('active')
+
+    await page.getByRole('combobox', { name: 'Show' }).click()
+    await page.getByRole('option', { name: 'Inactive' }).click()
+    await expect(page).toHaveURL(/status=inactive/)
+    await expect(rows(page)).toHaveCount(1)
+    await expect(rows(page).first()).toContainText('Patient 26')
+    await expect(rows(page).first()).toContainText('Inactive')
+    await expect(rows(page).first()).toHaveAttribute('data-inactive', '')
+    await expect(
+      page.getByRole('button', { name: 'New appointment for Patient 26' }),
+    ).toBeDisabled()
+
+    await page.getByRole('combobox', { name: 'Show' }).click()
+    await page.getByRole('option', { name: 'All' }).click()
+    await expect(page.getByText('Showing 1–20 of 26')).toBeVisible()
+
+    // The details page marks them too.
+    await page.goto('/clinic/patients/p26')
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Inactive')
+  })
+
   test('rows are yellow when the patient owes money and blue when a refund is due', async ({
     page,
   }) => {
@@ -473,14 +555,8 @@ test.describe('clinic: patients', () => {
     await expect(rows(page).nth(2)).toHaveAttribute('data-balance', 'settled')
   })
 
-  test('the details show the balance and the works as cards that open the work', async ({
-    page,
-  }) => {
+  test('the overview shows the balance of the patient', async ({ page }) => {
     await mockPatientsApi(page)
-    await page.route(/\/api\/v1\/works\/w1(\?.*)?$/, (route) => route.fulfill({ json: works[0] }))
-    await page.route(/\/api\/v1\/works\/w1\/payments(\?.*)?$/, (route) =>
-      route.fulfill({ json: { data: [], meta: { page: 1, limit: 20, total: 0 } } }),
-    )
     await page.goto('/clinic/patients/p1')
 
     const info = page.locator('[data-slot="card"]', {
@@ -489,24 +565,127 @@ test.describe('clinic: patients', () => {
     await expect(info).toHaveAttribute('data-balance', 'due')
     await expect(info).toContainText('Left to pay')
     await expect(info).toContainText('$40')
+  })
 
-    const cards = page.getByRole('list', { name: 'Works of this patient' }).getByRole('link')
-    await expect(cards).toHaveCount(2)
-    await expect(cards.nth(0)).toHaveAttribute('data-balance', 'due')
-    await expect(cards.nth(0)).toContainText('Filling')
-    await expect(cards.nth(0)).toContainText('To pay $40')
-    await expect(cards.nth(1)).toHaveAttribute('data-balance', 'settled')
+  test('the works tab lists the works at the side and shows the chosen one with its timeline', async ({
+    page,
+  }) => {
+    await mockPatientsApi(page)
+    await page.route(/\/api\/v1\/works\/(w\d)(\?.*)?$/, (route) => {
+      const id = new URL(route.request().url()).pathname.split('/').pop()
+      return route.fulfill({ json: works.find((w) => w.id === id) })
+    })
+    await page.route(/\/api\/v1\/works\/w\d\/payments(\?.*)?$/, (route) =>
+      route.fulfill({ json: { data: [], meta: { page: 1, limit: 20, total: 0 } } }),
+    )
+    // w1: opened and done in an appointment on Dec 1 (with a payment), one more appointment to
+    // come after today (Dec 22). w2: only its opening day.
+    const visit = (id: string, date: string, status: 'COMPLETED' | 'PENDING') => ({
+      kind: 'visit',
+      appointment: {
+        id,
+        date,
+        startTime: '09:00',
+        endTime: '09:30',
+        status,
+        notes: null,
+        doctor: { id: 'd1', name: 'Dr. Sami' },
+      },
+    })
+    const timelines: Record<string, unknown> = {
+      w1: {
+        workId: 'w1',
+        days: [
+          {
+            date: '2026-12-01',
+            paidToDate: 60,
+            events: [
+              { kind: 'opened', at: '2026-12-01T08:00:00.000Z' },
+              visit('a1', '2026-12-01', 'COMPLETED'),
+              {
+                kind: 'payment',
+                payment: {
+                  id: 'pay1',
+                  workId: 'w1',
+                  type: 'PAYMENT',
+                  amount: 60,
+                  paidAt: '2026-12-01',
+                  notes: 'Cash',
+                  createdAt: '',
+                  updatedAt: '',
+                },
+              },
+            ],
+          },
+          { date: '2026-12-28', paidToDate: 60, events: [visit('a2', '2026-12-28', 'PENDING')] },
+        ],
+      },
+      w2: {
+        workId: 'w2',
+        days: [
+          {
+            date: '2026-12-05',
+            paidToDate: 0,
+            events: [{ kind: 'opened', at: '2026-12-05T08:00:00.000Z' }],
+          },
+        ],
+      },
+    }
+    await page.route(/\/api\/v1\/works\/(w\d)\/timeline(\?.*)?$/, (route) => {
+      const id = new URL(route.request().url()).pathname.split('/').at(-2)!
+      return route.fulfill({ json: timelines[id] })
+    })
+    await page.goto('/clinic/patients/p1?tab=works')
 
-    await cards.nth(0).click()
-    await expect(page).toHaveURL(/\/clinic\/works\?patientId=p1&work=w1$/)
-    await expect(page.getByRole('dialog')).toContainText('Filling')
-    await expect(page.getByRole('dialog')).toContainText('Left to pay')
+    const list = page.getByRole('list', { name: 'Works of this patient' }).getByRole('button')
+    await expect(list).toHaveCount(2)
+    await expect(list.nth(0)).toHaveAttribute('data-balance', 'due')
+    await expect(list.nth(0)).toContainText('To pay $40')
+    await expect(list.nth(1)).toHaveAttribute('data-balance', 'settled')
+    // Nothing chosen yet: the first work is shown.
+    await expect(list.nth(0)).toHaveAttribute('aria-current', 'true')
+
+    const body = page.locator('[data-slot="card"]', { has: page.locator('#work-body-title') })
+    await expect(body.getByRole('heading', { level: 2 })).toContainText('Filling')
+    await expect(body.getByRole('list', { name: 'Work items' })).toContainText('Filling')
+    await expect(body).toContainText('Left to pay')
+
+    const timeline = body.getByRole('list', { name: 'Timeline of this work' })
+    const days = timeline.locator(':scope > li')
+    // Newest first: the appointment still to come, "now" (where the money stands), then Dec 1
+    // with its events newest first (payment, appointment, opened).
+    await expect(days).toHaveCount(3)
+    await expect(days.nth(0)).toHaveAttribute('data-date', '2026-12-28')
+    await expect(days.nth(0)).toContainText('Upcoming')
+    await expect(days.nth(0)).toContainText('Pending')
+    await expect(days.nth(1)).toHaveAttribute('data-now', '')
+    await expect(days.nth(1)).toContainText('Left to pay $40')
+    await expect(days.nth(2)).toHaveAttribute('data-date', '2026-12-01')
+    const events = days.nth(2).locator('[data-event]')
+    await expect(events).toHaveCount(3)
+    await expect(events.nth(0)).toHaveAttribute('data-event', 'PAYMENT')
+    await expect(events.nth(0)).toContainText('+$60')
+    await expect(events.nth(0)).toContainText('Cash')
+    await expect(events.nth(1)).toContainText('Completed')
+    await expect(events.nth(2)).toContainText('Work opened')
+    await expect(days.nth(2)).toContainText('Paid so far: $60 of $100')
+
+    // Choosing another work shows it; the choice is in the URL and survives a reload.
+    await list.nth(1).click()
+    await expect(page).toHaveURL(/tab=works&work=w2$/)
+    await expect(list.nth(1)).toHaveAttribute('aria-current', 'true')
+    await expect(body.getByRole('heading', { level: 2 })).toContainText('Cleaning')
+    await expect(timeline.locator(':scope > li')).toHaveCount(2)
+    await expect(timeline).toContainText('Fully paid')
+    await page.reload()
+    await expect(body.getByRole('heading', { level: 2 })).toContainText('Cleaning')
   })
 
   test('a patient without visits shows an empty visits table', async ({ page }) => {
     await mockPatientsApi(page)
     await page.goto('/clinic/patients/p2')
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Patient 02')
+    await page.getByRole('tab', { name: 'Visits' }).click()
     await expect(page.getByText('No visits match these filters.')).toBeVisible()
     await expect(page.getByText('No records')).toBeVisible()
   })

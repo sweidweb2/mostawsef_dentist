@@ -5,6 +5,10 @@ import type { Page } from './page.js'
 export const PATIENT_SORTS = ['name', 'fileNumber', 'newest', 'oldest'] as const
 export type PatientSort = (typeof PATIENT_SORTS)[number]
 
+/** Patients table filter: active ones (the default), inactive ones, or both. */
+export const PATIENT_STATUSES = ['active', 'inactive', 'all'] as const
+export type PatientStatus = (typeof PATIENT_STATUSES)[number]
+
 /** API shape of a patient. `dateOfBirth` is a wall-clock `YYYY-MM-DD`. */
 export type Patient = {
   id: string
@@ -14,6 +18,11 @@ export type Patient = {
   motherName: string | null
   dateOfBirth: string | null
   bloodType: BloodType | null
+  /**
+   * Inactive: kept with their history, but left out of lookups (the patients table by default,
+   * the appointment form's patient search) and can't be given new appointments.
+   */
+  isActive: boolean
   createdAt: string
   updatedAt: string
 }
@@ -72,5 +81,5 @@ export type PatientInput = Pick<
   'fullName' | 'fileNumber' | 'phone' | 'motherName' | 'dateOfBirth' | 'bloodType'
 >
 
-/** `PATCH /patients/:id`: any of the fields; blank optional text clears it. */
-export type PatientUpdate = Partial<PatientInput>
+/** `PATCH /patients/:id`: any of the fields (blank optional text clears it), or the active flag. */
+export type PatientUpdate = Partial<PatientInput> & { isActive?: boolean }

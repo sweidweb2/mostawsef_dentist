@@ -11,6 +11,7 @@ import type {
   PaymentWrite,
   PaymentWriteResult,
   StoredItem,
+  TimelineSource,
   WorkRefs,
   WorksRepository,
 } from './works.repository.js'
@@ -25,6 +26,7 @@ import type {
   UpdateWorkBody,
 } from './works.schema.js'
 import {
+  fromCents,
   type ItemTeethRefusal,
   type PatientTeeth,
   paymentChangeRefusal,
@@ -32,10 +34,14 @@ import {
   type PaymentResult,
   type PaymentsPage,
   resolveItemTeeth,
+  toCents,
   type ToothHistoryPage,
   type Work,
   type WorkItemInput,
   type WorksPage,
+  type WorkTimeline,
+  type WorkTimelineDay,
+  type WorkTimelineEvent,
 } from './works.types.js'
 
 export type WorksService = {
@@ -44,6 +50,8 @@ export type WorksService = {
   create: (input: CreateWorkBody) => Promise<Work>
   update: (id: string, input: UpdateWorkBody) => Promise<Work>
   remove: (id: string) => Promise<void>
+  /** What happened to the work, day by day (see `buildTimeline`). */
+  timeline: (workId: string) => Promise<WorkTimeline>
   listPayments: (workId: string, query: ListPaymentsQuery) => Promise<PaymentsPage>
   createPayment: (workId: string, input: CreatePaymentBody) => Promise<PaymentResult>
   updatePayment: (
@@ -89,6 +97,40 @@ export function resolveItems(
 }
 
 const workNotFound = () => notFound('Work not found', 'WORK_NOT_FOUND')
+
+/**
+ * A work's timeline: one day per date something happened — the work opened (its creation day, on
+ * the clinic's clock), each appointment it was done in, each payment or refund. Within a day:
+ * opened first, then the appointments by start time, then the money as recorded. Each day also
+ * carries the net paid by its end, so the money's progress reads along the timeline. Items carry
+ * no date of their own (a work's items are its plan), so they belong to the "opened" event.
+ */
+export function buildTimeline(workId: string, source: TimelineSource): WorkTimeline {
+  const byDate = new Map<string, WorkTimelineEvent[]>()
+  const add = (date: string, event: WorkTimelineEvent) =>
+    byDate.set(date, [...(byDate.get(date) ?? []), event])
+
+  add(toDateKey(source.createdAt), { kind: 'opened', at: source.createdAt.toISOString() })
+  const appointments = [...source.appointments].sort(
+    (a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime),
+  )
+  for (const appointment of appointments) add(appointment.date, { kind: 'visit', appointment })
+  // Payments come oldest first; a stable sort keeps that order within a day.
+  const payments = [...source.payments].sort((a, b) => a.paidAt.localeCompare(b.paidAt))
+  for (const payment of payments) add(payment.paidAt, { kind: 'payment', payment })
+
+  let paidCents = 0
+  const days: WorkTimelineDay[] = [...byDate.keys()].sort().map((date) => {
+    const events = byDate.get(date)!
+    for (const event of events) {
+      if (event.kind !== 'payment') continue
+      const cents = toCents(event.payment.amount)
+      paidCents += event.payment.type === 'REFUND' ? -cents : cents
+    }
+    return { date, events, paidToDate: fromCents(paidCents) }
+  })
+  return { workId, days }
+}
 const paymentNotFound = () => notFound('Payment not found', 'PAYMENT_NOT_FOUND')
 
 const REF_ERRORS: Record<keyof WorkRefs, [message: string, field: string]> = {
@@ -263,6 +305,12 @@ export function createWorksService(
       const teeth = await repository.findPatientTeeth(query.patientId)
       if (!teeth) throw notFound('Patient not found', 'PATIENT_NOT_FOUND')
       return teeth
+    },
+
+    async timeline(workId) {
+      const source = await repository.findTimeline(workId)
+      if (!source) throw workNotFound()
+      return buildTimeline(workId, source)
     },
 
     async listPayments(workId, query) {

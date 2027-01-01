@@ -31,6 +31,9 @@ export function createWorksController(service: WorksService) {
     async getById(req: Req<{ params: IdParams }>, res: Response) {
       res.status(200).json(await service.getById(req.params.id))
     },
+    async timeline(req: Req<{ params: IdParams }>, res: Response) {
+      res.status(200).json(await service.timeline(req.params.id))
+    },
     async create(req: Req<{ body: CreateWorkBody }>, res: Response) {
       res.status(201).json(await service.create(req.body))
     },

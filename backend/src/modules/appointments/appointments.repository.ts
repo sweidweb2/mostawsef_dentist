@@ -113,10 +113,14 @@ export type AppointmentsRepository = {
   delete: (id: string) => Promise<'deleted' | 'not-found' | 'has-visits'>
   /** PENDING visits whose end is at or before `now` (local wall clock) → COMPLETED. */
   completePastPending: (now: { date: string; time: string }) => Promise<number>
-  /** Up to `limit` patients matching name / file number / phone (all when `search` is empty). */
+  /**
+   * Up to `limit` active patients matching name / file number / phone (all when `search` is
+   * empty). Inactive patients can't get new appointments, so they aren't offered.
+   */
   searchPatients: (search: string, limit: number) => Promise<PatientOption[]>
   listDoctors: () => Promise<DoctorOption[]>
-  patientExists: (id: string) => Promise<boolean>
+  /** Whether the patient exists, and whether they can still get new appointments. */
+  patientState: (id: string) => Promise<'missing' | 'inactive' | 'active'>
   /** Whether the doctor exists, and whether they can still take new appointments. */
   doctorState: (id: string) => Promise<'missing' | 'inactive' | 'active'>
 }
@@ -268,9 +272,12 @@ export function createAppointmentsRepository(): AppointmentsRepository {
     async searchPatients(search, limit) {
       const contains = containsText(search)
       return prisma.patient.findMany({
-        where: search
-          ? { OR: [{ fullName: contains }, { fileNumber: contains }, { phone: contains }] }
-          : undefined,
+        where: {
+          isActive: true,
+          ...(search
+            ? { OR: [{ fullName: contains }, { fileNumber: contains }, { phone: contains }] }
+            : {}),
+        },
         select: { id: true, fullName: true, fileNumber: true, phone: true },
         orderBy: { fullName: 'asc' },
         take: limit,
@@ -284,8 +291,10 @@ export function createAppointmentsRepository(): AppointmentsRepository {
         orderBy: { name: 'asc' },
       })
     },
-    async patientExists(id) {
-      return (await prisma.patient.count({ where: { id } })) > 0
+    async patientState(id) {
+      const patient = await prisma.patient.findUnique({ where: { id }, select: { isActive: true } })
+      if (!patient) return 'missing'
+      return patient.isActive ? 'active' : 'inactive'
     },
     async doctorState(id) {
       const doctor = await prisma.doctor.findUnique({ where: { id }, select: { isActive: true } })

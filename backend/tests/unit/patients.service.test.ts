@@ -25,6 +25,7 @@ const patient: Patient = {
   motherName: null,
   dateOfBirth: '1990-04-02',
   bloodType: 'O_POSITIVE',
+  isActive: true,
   createdAt: 'x',
   updatedAt: 'x',
 }
@@ -53,8 +54,13 @@ const errorOf = async (promise: Promise<unknown>) => {
 }
 
 describe('listPatientsQuerySchema', () => {
-  it('defaults page, limit and sort', () => {
-    expect(listPatientsQuerySchema.parse({})).toEqual({ page: 1, limit: 20, sort: 'name' })
+  it('defaults page, limit, sort and status (active patients)', () => {
+    expect(listPatientsQuerySchema.parse({})).toEqual({
+      page: 1,
+      limit: 20,
+      sort: 'name',
+      status: 'active',
+    })
   })
 
   it('coerces paging, trims lookups and drops blank ones', () => {
@@ -66,7 +72,7 @@ describe('listPatientsQuerySchema', () => {
         motherName: '   ',
         phone: '',
       }),
-    ).toEqual({ page: 3, limit: 50, sort: 'name', fullName: 'ali' })
+    ).toEqual({ page: 3, limit: 50, sort: 'name', status: 'active', fullName: 'ali' })
     expect(listPatientsQuerySchema.safeParse({ limit: '500' }).success).toBe(false)
   })
 
@@ -82,6 +88,7 @@ describe('listPatientsQuerySchema', () => {
       page: 1,
       limit: 20,
       sort: 'name',
+      status: 'active',
     })
   })
 
@@ -119,6 +126,15 @@ describe('patientsWhere', () => {
 
   it('uses only the fields that are given', () => {
     expect(patientsWhere({ phone: '234' })).toEqual({ AND: [{ phone: ci('234') }] })
+  })
+
+  it('lists active patients by default; the status filter picks inactive ones or all', () => {
+    const where = (query: Record<string, string>) =>
+      patientsWhere(listPatientsQuerySchema.parse(query))
+    expect(where({})).toEqual({ AND: [{ isActive: true }] })
+    expect(where({ status: 'inactive' })).toEqual({ AND: [{ isActive: false }] })
+    expect(where({ status: 'all' })).toEqual({})
+    expect(listPatientsQuerySchema.safeParse({ status: 'gone' }).success).toBe(false)
   })
 })
 
@@ -215,6 +231,15 @@ describe('patients service', () => {
     )
   })
 
+  it('deactivates a patient and records the new state', async () => {
+    const record = vi.fn(async () => {})
+    const service = createPatientsService(fakeRepository(), { record })
+    expect((await service.update('p1', { isActive: false })).isActive).toBe(false)
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({ meta: { fields: ['isActive'], isActive: false } }),
+    )
+  })
+
   it('update: 404 for a missing patient, 409 for a taken file number', async () => {
     const service = createPatientsService(fakeRepository())
     expect(await errorOf(service.update('nope', { fullName: 'x' }))).toEqual([
@@ -248,5 +273,7 @@ describe('patient fields', () => {
     expect(updatePatientBodySchema.safeParse({}).success).toBe(false)
     expect(updatePatientBodySchema.parse({ phone: '' })).toEqual({ phone: null })
     expect(updatePatientBodySchema.safeParse({ fullName: '  ' }).success).toBe(false)
+    expect(updatePatientBodySchema.parse({ isActive: false })).toEqual({ isActive: false })
+    expect(updatePatientBodySchema.safeParse({ isActive: 'no' }).success).toBe(false)
   })
 })

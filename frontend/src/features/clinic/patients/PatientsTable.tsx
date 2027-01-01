@@ -1,5 +1,5 @@
 import { cn } from 'cn'
-import { CalendarPlus, ChevronRight, Users } from 'lucide-react'
+import { CalendarPlus, ChevronRight, Pencil, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
 import { TableBodyState } from '@/components/data-table'
@@ -9,7 +9,6 @@ import { Table, TableCell, TableHead, TableHeader, TableRow } from '@/components
 import { useI18n } from '@/i18n'
 import type { PatientListItem } from '@/services/patients'
 
-import { BLOOD_TYPE_LABELS } from '../appointments/bloodTypes'
 import { BALANCE_TONE, patientBalanceOf } from '../works/balance'
 import { PatientBalanceBadges } from '../works/PatientBalanceBadges'
 import { ageFrom, formatDateKey } from './format'
@@ -24,8 +23,10 @@ type PatientsTableProps = {
   hrefFor: (patient: PatientListItem) => string
   /** Opens the details page (row click). The name cell is also a real link for keyboards. */
   onOpen: (patient: PatientListItem) => void
-  /** Opens the appointments calendar with a new appointment for this patient. */
+  /** Opens the appointments calendar with a new appointment for this patient (active only). */
   onSchedule: (patient: PatientListItem) => void
+  /** Opens the edit dialog of this patient. */
+  onEdit: (patient: PatientListItem) => void
 }
 
 export function PatientsTable({
@@ -34,21 +35,25 @@ export function PatientsTable({
   hrefFor,
   onOpen,
   onSchedule,
+  onEdit,
 }: PatientsTableProps) {
   const { t, intl, formatNumber } = useI18n()
   const now = new Date()
 
   return (
     <Table aria-label={t('patients.table')} aria-busy={isLoading}>
-      <TableHeader>
-        <TableRow>
+      {/* A shaded band with quieter, smaller titles: the header reads apart from the rows. */}
+      <TableHeader className="[&_th]:bg-muted/70 [&_th]:text-xs [&_th]:font-semibold [&_th]:text-muted-foreground [&_th:first-child]:rounded-s-lg [&_th:last-child]:rounded-e-lg [&_tr]:border-0">
+        <TableRow className="hover:bg-transparent">
           <TableHead>{t('patients.fileNo')}</TableHead>
           <TableHead>{t('patients.name')}</TableHead>
           <TableHead>{t('patients.phone')}</TableHead>
           <TableHead>{t('patients.age')}</TableHead>
-          <TableHead>{t('patients.blood')}</TableHead>
           <TableHead className="text-end">{t('patients.visits')}</TableHead>
           <TableHead>{t('patients.lastVisit')}</TableHead>
+          <TableHead className="w-8">
+            <span className="sr-only">{t('patients.edit')}</span>
+          </TableHead>
           <TableHead className="w-8">
             <span className="sr-only">{t('appointments.newAppointment')}</span>
           </TableHead>
@@ -72,8 +77,9 @@ export function PatientsTable({
               <TableRow
                 key={patient.id}
                 data-balance={patientBalanceOf(patient.balance)}
+                data-inactive={patient.isActive ? undefined : ''}
                 className={cn(
-                  'cursor-pointer',
+                  'cursor-pointer data-inactive:text-muted-foreground',
                   BALANCE_TONE[patientBalanceOf(patient.balance)].row,
                 )}
                 onClick={() => onOpen(patient)}
@@ -89,6 +95,11 @@ export function PatientsTable({
                   >
                     {patient.fullName}
                   </Link>
+                  {patient.isActive ? null : (
+                    <Badge variant="secondary" className="ms-2">
+                      {t('patients.inactive')}
+                    </Badge>
+                  )}
                   <PatientBalanceBadges balance={patient.balance} className="ms-2" />
                 </TableCell>
                 <TableCell className="text-muted-foreground tabular-nums">
@@ -96,15 +107,6 @@ export function PatientsTable({
                 </TableCell>
                 <TableCell className="tabular-nums">
                   {age === null ? '—' : formatNumber(age)}
-                </TableCell>
-                <TableCell>
-                  {patient.bloodType ? (
-                    <Badge variant="outline">
-                      <bdi dir="ltr">{BLOOD_TYPE_LABELS[patient.bloodType]}</bdi>
-                    </Badge>
-                  ) : (
-                    <span className="text-muted-foreground">—</span>
-                  )}
                 </TableCell>
                 <TableCell className="text-end tabular-nums">
                   {formatNumber(patient.visitsCount)}
@@ -117,6 +119,23 @@ export function PatientsTable({
                     type="button"
                     variant="ghost"
                     size="icon-sm"
+                    aria-label={t('patients.editNamed', { name: patient.fullName })}
+                    title={t('patients.editNamed', { name: patient.fullName })}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      onEdit(patient)
+                    }}
+                  >
+                    <Pencil aria-hidden />
+                  </Button>
+                </TableCell>
+                <TableCell>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    // Inactive patients can't get new appointments until reactivated.
+                    disabled={!patient.isActive}
                     aria-label={t('patients.schedule', { name: patient.fullName })}
                     title={t('patients.schedule', { name: patient.fullName })}
                     onClick={(event) => {

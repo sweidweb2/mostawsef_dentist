@@ -1,8 +1,15 @@
-import { type FormEvent, useEffect, useState } from 'react'
+import { type FormEvent, useEffect, useId, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 
-import { FieldGroup, Form } from '@/components/forms'
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+  Form,
+} from '@/components/forms'
 import {
   Dialog,
   DialogContent,
@@ -10,6 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Switch } from '@/components/ui/switch'
 import { type Translate, useI18n } from '@/i18n'
 import { type FieldErrors, parseForm } from '@/lib/form'
 import { queryKeys } from '@/lib/query'
@@ -54,16 +62,22 @@ type EditPatientDialogProps = {
   onClose: () => void
 }
 
-/** Corrects a patient's details. Stays open (with the error) when the server refuses. */
+/**
+ * Corrects a patient's details, or deactivates / reactivates them. Stays open (with the error)
+ * when the server refuses.
+ */
 export function EditPatientDialog({ patient, onClose }: EditPatientDialogProps) {
   const { t } = useI18n()
   const queryClient = useQueryClient()
   const [form, setForm] = useState<PatientFieldsState | null>(null)
+  const [isActive, setIsActive] = useState(true)
   const [errors, setErrors] = useState<FieldErrors<FormField>>({})
   const { isBusy, run } = useDialogAction(onClose, patient)
+  const activeId = useId()
 
   useEffect(() => {
     setForm(patient ? toState(patient) : null)
+    setIsActive(patient?.isActive ?? true)
     setErrors({})
   }, [patient])
 
@@ -81,9 +95,11 @@ export function EditPatientDialog({ patient, onClose }: EditPatientDialogProps) 
       return
     }
     const id = patient.id
+    // The flag is sent only when it changed, so the activity log shows real (de)activations.
+    const activeChange = isActive === patient.isActive ? {} : { isActive }
     void run(async () => {
-      await updatePatient(id, toPatientInput(form))
-      // Names and file numbers show on the patients list, works and pickers too.
+      await updatePatient(id, { ...toPatientInput(form), ...activeChange })
+      // Names, file numbers and the active flag show on the patients list, works and pickers too.
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.patients.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.works.all }),
@@ -110,6 +126,13 @@ export function EditPatientDialog({ patient, onClose }: EditPatientDialogProps) 
                 autoFocus
               />
             </div>
+            <Field orientation="horizontal">
+              <FieldContent>
+                <FieldLabel htmlFor={activeId}>{t('patients.active')}</FieldLabel>
+                <FieldDescription>{t('patients.activeHint')}</FieldDescription>
+              </FieldContent>
+              <Switch id={activeId} checked={isActive} onCheckedChange={setIsActive} />
+            </Field>
           </FieldGroup>
           <FormDialogFooter isEdit onCancel={onClose} isBusy={isBusy} />
         </Form>

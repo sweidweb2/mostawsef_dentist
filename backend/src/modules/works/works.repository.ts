@@ -2,6 +2,7 @@ import {
   centsOf,
   containsText,
   fromDbDate,
+  fromDbTime,
   pageArgs,
   prisma,
   toDbDate,
@@ -26,6 +27,7 @@ import {
   type WorkBalance,
   type WorkInput,
   type WorkItemInput,
+  type WorkTimelineAppointment,
 } from './works.types.js'
 
 export type Tx = Prisma.TransactionClient
@@ -330,6 +332,20 @@ export async function writePaymentTx(
   return { status: 'ok', payment: payment ? toPayment(payment) : null, work: toWork(updated) }
 }
 
+/** What a work's timeline is built from (see `buildTimeline` in the service). */
+export type TimelineSource = {
+  createdAt: Date
+  /** Oldest first (as recorded). */
+  payments: Payment[]
+  appointments: WorkTimelineAppointment[]
+}
+
+/**
+ * Most payments / appointments read for one timeline. A work has a handful of each; the cap only
+ * keeps a runaway record from building an unbounded answer.
+ */
+export const TIMELINE_LIMIT = 500
+
 export type WorksRepository = {
   findPage: (query: ListWorksQuery) => Promise<{ items: Work[]; total: number }>
   findById: (id: string) => Promise<Work | null>
@@ -365,6 +381,8 @@ export type WorksRepository = {
   ) => Promise<{ items: ToothHistoryEntry[]; total: number }>
   /** The patient's teeth with any item on them; null when the patient doesn't exist. */
   findPatientTeeth: (patientId: string) => Promise<PatientTeeth | null>
+  /** The work's payments and appointments, for its timeline; null when the work doesn't exist. */
+  findTimeline: (workId: string) => Promise<TimelineSource | null>
   /** A page of the work's payments; null when the work doesn't exist. */
   findPaymentsPage: (
     workId: string,
@@ -546,6 +564,50 @@ export function createWorksRepository(): WorksRepository {
         }),
       ])
       return exists > 0 ? { patientId, teeth: rows.map((row) => row.toothCode) } : null
+    },
+
+    async findTimeline(workId) {
+      const row = await prisma.work.findUnique({
+        where: { id: workId },
+        select: {
+          createdAt: true,
+          payments: {
+            orderBy: [{ paidAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+            take: TIMELINE_LIMIT,
+          },
+          visits: {
+            select: {
+              appointment: {
+                select: {
+                  id: true,
+                  date: true,
+                  startTime: true,
+                  endTime: true,
+                  status: true,
+                  notes: true,
+                  doctor: { select: { id: true, name: true } },
+                },
+              },
+            },
+            orderBy: [{ appointment: { date: 'asc' } }, { appointment: { startTime: 'asc' } }],
+            take: TIMELINE_LIMIT,
+          },
+        },
+      })
+      if (!row) return null
+      return {
+        createdAt: row.createdAt,
+        payments: row.payments.map(toPayment),
+        appointments: row.visits.map(({ appointment: a }) => ({
+          id: a.id,
+          date: fromDbDate(a.date),
+          startTime: fromDbTime(a.startTime),
+          endTime: fromDbTime(a.endTime),
+          status: a.status,
+          notes: a.notes,
+          doctor: a.doctor,
+        })),
+      }
     },
 
     async findPaymentsPage(workId, page, limit) {

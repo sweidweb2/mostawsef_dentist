@@ -1,3 +1,4 @@
+import type { AppointmentStatus } from './appointment-status.js'
 import type { Page } from './page.js'
 import type { ChartType, ToothHistoryEntry } from './teeth.js'
 
@@ -198,3 +199,37 @@ export function paymentChangeRefusal(change: PaymentChange): PaymentRefusal | nu
   }
   return delta > 0 && paid - delta < total ? 'exceeds-refund-due' : null
 }
+
+/** An appointment the work was done in (linked from the appointment's panel). */
+export type WorkTimelineAppointment = {
+  id: string
+  /** Wall-clock `YYYY-MM-DD` and `HH:mm`. */
+  date: string
+  startTime: string
+  endTime: string
+  status: AppointmentStatus
+  notes: string | null
+  doctor: { id: string; name: string }
+}
+
+/**
+ * One thing that happened to a work: it was opened (its items recorded), it was done in an
+ * appointment, or money changed hands (a payment or a refund).
+ */
+export type WorkTimelineEvent =
+  | { kind: 'opened'; at: string }
+  | { kind: 'visit'; appointment: WorkTimelineAppointment }
+  | { kind: 'payment'; payment: Payment }
+
+/** One day of a work's timeline: what happened that day, in order. */
+export type WorkTimelineDay = {
+  /** Wall-clock `YYYY-MM-DD`. */
+  date: string
+  /** Opened first, then appointments by start time, then payments as recorded. */
+  events: WorkTimelineEvent[]
+  /** Net paid (payments − refunds) by the end of this day. */
+  paidToDate: number
+}
+
+/** `GET /works/:id/timeline`: the work's days, oldest first (upcoming appointments last). */
+export type WorkTimeline = { workId: string; days: WorkTimelineDay[] }

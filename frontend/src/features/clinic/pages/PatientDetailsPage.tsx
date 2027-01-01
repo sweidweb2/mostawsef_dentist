@@ -6,12 +6,16 @@ import {
   CalendarCheck,
   CalendarClock,
   CalendarX,
+  ClipboardList,
   FilterX,
   History,
+  type LucideIcon,
   Pencil,
+  Smile,
+  UserRound,
   UserX,
 } from 'lucide-react'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 
 import {
   DataTablePagination,
@@ -26,6 +30,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { useListSearchParams } from '@/hooks/useListSearchParams'
 import { type Translate, useI18n } from '@/i18n'
@@ -51,7 +56,46 @@ import { PatientWorks } from '../works/PatientWorks'
 const statusOptions = (t: Translate): FilterOption[] =>
   STATUS_ORDER.map((value) => ({ value, label: t(`appointmentStatus.${value}`) }))
 
-/** Clinic · Patient details (public) — main info + every appointment of the patient. */
+/** The details page's sections, one tab each (`?tab=`; no param = the overview). */
+const TABS = [
+  { value: 'overview', icon: UserRound },
+  { value: 'works', icon: ClipboardList },
+  { value: 'teeth', icon: Smile },
+  { value: 'visits', icon: History },
+] as const satisfies readonly { value: string; icon: LucideIcon }[]
+
+type PatientTab = (typeof TABS)[number]['value']
+
+const isPatientTab = (value: string | null): value is PatientTab =>
+  TABS.some((tab) => tab.value === value)
+
+/**
+ * The open tab, kept in the URL so a reload or the back button returns to it. Switching replaces
+ * the history entry (the back button still leads to the list) and keeps the visits filters and
+ * the router state (the list to go back to).
+ */
+function usePatientTab() {
+  const [params, setParams] = useSearchParams()
+  const { state } = useLocation()
+  const raw = params.get('tab')
+  const tab: PatientTab = isPatientTab(raw) ? raw : 'overview'
+  const setTab = (next: PatientTab) =>
+    setParams(
+      (prev) => {
+        const out = new URLSearchParams(prev)
+        if (next === 'overview') out.delete('tab')
+        else out.set('tab', next)
+        return out
+      },
+      { replace: true, state },
+    )
+  return [tab, setTab] as const
+}
+
+/**
+ * Clinic · Patient details (public) — one tab per section: overview (visit summary + main info),
+ * works, teeth and visits. A tab's data loads when it is first opened.
+ */
 export function PatientDetailsPage() {
   const { t } = useI18n()
   const { patientId = '' } = useParams()
@@ -69,6 +113,7 @@ export function PatientDetailsPage() {
   const details = patient.data
   // A snapshot: a background refetch must not reset what is being typed.
   const [editing, setEditing] = useState<PatientDetails | null>(null)
+  const [tab, setTab] = usePatientTab()
   useDocumentTitle(details?.fullName ?? t('patients.patient'))
 
   const backLink = (
@@ -105,6 +150,9 @@ export function PatientDetailsPage() {
                   <bdi dir="ltr">{details.fileNumber}</bdi>
                 </Badge>
               )}
+              {details.isActive ? null : (
+                <Badge variant="secondary">{t('patients.inactive')}</Badge>
+              )}
             </span>
           ) : (
             t('patients.patient')
@@ -125,24 +173,51 @@ export function PatientDetailsPage() {
       />
       <EditPatientDialog patient={editing} onClose={() => setEditing(null)} />
 
-      {/* Works and visits only need the id from the URL: they load alongside the patient. */}
-      <div className="flex flex-col gap-6">
-        <AsyncState
-          isLoading={patient.isPending}
-          error={patient.isFetching ? undefined : (patient.error ?? undefined)}
-          onRetry={() => void patient.refetch()}
-          loadingFallback={<PatientInfoSkeleton label={t('common.loading')} />}
-        >
-          {details ? <PatientInfo patient={details} /> : null}
-        </AsyncState>
-        {patient.isError ? null : (
+      <Tabs value={tab} onValueChange={(next) => setTab(next as PatientTab)} className="gap-4">
+        <TabsList aria-label={t('patients.sections')} className="w-full sm:w-fit">
+          {TABS.map(({ value, icon: Icon }) => (
+            <TabsTrigger key={value} value={value} className="sm:px-3">
+              <Icon aria-hidden className="hidden sm:block" />
+              {t(`patients.tabs.${value}`)}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+
+        {/* Works, teeth and visits only need the id from the URL: they load alongside the
+            patient. A failed patient load shows its error (with retry) in every tab. */}
+        <TabsContent value="overview" className="flex flex-col gap-6">
+          <AsyncState
+            isLoading={patient.isPending}
+            error={patient.isFetching ? undefined : (patient.error ?? undefined)}
+            onRetry={() => void patient.refetch()}
+            loadingFallback={<PatientInfoSkeleton label={t('common.loading')} />}
+          >
+            {details ? <PatientInfo patient={details} /> : null}
+          </AsyncState>
+        </TabsContent>
+        {patient.isError ? (
+          tab === 'overview' ? null : (
+            <AsyncState
+              error={patient.isFetching ? undefined : patient.error}
+              onRetry={() => void patient.refetch()}
+            >
+              {null}
+            </AsyncState>
+          )
+        ) : (
           <>
-            <PatientWorks patientId={patientId} patient={details} />
-            <PatientTeeth patientId={patientId} patient={details} />
-            <PatientVisits patientId={patientId} />
+            <TabsContent value="works">
+              <PatientWorks patientId={patientId} patient={details} />
+            </TabsContent>
+            <TabsContent value="teeth">
+              <PatientTeeth patientId={patientId} patient={details} />
+            </TabsContent>
+            <TabsContent value="visits">
+              <PatientVisits patientId={patientId} />
+            </TabsContent>
           </>
         )}
-      </div>
+      </Tabs>
     </PageContainer>
   )
 }
@@ -293,10 +368,13 @@ function PatientInfo({ patient }: { patient: PatientDetails }) {
 /** The patient's appointments — paginated, filters and page kept in the URL. */
 function PatientVisits({ patientId }: { patientId: string }) {
   const { t } = useI18n()
-  const { page, limit, get, update, reset, hasFilters } = useListSearchParams(10)
+  const { page, limit, get, update } = useListSearchParams(10)
   const status = get('status') as AppointmentStatus | undefined
   const doctorId = get('doctorId')
   const sort = (get('sort') as 'newest' | 'oldest' | undefined) ?? 'newest'
+  // Only the visits' own filters: the URL also holds the open tab, which a reset must keep.
+  const hasFilters = Boolean(status || doctorId || get('sort'))
+  const reset = () => update({ status: undefined, doctorId: undefined, sort: undefined })
 
   const params = { page, limit, status, doctorId, sort }
   const visits = useQuery({

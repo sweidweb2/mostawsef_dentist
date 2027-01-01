@@ -112,8 +112,9 @@ function fakeRepository() {
     async listDoctors() {
       return []
     },
-    async patientExists(id) {
-      return id === 'p1' || id === 'p2'
+    async patientState(id) {
+      if (id === 'p1' || id === 'p2') return 'active'
+      return id === 'p3' ? 'inactive' : 'missing'
     },
     async doctorState(id) {
       if (id === 'd1' || id === 'd2') return 'active'
@@ -239,6 +240,19 @@ describe('appointments service', () => {
     await expectAppError(service.create({ ...slot, patientId: 'p1', doctorId: 'd3' }), 400)
     const a = await service.create({ ...base, ...slot })
     await expectAppError(service.update(a.id, { doctorId: 'd3' }), 400)
+  })
+
+  it('an inactive patient cannot get a new appointment, but keeps the ones they have', async () => {
+    const slot = { date: '2026-12-23', startTime: '09:00', endTime: '09:30' }
+    await expectAppError(service.create({ ...slot, patientId: 'p3', doctorId: 'd1' }), 400)
+    await expectAppError(service.create({ ...slot, patientId: 'nope', doctorId: 'd1' }), 400)
+    const a = await service.create({ ...base, ...slot })
+    await expectAppError(service.update(a.id, { patientId: 'p3' }), 400)
+
+    // Deactivated since: their appointment can still be edited and moved.
+    fake.rows.set(a.id, { ...fake.rows.get(a.id)!, patientId: 'p3' })
+    expect((await service.update(a.id, { patientId: 'p3', notes: 'x' })).notes).toBe('x')
+    expect((await service.update(a.id, { date: '2026-12-24' })).date).toBe('2026-12-24')
   })
 
   it('a doctor deactivated after the check is refused under the lock (new or moved booking)', async () => {

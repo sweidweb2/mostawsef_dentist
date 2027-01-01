@@ -123,6 +123,7 @@ async function mockApi(page: Page) {
         motherName: null,
         dateOfBirth: birthDates[id],
         bloodType: null,
+        isActive: true,
         createdAt: '',
         updatedAt: '',
         visits: {
@@ -360,7 +361,7 @@ test.describe('clinic: tooth chart on work items', () => {
     page,
   }) => {
     await mockApi(page)
-    await page.goto('/clinic/patients/p1')
+    await page.goto('/clinic/patients/p1?tab=teeth')
 
     const card = page
       .getByRole('heading', { name: 'Teeth', level: 2 })

@@ -40,6 +40,7 @@ export function createWorksRoutes(controller: WorksController): Router {
   )
   router.delete('/:id', validate({ params: workIdParamsSchema }), controller.remove)
 
+  router.get('/:id/timeline', validate({ params: workIdParamsSchema }), controller.timeline)
   router.get(
     '/:id/payments',
     validate({ params: workIdParamsSchema, query: listPaymentsQuerySchema }),

@@ -201,7 +201,7 @@ function WorkSheetSkeleton() {
 }
 
 /** The record's works: each with its quantity, unit price and amount. */
-function ItemsList({ work }: { work: Work }) {
+export function ItemsList({ work }: { work: Work }) {
   const { t, intl } = useI18n()
   const money = (n: number) => formatPrice(n, intl)
   const colors = itemColors(work)
@@ -240,7 +240,7 @@ function ItemsList({ work }: { work: Work }) {
   )
 }
 
-function MoneySummary({ work }: { work: Work }) {
+export function MoneySummary({ work }: { work: Work }) {
   const { t, intl } = useI18n()
   const money = (n: number) => formatPrice(n, intl)
   const tone = BALANCE_TONE[work.balance]
@@ -268,7 +268,7 @@ function MoneySummary({ work }: { work: Work }) {
   )
 }
 
-function PaymentStatus({ work }: { work: Work }) {
+export function PaymentStatus({ work }: { work: Work }) {
   const { t, intl } = useI18n()
   if (work.balance === 'settled') {
     return (
@@ -287,7 +287,7 @@ function PaymentStatus({ work }: { work: Work }) {
   return null
 }
 
-function PaymentsList({ work }: { work: Work }) {
+export function PaymentsList({ work }: { work: Work }) {
   const { t } = useI18n()
   const [page, setPage] = useState(1)
   const payments = useQuery({

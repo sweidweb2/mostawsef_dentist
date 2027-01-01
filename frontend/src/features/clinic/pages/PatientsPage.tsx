@@ -1,6 +1,6 @@
+import { type ReactNode, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { FilterX, RefreshCw } from 'lucide-react'
-import type { ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import {
@@ -18,9 +18,15 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { useListSearchParams } from '@/hooks/useListSearchParams'
 import { type Translate, useI18n } from '@/i18n'
 import { queryKeys } from '@/lib/query'
-import { listPatients, type PatientListItem, type PatientSort } from '@/services/patients'
+import {
+  listPatients,
+  type PatientListItem,
+  type PatientSort,
+  type PatientStatus,
+} from '@/services/patients'
 
 import { CLINIC_PATHS, patientPath, type ScheduleForState } from '../paths'
+import { EditPatientDialog } from '../patients/EditPatientDialog'
 import { PatientsTable } from '../patients/PatientsTable'
 import { dateSortOptions } from '../sortOptions'
 
@@ -28,6 +34,12 @@ const sortOptions = (t: Translate): FilterOption[] => [
   { value: 'name', label: t('patients.sortName') },
   { value: 'fileNumber', label: t('patients.sortFileNumber') },
   ...dateSortOptions(t),
+]
+
+const statusOptions = (t: Translate): FilterOption[] => [
+  { value: 'active', label: t('patients.statusActive') },
+  { value: 'inactive', label: t('patients.statusInactive') },
+  { value: 'all', label: t('patients.statusAll') },
 ]
 
 /** A visible caption over one lookup input (the wrapping `<label>` names the input). */
@@ -42,7 +54,8 @@ function LookupField({ label, children }: { label: string; children: ReactNode }
 
 /**
  * Clinic · Patients (public) — find a specific patient: full name + mother's name + phone + date
- * of birth, all combined (every filled field must match). Paginated; a row opens the patient.
+ * of birth, all combined (every filled field must match). Active patients unless the "Show"
+ * filter says otherwise. Paginated; a row opens the patient, its pencil edits them in place.
  */
 export function PatientsPage() {
   const { t } = useI18n()
@@ -56,15 +69,18 @@ export function PatientsPage() {
   const phone = get('phone')
   const dateOfBirth = get('dateOfBirth')
   const sort = (get('sort') as PatientSort | undefined) ?? 'name'
+  const status = (get('status') as PatientStatus | undefined) ?? 'active'
   const hasLookup = Boolean(fullName || motherName || phone || dateOfBirth)
 
-  const params = { page, limit, fullName, motherName, phone, dateOfBirth, sort }
+  const params = { page, limit, fullName, motherName, phone, dateOfBirth, sort, status }
   const patients = useQuery({
     queryKey: queryKeys.patients.list(params),
     queryFn: ({ signal }) => listPatients(params, signal),
     placeholderData: keepPreviousData,
   })
   const result = patients.data
+  // A snapshot: a background refetch must not reset what is being typed.
+  const [editing, setEditing] = useState<PatientListItem | null>(null)
 
   // The details page links back to this exact list (page + filters).
   const backState = { from: `${location.pathname}${location.search}` }
@@ -137,6 +153,13 @@ export function PatientsPage() {
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <FilterSelect
+                label={t('patients.statusFilter')}
+                value={status}
+                allLabel={null}
+                options={statusOptions(t)}
+                onChange={(value) => update({ status: value === 'active' ? undefined : value })}
+              />
+              <FilterSelect
                 label={t('common.sort')}
                 value={sort}
                 allLabel={null}
@@ -162,6 +185,7 @@ export function PatientsPage() {
               hrefFor={(patient) => patientPath(patient.id)}
               onOpen={open}
               onSchedule={schedule}
+              onEdit={setEditing}
             />
             {result ? (
               <DataTablePagination
@@ -175,6 +199,7 @@ export function PatientsPage() {
           </AsyncState>
         </CardContent>
       </Card>
+      <EditPatientDialog patient={editing} onClose={() => setEditing(null)} />
     </PageContainer>
   )
 }

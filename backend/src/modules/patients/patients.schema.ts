@@ -1,7 +1,11 @@
 import { z } from 'zod'
 
 import { BLOOD_TYPES } from '../../../../shared/src/appointments.js'
-import { PATIENT_SORTS, type PatientSort } from '../../../../shared/src/patients.js'
+import {
+  PATIENT_SORTS,
+  PATIENT_STATUSES,
+  type PatientSort,
+} from '../../../../shared/src/patients.js'
 import {
   atLeastOneField,
   filterText,
@@ -18,6 +22,7 @@ export const patientIdParamsSchema = idParamsSchema
 /**
  * Patients table: page/limit, sort, and the lookup fields used to find one patient. Every given
  * field must match (AND). Names match word by word, so `ali sweid` finds `Ali Hassan Sweid`.
+ * Only active patients unless `status` asks for the inactive ones (or all).
  */
 export const listPatientsQuerySchema = paginationQuerySchema.extend({
   fullName: filterText(120),
@@ -27,6 +32,7 @@ export const listPatientsQuerySchema = paginationQuerySchema.extend({
   /** Exact day, `YYYY-MM-DD`. */
   dateOfBirth: z.iso.date({ message: 'Date of birth must be YYYY-MM-DD' }).optional(),
   sort: z.enum(PATIENT_SORTS).default('name'),
+  status: z.enum(PATIENT_STATUSES).default('active'),
 })
 
 /** A patient's visits: page/limit, status / doctor filters, date order. */
@@ -55,8 +61,14 @@ export const patientFieldsSchema = z.object({
     .transform((v) => v ?? null),
 })
 
-/** Corrections from the details page: any field; blank optional fields are cleared. */
-export const updatePatientBodySchema = patientFieldsSchema.partial().refine(...atLeastOneField)
+/**
+ * Corrections from the details page: any field (blank optional fields are cleared), or
+ * `isActive` to deactivate / reactivate the patient.
+ */
+export const updatePatientBodySchema = patientFieldsSchema
+  .partial()
+  .extend({ isActive: z.boolean().optional() })
+  .refine(...atLeastOneField)
 
 export type { PatientSort }
 export type PatientFields = z.infer<typeof patientFieldsSchema>

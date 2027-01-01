@@ -167,6 +167,7 @@ test.describe('clinic language', () => {
               motherName: null,
               dateOfBirth: null,
               bloodType: null,
+              isActive: true,
               createdAt: NOW.toISOString(),
               updatedAt: NOW.toISOString(),
               visitsCount: 0,

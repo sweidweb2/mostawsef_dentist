@@ -56,6 +56,7 @@ export const queryKeys = {
     list: (params: object) => ['works', 'list', params] as const,
     detail: (id: string) => ['works', 'detail', id] as const,
     payments: (id: string, params: object) => ['works', 'payments', id, params] as const,
+    timeline: (id: string) => ['works', 'timeline', id] as const,
     // Under `works`: any work write refreshes them.
     patientTeeth: (patientId: string) => ['works', 'teeth', patientId] as const,
     toothHistory: (params: object) => ['works', 'tooth-history', params] as const,

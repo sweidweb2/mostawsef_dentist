@@ -10,6 +10,7 @@ import type {
   WorkInput,
   WorkSort,
   WorksPage,
+  WorkTimeline,
 } from '@shared/works'
 
 import { apiRequest } from './api'
@@ -32,6 +33,10 @@ export type {
   WorkItemInput,
   WorkSort,
   WorksPage,
+  WorkTimeline,
+  WorkTimelineAppointment,
+  WorkTimelineDay,
+  WorkTimelineEvent,
 } from '@shared/works'
 export {
   balanceOf,
@@ -66,6 +71,11 @@ export function listWorks(params: ListWorksParams, signal?: AbortSignal) {
 
 export function getWork(id: string, signal?: AbortSignal) {
   return apiRequest<Work>(workUrl(id), { signal })
+}
+
+/** What happened to the work, day by day: opened, its appointments, its payments. */
+export function getWorkTimeline(id: string, signal?: AbortSignal) {
+  return apiRequest<WorkTimeline>(`${workUrl(id)}/timeline`, { signal })
 }
 
 export function createWork(input: WorkInput) {

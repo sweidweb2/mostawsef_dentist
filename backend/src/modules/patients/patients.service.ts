@@ -93,7 +93,10 @@ export function createPatientsService(
         action: ActivityActions.PATIENT_UPDATE,
         entity: 'patient',
         entityId: id,
-        meta: { fields: Object.keys(input) },
+        meta: {
+          fields: Object.keys(input),
+          ...(input.isActive === undefined ? {} : { isActive: input.isActive }),
+        },
       })
       return updated
     },

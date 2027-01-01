@@ -32,6 +32,7 @@ const select = {
   motherName: true,
   dateOfBirth: true,
   bloodType: true,
+  isActive: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.PatientSelect
@@ -46,6 +47,7 @@ const toPatient = (row: Row): Patient => ({
   motherName: row.motherName,
   dateOfBirth: row.dateOfBirth ? fromDbDate(row.dateOfBirth) : null,
   bloodType: row.bloodType,
+  isActive: row.isActive,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 })
@@ -111,11 +113,15 @@ const allWords = (field: 'fullName' | 'motherName', value: string): Prisma.Patie
     .filter(Boolean)
     .map((word) => ({ [field]: containsText(word) }))
 
-/** Lookup fields of the patients table → Prisma `where` (all given fields AND-ed). */
+/** Lookup fields + status of the patients table → Prisma `where` (all given fields AND-ed). */
 export function patientsWhere(
-  query: Partial<Pick<ListPatientsQuery, 'fullName' | 'motherName' | 'phone' | 'dateOfBirth'>>,
+  query: Partial<
+    Pick<ListPatientsQuery, 'fullName' | 'motherName' | 'phone' | 'dateOfBirth' | 'status'>
+  >,
 ): Prisma.PatientWhereInput {
   const and: Prisma.PatientWhereInput[] = []
+  if (query.status === 'active') and.push({ isActive: true })
+  if (query.status === 'inactive') and.push({ isActive: false })
   if (query.fullName) and.push(...allWords('fullName', query.fullName))
   if (query.motherName) and.push(...allWords('motherName', query.motherName))
   if (query.phone) and.push({ phone: containsText(query.phone) })

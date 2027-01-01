@@ -42,6 +42,7 @@ const isRefusal = (result: unknown): result is WriteRefusal =>
   result === 'patient-busy' || result === 'doctor-busy' || result === 'doctor-inactive'
 
 const INACTIVE_DOCTOR = 'This doctor is inactive'
+const INACTIVE_PATIENT = 'This patient is inactive'
 const INACTIVE_DOCTOR_MOVE =
   'This doctor is inactive: their appointments cannot be moved to a later time'
 
@@ -60,21 +61,26 @@ export function createAppointmentsService(
   settle?: () => Promise<number>,
 ): AppointmentsService {
   /**
-   * The patient and doctor exist, and a newly chosen doctor is active. An appointment that keeps
-   * its (since deactivated) doctor can still be edited — `currentDoctorId` is that doctor.
-   * Answers the sent doctor's state (null when no doctor was sent), so callers don't read it again.
+   * The patient and doctor exist, and a newly chosen patient / doctor is active. An appointment
+   * that keeps its (since deactivated) patient or doctor can still be edited — `current` holds
+   * them. Answers the sent doctor's state (null when no doctor was sent), so callers don't read
+   * it again. A patient deactivated between this check and the write keeps that one appointment:
+   * deactivating a patient never touches their appointments, so nothing locks it.
    */
   async function assertRefs(
     input: { patientId?: string; doctorId?: string },
-    currentDoctorId?: string,
+    current?: { patientId: string; doctorId: string },
   ) {
-    const [patientOk, doctor] = await Promise.all([
-      input.patientId ? repository.patientExists(input.patientId) : true,
+    const [patient, doctor] = await Promise.all([
+      input.patientId ? repository.patientState(input.patientId) : null,
       input.doctorId ? repository.doctorState(input.doctorId) : null,
     ])
-    if (!patientOk) throw validationError('Patient not found', { field: 'patientId' })
+    if (patient === 'missing') throw validationError('Patient not found', { field: 'patientId' })
+    if (patient === 'inactive' && input.patientId !== current?.patientId) {
+      throw validationError(INACTIVE_PATIENT, { field: 'patientId' })
+    }
     if (doctor === 'missing') throw validationError('Doctor not found', { field: 'doctorId' })
-    if (doctor === 'inactive' && input.doctorId !== currentDoctorId) {
+    if (doctor === 'inactive' && input.doctorId !== current?.doctorId) {
       throw validationError(INACTIVE_DOCTOR, { field: 'doctorId' })
     }
     return doctor
@@ -171,7 +177,7 @@ export function createAppointmentsService(
     async update(id, input) {
       const before = await repository.findById(id)
       if (!before) throw appointmentNotFound()
-      const sentDoctor = await assertRefs(input, before.doctorId)
+      const sentDoctor = await assertRefs(input, before)
       // An inactive doctor keeps the appointments that have started (to record what was done),
       // but none can be moved to a time that hasn't started yet.
       const movesSlot =

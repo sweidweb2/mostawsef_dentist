@@ -27,10 +27,15 @@ export type {
   WorkItemInput,
   WorkSort,
   WorksPage,
+  WorkTimeline,
+  WorkTimelineAppointment,
+  WorkTimelineDay,
+  WorkTimelineEvent,
 } from '../../../../shared/src/works.js'
 export type { PatientTeeth, ToothHistoryPage } from '../../../../shared/src/works.js'
 export {
   balanceOf,
+  fromCents,
   itemsTotal,
   MAX_ITEM_QUANTITY,
   MAX_WORK_ITEMS,

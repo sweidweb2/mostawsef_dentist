@@ -177,7 +177,8 @@ describe('clinic (public)', () => {
   it('opens on Appointments without signing in', async () => {
     const router = renderApp('/clinic')
 
-    expect(await screen.findByRole('heading', { name: 'Appointments' })).toBeInTheDocument()
+    // Appointments starts with the doctors; each opens their own calendar.
+    expect(await screen.findByRole('heading', { level: 1, name: 'Doctors' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/clinic/appointments')
     const nav = screen.getByRole('navigation', { name: 'Clinic' })
     expect(Array.from(nav.querySelectorAll('a')).map((a) => a.textContent)).toEqual([
@@ -210,7 +211,8 @@ describe('clinic (public)', () => {
 
     await userEvent.setup().click(await screen.findByRole('link', { name: 'Enter clinic' }))
 
-    expect(await screen.findByRole('heading', { name: 'Appointments' })).toBeInTheDocument()
+    // Appointments starts with the doctors; each opens their own calendar.
+    expect(await screen.findByRole('heading', { level: 1, name: 'Doctors' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/clinic/appointments')
     expect(authApi.login).not.toHaveBeenCalled()
   })

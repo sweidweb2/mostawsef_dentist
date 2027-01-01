@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, type ReactNode, useState } from 'react'
 import {
   addDays,
   CALENDAR_BLOCK_KINDS,
@@ -21,13 +21,6 @@ import {
   Form,
 } from '@/components/forms'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import {
@@ -49,7 +42,14 @@ import {
   type WeekDay,
 } from '@/services/calendarBlocks'
 
-import { FormDialogFooter } from '../components/FormDialogFooter'
+import { FormActions } from '../components/FormDialogFooter'
+import {
+  PanelSection,
+  SidePanelBody,
+  SidePanelFooter,
+  SidePanelHeader,
+} from '../components/SidePanel'
+import { useUnsavedChanges } from '../components/useUnsavedChanges'
 import {
   ALL_WEEK_DAYS,
   choiceOf,
@@ -65,11 +65,10 @@ import {
 
 type Slot = { date: string; startTime: string; endTime: string }
 
-export type TimeBlockDialogState =
+export type TimeBlockFormState =
   | ({ mode: 'create' } & Slot)
   /** One day of a block, as clicked on the calendar. */
   | { mode: 'edit'; occurrence: CalendarBlockOccurrence }
-  | null
 
 type FormState = Slot & {
   kind: CalendarBlockKind
@@ -133,7 +132,7 @@ const formSchema = (t: Translate) =>
       { message: t('calendarBlocks.errors.endBeforeStart'), path: ['repeatUntil'] },
     )
 
-function initialState(state: NonNullable<TimeBlockDialogState>): FormState {
+function initialState(state: TimeBlockFormState): FormState {
   if (state.mode === 'create') {
     return {
       date: state.date,
@@ -172,34 +171,43 @@ function initialState(state: NonNullable<TimeBlockDialogState>): FormState {
   }
 }
 
-type TimeBlockDialogProps = {
-  state: NonNullable<TimeBlockDialogState>
+type TimeBlockFormProps = {
+  state: TimeBlockFormState
   doctors: DoctorOption[]
+  /** X, Escape: closes the side panel (the page asks first about unsaved edits). */
   onClose: () => void
+  /** Cancel: closes without asking (the user chose to drop the edits). */
+  onCancel: () => void
   onCreate: (input: CalendarBlockInput) => void
   onUpdate: (id: string, input: CalendarBlockUpdate) => void
   onDelete: (id: string, target: { scope: CalendarBlockScope; date?: string }) => void
-  /** Create mode inside the calendar's "new" window: only the form is rendered. */
-  embedded?: boolean
   /** The date / times as typed, so switching to an appointment keeps them. */
   onSlotChange?: (slot: Slot) => void
+  /** Under the title, e.g. the appointment / free time switch of a new entry. */
+  headerExtra?: ReactNode
 }
 
-/** Create / edit / delete free or unavailable time, once or repeating. Closes at once on submit. */
-export function TimeBlockDialog({
+/**
+ * Create / edit / delete free or unavailable time, once or repeating, in the calendar's side
+ * panel. The panel closes at once on submit (the save is optimistic).
+ */
+export function TimeBlockForm({
   state,
   doctors: activeDoctors,
   onClose,
+  onCancel,
   onCreate,
   onUpdate,
   onDelete,
-  embedded = false,
   onSlotChange,
-}: TimeBlockDialogProps) {
+  headerExtra,
+}: TimeBlockFormProps) {
   const { t, intl, locale, formatDate } = useI18n()
-  // Mounted per opening (the page renders it only while open, keyed by what it edits).
-  const [form, setForm] = useState<FormState>(() => initialState(state))
+  // Mounted per opening (the page keys it by what it edits).
+  const [initial] = useState<FormState>(() => initialState(state))
+  const [form, setForm] = useState<FormState>(initial)
   const [errors, setErrors] = useState<FieldErrors<FormField>>({})
+  useUnsavedChanges(JSON.stringify(form) !== JSON.stringify(initial))
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }))
@@ -350,95 +358,109 @@ export function TimeBlockDialog({
         : [...form.customDays, d],
     )
 
-  const body = (
-    <div className="flex min-w-0 flex-col gap-4">
-      <DialogHeader>
-        <DialogTitle>
-          {isEdit ? t('calendarBlocks.editBlock') : t('calendarBlocks.newBlock')}
-        </DialogTitle>
-        <DialogDescription>
-          {isEdit ? t('calendarBlocks.editDescription') : t('calendarBlocks.createDescription')}
-        </DialogDescription>
-      </DialogHeader>
+  return (
+    <Form
+      onSubmit={submit}
+      noValidate
+      className="min-h-0 flex-1 gap-0"
+      aria-label={isEdit ? t('calendarBlocks.editBlock') : t('calendarBlocks.newBlock')}
+    >
+      <SidePanelHeader
+        title={isEdit ? t('calendarBlocks.editBlock') : t('calendarBlocks.newBlock')}
+        description={
+          isEdit ? t('calendarBlocks.editDescription') : t('calendarBlocks.createDescription')
+        }
+        onClose={onClose}
+      >
+        {headerExtra}
+      </SidePanelHeader>
+      <SidePanelBody className={isEdit ? 'inline-fields' : undefined}>
+        <PanelSection
+          title={t('calendarBlocks.sections.details')}
+          forceOpen={Boolean(errors.title)}
+        >
+          <FieldGroup className="gap-4">
+            {isRepeating ? (
+              <Field>
+                <FieldLabel id="block-scope-label">{t('calendarBlocks.scope')}</FieldLabel>
+                <RadioGroup
+                  aria-labelledby="block-scope-label"
+                  value={form.scope}
+                  onValueChange={(v) => set('scope', v as CalendarBlockScope)}
+                >
+                  {CALENDAR_BLOCK_SCOPES.map((scope) => (
+                    <label key={scope} className="flex items-center gap-2 text-sm">
+                      <RadioGroupItem value={scope} />
+                      {t(`calendarBlocks.scopes.${scope}`)}
+                    </label>
+                  ))}
+                </RadioGroup>
+              </Field>
+            ) : null}
 
-      <Form onSubmit={submit} noValidate className="gap-4">
-        <FieldGroup>
-          {isRepeating ? (
-            <Field>
-              <FieldLabel id="block-scope-label">{t('calendarBlocks.scope')}</FieldLabel>
-              <RadioGroup
-                aria-labelledby="block-scope-label"
-                value={form.scope}
-                onValueChange={(v) => set('scope', v as CalendarBlockScope)}
-              >
-                {CALENDAR_BLOCK_SCOPES.map((scope) => (
-                  <label key={scope} className="flex items-center gap-2 text-sm">
-                    <RadioGroupItem value={scope} />
-                    {t(`calendarBlocks.scopes.${scope}`)}
-                  </label>
-                ))}
-              </RadioGroup>
+            <div className="grid grid-cols-2 gap-3">
+              <Field>
+                <FieldLabel htmlFor="block-kind">{t('calendarBlocks.kind')}</FieldLabel>
+                <Select
+                  items={kindItems}
+                  value={form.kind}
+                  onValueChange={(v) => v && set('kind', v as CalendarBlockKind)}
+                >
+                  <SelectTrigger id="block-kind" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CALENDAR_BLOCK_KINDS.map((k) => (
+                      <SelectItem key={k} value={k}>
+                        {kindItems[k]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="block-doctor">{t('calendarBlocks.doctor')}</FieldLabel>
+                <Select
+                  items={doctorItems}
+                  value={form.doctorId || WHOLE_CLINIC}
+                  onValueChange={(v) =>
+                    set('doctorId', !v || v === WHOLE_CLINIC ? '' : (v as string))
+                  }
+                >
+                  <SelectTrigger id="block-doctor" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={WHOLE_CLINIC}>{t('calendarBlocks.wholeClinic')}</SelectItem>
+                    {doctors.map((d) => (
+                      <SelectItem key={d.id} value={d.id}>
+                        {d.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            </div>
+
+            <Field data-invalid={Boolean(errors.title) || undefined}>
+              <FieldLabel htmlFor="block-title">{t('calendarBlocks.title')}</FieldLabel>
+              <Input
+                id="block-title"
+                value={form.title}
+                placeholder={t('calendarBlocks.titlePlaceholder')}
+                onChange={(e) => set('title', e.target.value)}
+                aria-invalid={Boolean(errors.title) || undefined}
+              />
+              <FieldError>{errors.title}</FieldError>
             </Field>
-          ) : null}
-
+          </FieldGroup>
+        </PanelSection>
+        <PanelSection
+          title={t('calendarBlocks.sections.time')}
+          forceOpen={Boolean(errors.date || errors.startTime || errors.endTime)}
+        >
           <div className="grid grid-cols-2 gap-3">
-            <Field>
-              <FieldLabel htmlFor="block-kind">{t('calendarBlocks.kind')}</FieldLabel>
-              <Select
-                items={kindItems}
-                value={form.kind}
-                onValueChange={(v) => v && set('kind', v as CalendarBlockKind)}
-              >
-                <SelectTrigger id="block-kind" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {CALENDAR_BLOCK_KINDS.map((k) => (
-                    <SelectItem key={k} value={k}>
-                      {kindItems[k]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="block-doctor">{t('calendarBlocks.doctor')}</FieldLabel>
-              <Select
-                items={doctorItems}
-                value={form.doctorId || WHOLE_CLINIC}
-                onValueChange={(v) =>
-                  set('doctorId', !v || v === WHOLE_CLINIC ? '' : (v as string))
-                }
-              >
-                <SelectTrigger id="block-doctor" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={WHOLE_CLINIC}>{t('calendarBlocks.wholeClinic')}</SelectItem>
-                  {doctors.map((d) => (
-                    <SelectItem key={d.id} value={d.id}>
-                      {d.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-          </div>
-
-          <Field data-invalid={Boolean(errors.title) || undefined}>
-            <FieldLabel htmlFor="block-title">{t('calendarBlocks.title')}</FieldLabel>
-            <Input
-              id="block-title"
-              value={form.title}
-              placeholder={t('calendarBlocks.titlePlaceholder')}
-              onChange={(e) => set('title', e.target.value)}
-              aria-invalid={Boolean(errors.title) || undefined}
-            />
-            <FieldError>{errors.title}</FieldError>
-          </Field>
-
-          <div className="grid grid-cols-3 gap-3">
-            <Field data-invalid={Boolean(errors.date) || undefined}>
+            <Field className="col-span-2" data-invalid={Boolean(errors.date) || undefined}>
               <FieldLabel htmlFor="block-date">{t('appointments.date')}</FieldLabel>
               <Input
                 id="block-date"
@@ -472,142 +494,149 @@ export function TimeBlockDialog({
               <FieldError>{errors.endTime}</FieldError>
             </Field>
           </div>
-
-          <Field>
-            <FieldLabel htmlFor="block-repeat">{t('calendarBlocks.repeat')}</FieldLabel>
-            <Select
-              items={repeatItems}
-              value={form.repeat}
-              onValueChange={(v) => v && set('repeat', v as RepeatChoice)}
-              disabled={repeatLocked}
-            >
-              <SelectTrigger
-                id="block-repeat"
-                className="w-full"
-                aria-describedby={repeatLocked ? 'block-repeat-locked' : undefined}
+        </PanelSection>
+        <PanelSection
+          title={t('calendarBlocks.sections.repeat')}
+          forceOpen={Boolean(errors.customInterval || errors.customDays || errors.repeatUntil)}
+        >
+          <FieldGroup className="gap-4">
+            <Field>
+              <FieldLabel htmlFor="block-repeat">{t('calendarBlocks.repeat')}</FieldLabel>
+              <Select
+                items={repeatItems}
+                value={form.repeat}
+                onValueChange={(v) => v && set('repeat', v as RepeatChoice)}
+                disabled={repeatLocked}
               >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {REPEAT_CHOICES.map((c) => (
-                  <SelectItem key={c} value={c}>
-                    {repeatItems[c]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {repeatLocked ? (
-              <FieldDescription id="block-repeat-locked">
-                {t('calendarBlocks.scopeThisNote')}
-              </FieldDescription>
-            ) : skipNote ? (
-              <FieldDescription>{skipNote}</FieldDescription>
-            ) : null}
-          </Field>
-
-          {form.repeat === 'custom' && !repeatLocked ? (
-            <Field data-invalid={Boolean(errors.customInterval) || undefined}>
-              <FieldLabel htmlFor="block-interval">{t('calendarBlocks.repeatEvery')}</FieldLabel>
-              <div className="flex gap-2">
-                <Input
-                  id="block-interval"
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={MAX_REPEAT_INTERVAL}
-                  className="w-20"
-                  value={form.customInterval}
-                  onChange={(e) => set('customInterval', e.target.value)}
-                  aria-invalid={Boolean(errors.customInterval) || undefined}
-                />
-                <Select
-                  items={unitItems}
-                  value={form.customUnit}
-                  onValueChange={(v) => v && set('customUnit', v as RepeatUnit)}
+                <SelectTrigger
+                  id="block-repeat"
+                  className="w-full"
+                  aria-describedby={repeatLocked ? 'block-repeat-locked' : undefined}
                 >
-                  <SelectTrigger
-                    id="block-unit"
-                    className="flex-1"
-                    aria-label={t('calendarBlocks.repeatUnit')}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {REPEAT_UNITS.map((u) => (
-                      <SelectItem key={u} value={u}>
-                        {unitItems[u]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <FieldError>{errors.customInterval}</FieldError>
-            </Field>
-          ) : null}
-
-          {form.repeat === 'custom' && form.customUnit === 'WEEKLY' && !repeatLocked ? (
-            <Field data-invalid={Boolean(errors.customDays) || undefined}>
-              <FieldLabel id="block-days-label">{t('calendarBlocks.weekDays')}</FieldLabel>
-              <div
-                role="group"
-                aria-labelledby="block-days-label"
-                className="flex flex-wrap gap-1.5"
-              >
-                {weekOrder.map((d) => (
-                  <Button
-                    key={d}
-                    type="button"
-                    size="sm"
-                    variant={form.customDays.includes(d) ? 'default' : 'outline'}
-                    aria-pressed={form.customDays.includes(d)}
-                    aria-label={weekDayName(d, intl)}
-                    onClick={() => toggleDay(d)}
-                  >
-                    {weekDayName(d, intl, 'short')}
-                  </Button>
-                ))}
-              </div>
-              <FieldError>{errors.customDays}</FieldError>
-            </Field>
-          ) : null}
-
-          {form.repeat !== 'none' && !repeatLocked ? (
-            <div className="grid grid-cols-2 gap-3">
-              <Field>
-                <FieldLabel htmlFor="block-ends">{t('calendarBlocks.ends')}</FieldLabel>
-                <Select
-                  items={endsItems}
-                  value={form.ends}
-                  onValueChange={(v) => v && set('ends', v as FormState['ends'])}
-                >
-                  <SelectTrigger id="block-ends" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="never">{endsItems.never}</SelectItem>
-                    <SelectItem value="on">{endsItems.on}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </Field>
-              {form.ends === 'on' ? (
-                <Field data-invalid={Boolean(errors.repeatUntil) || undefined}>
-                  <FieldLabel htmlFor="block-until">{t('calendarBlocks.endDate')}</FieldLabel>
-                  <Input
-                    id="block-until"
-                    type="date"
-                    min={form.date}
-                    value={form.repeatUntil}
-                    onChange={(e) => set('repeatUntil', e.target.value)}
-                    aria-invalid={Boolean(errors.repeatUntil) || undefined}
-                  />
-                  <FieldError>{errors.repeatUntil}</FieldError>
-                </Field>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {REPEAT_CHOICES.map((c) => (
+                    <SelectItem key={c} value={c}>
+                      {repeatItems[c]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {repeatLocked ? (
+                <FieldDescription id="block-repeat-locked">
+                  {t('calendarBlocks.scopeThisNote')}
+                </FieldDescription>
+              ) : skipNote ? (
+                <FieldDescription>{skipNote}</FieldDescription>
               ) : null}
-            </div>
-          ) : null}
-        </FieldGroup>
+            </Field>
 
-        <FormDialogFooter
+            {form.repeat === 'custom' && !repeatLocked ? (
+              <Field data-invalid={Boolean(errors.customInterval) || undefined}>
+                <FieldLabel htmlFor="block-interval">{t('calendarBlocks.repeatEvery')}</FieldLabel>
+                <div className="flex gap-2">
+                  <Input
+                    id="block-interval"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={MAX_REPEAT_INTERVAL}
+                    className="w-20"
+                    value={form.customInterval}
+                    onChange={(e) => set('customInterval', e.target.value)}
+                    aria-invalid={Boolean(errors.customInterval) || undefined}
+                  />
+                  <Select
+                    items={unitItems}
+                    value={form.customUnit}
+                    onValueChange={(v) => v && set('customUnit', v as RepeatUnit)}
+                  >
+                    <SelectTrigger
+                      id="block-unit"
+                      className="flex-1"
+                      aria-label={t('calendarBlocks.repeatUnit')}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {REPEAT_UNITS.map((u) => (
+                        <SelectItem key={u} value={u}>
+                          {unitItems[u]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <FieldError>{errors.customInterval}</FieldError>
+              </Field>
+            ) : null}
+
+            {form.repeat === 'custom' && form.customUnit === 'WEEKLY' && !repeatLocked ? (
+              <Field data-invalid={Boolean(errors.customDays) || undefined}>
+                <FieldLabel id="block-days-label">{t('calendarBlocks.weekDays')}</FieldLabel>
+                <div
+                  role="group"
+                  aria-labelledby="block-days-label"
+                  className="flex flex-wrap gap-1.5"
+                >
+                  {weekOrder.map((d) => (
+                    <Button
+                      key={d}
+                      type="button"
+                      size="sm"
+                      variant={form.customDays.includes(d) ? 'default' : 'outline'}
+                      aria-pressed={form.customDays.includes(d)}
+                      aria-label={weekDayName(d, intl)}
+                      onClick={() => toggleDay(d)}
+                    >
+                      {weekDayName(d, intl, 'short')}
+                    </Button>
+                  ))}
+                </div>
+                <FieldError>{errors.customDays}</FieldError>
+              </Field>
+            ) : null}
+
+            {form.repeat !== 'none' && !repeatLocked ? (
+              <div className="grid grid-cols-2 gap-3">
+                <Field>
+                  <FieldLabel htmlFor="block-ends">{t('calendarBlocks.ends')}</FieldLabel>
+                  <Select
+                    items={endsItems}
+                    value={form.ends}
+                    onValueChange={(v) => v && set('ends', v as FormState['ends'])}
+                  >
+                    <SelectTrigger id="block-ends" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="never">{endsItems.never}</SelectItem>
+                      <SelectItem value="on">{endsItems.on}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+                {form.ends === 'on' ? (
+                  <Field data-invalid={Boolean(errors.repeatUntil) || undefined}>
+                    <FieldLabel htmlFor="block-until">{t('calendarBlocks.endDate')}</FieldLabel>
+                    <Input
+                      id="block-until"
+                      type="date"
+                      min={form.date}
+                      value={form.repeatUntil}
+                      onChange={(e) => set('repeatUntil', e.target.value)}
+                      aria-invalid={Boolean(errors.repeatUntil) || undefined}
+                    />
+                    <FieldError>{errors.repeatUntil}</FieldError>
+                  </Field>
+                ) : null}
+              </div>
+            ) : null}
+          </FieldGroup>
+        </PanelSection>
+      </SidePanelBody>
+      <SidePanelFooter>
+        <FormActions
           isEdit={isEdit}
           onDelete={
             occurrence
@@ -618,18 +647,9 @@ export function TimeBlockDialog({
                   })
               : undefined
           }
-          onCancel={onClose}
+          onCancel={onCancel}
         />
-      </Form>
-    </div>
-  )
-  if (embedded) return body
-
-  return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-md">
-        {body}
-      </DialogContent>
-    </Dialog>
+      </SidePanelFooter>
+    </Form>
   )
 }

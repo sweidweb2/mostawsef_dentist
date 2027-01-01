@@ -14,6 +14,12 @@ import { UnexpectedErrorPage } from '@/features/errors/UnexpectedErrorPage'
 
 import { RootLayout } from './RootLayout'
 
+/** Route loader: starts this week's appointments request alongside the page's code. */
+function prefetchCurrentWeek() {
+  void import('@/features/clinic/appointments/prefetch').then((m) => m.prefetchCurrentWeek())
+  return null
+}
+
 /** UX gate for SUPER-only screens (the API enforces it too): others go to the dashboard. */
 function superOnly(Page: ComponentType) {
   return function SuperOnlyPage() {
@@ -114,16 +120,29 @@ export const routes: RouteObject[] = [
           return { Component: ClinicLayout }
         },
         children: [
-          { index: true, loader: () => redirect(CLINIC_PATHS.appointments) },
           {
-            path: 'appointments',
-            // Start the first week's request now, alongside the calendar's code (not after mount).
-            loader: () => {
-              void import('@/features/clinic/appointments/prefetch').then((m) =>
-                m.prefetchCurrentWeek(),
-              )
-              return null
+            index: true,
+            // Appointments as it was left: the last doctor's calendar, or the doctors list.
+            loader: async () => {
+              const { appointmentsHomePath } =
+                await import('@/features/clinic/appointments/lastCalendar')
+              return redirect(appointmentsHomePath())
             },
+          },
+          {
+            // The doctors; each opens their own calendar below.
+            path: 'appointments',
+            // Start this week's request now (the cards count it, the calendar opens on it).
+            loader: prefetchCurrentWeek,
+            lazy: async () => {
+              const { DoctorsPage } = await import('@/features/clinic/pages/DoctorsPage')
+              return { Component: DoctorsPage }
+            },
+          },
+          {
+            path: 'appointments/:doctorId',
+            // Start the first week's request now, alongside the calendar's code (not after mount).
+            loader: prefetchCurrentWeek,
             lazy: async () => {
               const { AppointmentsPage } = await import('@/features/clinic/pages/AppointmentsPage')
               return { Component: AppointmentsPage }

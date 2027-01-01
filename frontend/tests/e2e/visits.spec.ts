@@ -4,9 +4,10 @@ import { expect, type Page, type Route, test } from '@playwright/test'
 import type { Appointment } from '../../../shared/src/appointments'
 import type { CreateVisitInput } from '../../../shared/src/visits'
 import { balanceOf, itemsTotal, type Work } from '../../../shared/src/works'
+import { openSection, sidePanel } from './helpers/sidePanel'
 
 /**
- * Appointment visits: the edit dialog lists the appointment's works and opens an "Add work" panel
+ * Appointment visits: the side panel lists the appointment's works and opens an "Add work" step
  * beside the form, to link one of the patient's works or create one, with an optional payment.
  * The API is a stateful fake; the clock is fixed to Tue 2026-12-22 10:00.
  */
@@ -176,14 +177,16 @@ async function mockApi(page: Page, appt: Appointment, works: Work[]): Promise<Fa
 
 async function openAppointment(page: Page) {
   await page.clock.setFixedTime(NOW)
-  await page.goto('/clinic/appointments')
+  await page.goto('/clinic/appointments/d1')
   await page
     .getByTestId('appointments-calendar')
     .getByText('Ahmad Saleh · Dr. Rami', { exact: false })
     .first()
     .click()
-  const dialog = page.getByRole('dialog')
-  await expect(dialog.getByRole('heading', { name: 'Edit appointment' })).toBeVisible()
+  const dialog = sidePanel(page)
+  await expect(dialog.getByRole('heading', { name: 'Ahmad Saleh' })).toBeVisible()
+  // The works section, from the panel's icon bar.
+  await openSection(dialog, 'Works in this appointment')
   return dialog
 }
 
@@ -208,13 +211,17 @@ test.describe('appointment visits: works of an appointment', () => {
     await page.getByRole('option', { name: 'Crown' }).click()
     await panel.locator('#visit-items-0-quantity').fill('2')
     await panel.getByTestId('visit-items-0-teeth').click()
-    const teeth = page.getByRole('dialog', { name: 'Teeth · Crown' })
+    // The chart opens as a further step of the side panel, not as a stacked dialog.
+    const teeth = dialog
+    await expect(teeth.getByRole('heading', { name: 'Teeth · Crown' })).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(panel).toBeHidden()
     await expect(teeth.getByRole('tab', { name: 'Adult' })).toHaveAttribute('aria-selected', 'true')
     await teeth.locator('[data-tooth="16"]').click()
     await teeth.locator('[data-tooth="46"]').click()
     await teeth.getByRole('button', { name: 'Save teeth' }).click()
 
-    // Back in the panel: the appointment dialog is still open, the typed quantity is kept.
+    // Back on the "Add work" step, the typed quantity is kept.
     await expect(panel.locator('#visit-items-0-quantity')).toHaveValue('2')
     await expect(panel.getByTestId('visit-items-total')).toHaveText('$400')
     await panel.getByRole('button', { name: 'Add work' }).click()
@@ -226,7 +233,9 @@ test.describe('appointment visits: works of an appointment', () => {
     })
   })
 
-  test('links an existing work with a payment, beside the still-open form', async ({ page }) => {
+  test('links an existing work with a payment, then returns to the appointment', async ({
+    page,
+  }) => {
     const api = await mockApi(page, appointment(), [
       makeWork('w1', 'c1', 100, 0),
       makeWork('w2', 'c2', 30, 0, otherDoctor),
@@ -238,10 +247,9 @@ test.describe('appointment visits: works of an appointment', () => {
 
     const panel = dialog.getByRole('region', { name: 'Add work' })
     await expect(panel).toBeVisible()
-    // The appointment form stays open next to the panel.
-    await expect(dialog.getByRole('heading', { name: 'Edit appointment' })).toBeVisible()
-    await expect(dialog.locator('#appointment-notes')).toBeVisible()
-    // Only the dialog's own close button: the panel adds none (no double "x").
+    // A step of the side panel: the appointment form waits underneath, the step has a back button.
+    await expect(dialog.locator('#appointment-notes')).toBeHidden()
+    await expect(panel.getByRole('button', { name: 'Back' })).toBeVisible()
     await expect(dialog.getByRole('button', { name: 'Close' })).toHaveCount(1)
 
     await panel.locator('#visit-work').click()
@@ -256,12 +264,15 @@ test.describe('appointment visits: works of an appointment', () => {
     await panel.getByRole('button', { name: 'Add work' }).click()
 
     await expect(panel).toBeHidden()
+    await expect(dialog.getByRole('heading', { name: 'Ahmad Saleh' })).toBeVisible()
     expect(api.posts).toEqual([
       { workId: 'w1', payment: { amount: 40, paidAt: '2026-12-21', notes: null } },
     ])
     await expect(dialog.getByRole('listitem').filter({ hasText: 'Filling' })).toBeVisible()
     // With works linked, the patient and the doctor can't be changed.
+    await openSection(dialog, 'Patient')
     await expect(dialog.getByText('Remove the works first to change the patient.')).toBeVisible()
+    await openSection(dialog, 'Time and doctor')
     await expect(dialog.getByText('Remove the works first to change the doctor.')).toBeVisible()
     await expect(dialog.locator('#appointment-doctor')).toBeDisabled()
   })
@@ -288,6 +299,12 @@ test.describe('appointment visits: works of an appointment', () => {
     await panel.getByRole('button', { name: 'Add work' }).click()
     await expect(panel.getByText('At most $100')).toBeVisible()
     expect(api.posts).toHaveLength(0)
+
+    // Going back with typed input asks first; Cancel stays on the step.
+    await panel.getByRole('button', { name: 'Back' }).click()
+    const confirm = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' })
+    await confirm.getByRole('button', { name: 'Cancel' }).click()
+    await expect(panel.locator('#visit-amount')).toHaveValue('150')
 
     await panel.locator('#visit-amount').fill('50')
     await panel.getByRole('button', { name: 'Add work' }).click()
@@ -343,7 +360,8 @@ test.describe('appointment visits: works of an appointment', () => {
     await expect(
       dialog.getByRole('button', { name: 'Remove Cleaning from this appointment' }),
     ).toBeVisible()
-    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await expect(dialog).toBeHidden()
 
     const nav = page.getByRole('navigation', { name: 'Clinic' })
     await page.goto('/clinic/patients/p1?tab=works&work=w1')
@@ -353,13 +371,16 @@ test.describe('appointment visits: works of an appointment', () => {
     await edit.getByRole('button', { name: 'Confirm delete' }).click()
     await expect(edit).toBeHidden()
 
+    // Appointments reopens the calendar it was left on (Dr. Rami's).
     await nav.getByRole('link', { name: 'Appointments' }).click()
+    await expect(page).toHaveURL(/\/clinic\/appointments\/d1$/)
     await page
       .getByTestId('appointments-calendar')
       .getByText('Ahmad Saleh · Dr. Rami', { exact: false })
       .first()
       .click()
-    await expect(page.getByRole('dialog').getByText('No works added yet.')).toBeVisible()
+    await openSection(sidePanel(page), 'Works in this appointment')
+    await expect(sidePanel(page).getByText('No works added yet.')).toBeVisible()
   })
 
   test('a cancelled appointment takes no works', async ({ page }) => {
@@ -372,27 +393,35 @@ test.describe('appointment visits: works of an appointment', () => {
     ).toBeVisible()
   })
 
-  test('Arabic: the panel is translated and sits at the inline end', async ({ page }) => {
+  test('Arabic: the step is translated, goes back, and the panel stays on the right', async ({
+    page,
+  }) => {
     await mockApi(page, appointment(), [makeWork('w1', 'c1', 100, 0)])
     await page.clock.setFixedTime(NOW)
     await page.goto('/clinic/settings')
     await page.getByRole('radio', { name: 'العربية' }).click()
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
-    await page.goto('/clinic/appointments')
+    await page.goto('/clinic/appointments/d1')
     await page
       .getByTestId('appointments-calendar')
       .getByText('Ahmad Saleh', { exact: false })
       .first()
       .click()
 
-    const dialog = page.getByRole('dialog')
+    const dialog = sidePanel(page, 'تفاصيل التقويم')
+    await openSection(dialog, 'الأعمال في هذا الموعد')
     await dialog.getByRole('button', { name: 'إضافة عمل' }).click()
     const panel = dialog.getByRole('region', { name: 'إضافة عمل' })
     await expect(panel.getByRole('tab', { name: 'عمل موجود' })).toBeVisible()
 
-    // RTL: the form is on the right, the panel beside it on the left.
-    const form = await dialog.locator('#appointment-notes').boundingBox()
-    const side = await panel.boundingBox()
-    expect(form && side && side.x + side.width <= form.x + 1).toBe(true)
+    // The clinic keeps the side panel on the physical right in Arabic too.
+    const side = (await dialog.boundingBox())!
+    const cal = (await page.getByTestId('appointments-calendar').boundingBox())!
+    expect(side.x).toBeGreaterThanOrEqual(cal.x + cal.width - 1)
+
+    // Back returns to the appointment.
+    await panel.getByRole('button', { name: 'رجوع' }).click()
+    await expect(panel).toBeHidden()
+    await expect(dialog.getByRole('button', { name: 'إضافة عمل' })).toBeVisible()
   })
 })

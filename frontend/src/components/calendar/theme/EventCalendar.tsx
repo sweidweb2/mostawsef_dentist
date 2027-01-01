@@ -469,7 +469,9 @@ export const EventCalendar = forwardRef(function EventCalendar(
       dayLaneInnerClass={(info) => (
         info.isStack
           ? 'm-1'
-          : info.isNarrow ? 'mx-px' : 'ms-0.5 me-[2.5%]'
+          // Clinic: a wider free strip at the end of each day, so an empty slot beside an
+          // appointment can still be clicked or dragged to add another (Forma: `me-[2.5%]`).
+          : info.isNarrow ? 'mx-px' : 'ms-0.5 me-[max(2.5%,0.75rem)]'
       )}
       slotLaneClass={getSlotClass}
 

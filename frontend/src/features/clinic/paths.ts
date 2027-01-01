@@ -16,6 +16,10 @@ export const CLINIC_PATHS = {
 export const accountingPeriodPath = (period: string) =>
   `${CLINIC_PATHS.accounting}/${encodeURIComponent(period)}`
 
+/** One doctor's appointments calendar (the appointments page lists the doctors). */
+export const doctorCalendarPath = (doctorId: string) =>
+  `${CLINIC_PATHS.appointments}/${encodeURIComponent(doctorId)}`
+
 /** Details page of one patient. */
 export const patientPath = (id: string) => `${CLINIC_PATHS.patients}/${encodeURIComponent(id)}`
 

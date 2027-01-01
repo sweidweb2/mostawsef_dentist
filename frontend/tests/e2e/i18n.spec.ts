@@ -1,5 +1,7 @@
 import { expect, type Page, test } from '@playwright/test'
 
+import { sidePanel } from './helpers/sidePanel'
+
 /**
  * Clinic language (Settings → Language): Arabic switches the clinic screens to Arabic text and
  * right-to-left layout; the choice is remembered and never leaks into sign-in / the portal.
@@ -136,16 +138,16 @@ test.describe('clinic language', () => {
   test('Arabic appointment form: translated labels and validation', async ({ page }) => {
     await openSettings(page)
     await page.getByRole('radio', { name: 'العربية' }).click()
-    await page.goto('/clinic/appointments')
+    await page.goto('/clinic/appointments/d1')
 
     await page.getByRole('button', { name: 'موعد جديد' }).click()
 
-    const dialog = page.getByRole('dialog')
+    const dialog = sidePanel(page, 'تفاصيل التقويم')
     await expect(dialog.getByRole('heading', { name: 'موعد جديد' })).toBeVisible()
+    await expect(dialog.getByRole('tab', { name: 'الوقت والطبيب' })).toBeVisible()
     await dialog.getByRole('button', { name: 'إنشاء' }).click()
     await expect(dialog.getByText('اختر مريضًا')).toBeVisible()
-    await expect(dialog.getByText('اختر طبيبًا').first()).toBeVisible()
-    // The close button sits at the inline end — the left edge in RTL.
+    // The panel's header reads right to left: its close button is at the left edge.
     const box = await dialog.boundingBox()
     const close = await dialog.getByRole('button', { name: 'إغلاق' }).boundingBox()
     expect(box && close && close.x < box.x + box.width / 2).toBe(true)
@@ -212,11 +214,21 @@ test.describe('clinic language', () => {
     await expect(page.getByRole('switch', { name: 'Dr. Lina نشط' })).toBeChecked()
     await expect(page.getByText('غير النشط يحتفظ بسجله').first()).toBeVisible()
 
-    // Patients: the schedule button opens a new appointment for that patient.
+    // Patients: the schedule button asks for the doctor, whose calendar opens a new appointment
+    // for that patient.
+    await page.route('**/api/v1/appointments/lookups/doctors', (route) =>
+      route.fulfill({ json: { data: [{ id: 'd1', name: 'Dr. Lina' }] } }),
+    )
     await page.goto('/clinic/patients')
     await page.getByRole('button', { name: 'موعد جديد لـ Maya Nassar' }).click()
     await expect(page).toHaveURL(/\/clinic\/appointments$/)
-    const dialog = page.getByRole('dialog')
+    await expect(page.getByText('موعد جديد لـ Maya Nassar: اختر الطبيب.')).toBeVisible()
+    await page
+      .getByRole('list', { name: 'الأطباء' })
+      .getByRole('button', { name: /Dr\. Lina/ })
+      .click()
+    await expect(page).toHaveURL(/\/clinic\/appointments\/d1$/)
+    const dialog = sidePanel(page, 'تفاصيل التقويم')
     await expect(dialog.getByRole('heading', { name: 'موعد جديد' })).toBeVisible()
     await expect(dialog).toContainText('Maya Nassar')
 

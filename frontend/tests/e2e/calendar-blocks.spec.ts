@@ -1,9 +1,10 @@
 import { expect, type Locator, type Page, type Route, test } from '@playwright/test'
 
 import { type CalendarBlock, occurrenceDates } from '../../../shared/src/calendar-blocks'
+import { openSection, sidePanel } from './helpers/sidePanel'
 
 /**
- * Free / unavailable time on the appointments calendar: created from the "new" dialog's
+ * Free / unavailable time on the appointments calendar: created from the side panel's
  * "Free time" tab, once or repeating; a repeating one is edited or deleted for this event, this
  * and following, or all. The API is a small fake in the browser (it expands series with the
  * shared repeat rule); the clock is fixed to Tue 2026-12-22, so the week is Sun 20 – Sat 26.
@@ -98,7 +99,7 @@ async function mockApi(page: Page, initial: CalendarBlock[] = []) {
 
 async function openCalendar(page: Page) {
   await page.clock.setFixedTime(NOW)
-  await page.goto('/clinic/appointments')
+  await page.goto('/clinic/appointments/d1')
   await expect(page.getByText('December 2026')).toBeVisible()
 }
 
@@ -128,19 +129,16 @@ const blockEvents = (page: Page, title: string) =>
   calendar(page).getByRole('button').filter({ hasText: title })
 
 test.describe('calendar: free time blocks', () => {
-  test('adds repeating free time from the new dialog (every work day)', async ({ page }) => {
+  test('adds repeating free time from the new entry panel (every work day)', async ({ page }) => {
     const { sent } = await mockApi(page)
     await openCalendar(page)
 
     await page.getByRole('button', { name: 'New appointment' }).click()
-    const dialog = page.getByRole('dialog')
+    const dialog = sidePanel(page)
+    await openSection(dialog, 'Time and doctor')
     await dialog.getByLabel('Start').fill('13:00')
     await dialog.getByLabel('End').fill('14:00')
-    // The switch leaves room for the window's close button.
-    const tabs = await dialog.getByRole('tablist').boundingBox()
-    const close = await dialog.getByRole('button', { name: 'Close' }).boundingBox()
-    expect(tabs!.x + tabs!.width).toBeLessThanOrEqual(close!.x)
-    // Switching swaps the form in the same window (no close + reopen), keeping the typed times.
+    // Switching swaps the form in the same panel (no close + reopen), keeping the typed times.
     const before = await dialog.elementHandle()
     await dialog.getByRole('tab', { name: 'Free time' }).click()
     await expect(dialog.getByRole('heading', { name: 'New free time' })).toBeVisible()
@@ -179,7 +177,7 @@ test.describe('calendar: free time blocks', () => {
     await openCalendar(page)
 
     await page.getByRole('button', { name: 'New appointment' }).click()
-    const dialog = page.getByRole('dialog')
+    const dialog = sidePanel(page)
     await dialog.getByRole('tab', { name: 'Free time' }).click()
     await dialog.locator('#block-kind').click()
     await page.getByRole('option', { name: 'Unavailable' }).click()
@@ -224,7 +222,7 @@ test.describe('calendar: free time blocks', () => {
 
     // Wednesday's occurrence (the 4th day of the week shown).
     await blockEvents(page, 'Lunch break').nth(3).click()
-    const dialog = page.getByRole('dialog')
+    const dialog = sidePanel(page)
     await expect(dialog.getByRole('heading', { name: 'Edit free time' })).toBeVisible()
     // No "appointment / free time" switch when editing.
     await expect(dialog.getByRole('tab')).toHaveCount(0)
@@ -308,17 +306,21 @@ test.describe('calendar: free time blocks', () => {
     })
   })
 
-  test('the free time dialog in Arabic', async ({ page }) => {
+  test('the free time panel in Arabic, still on the right', async ({ page }) => {
     await page.addInitScript(() =>
       localStorage.setItem('clinic-locale', JSON.stringify({ state: { clinicLocale: 'ar' } })),
     )
     await mockApi(page)
     await page.clock.setFixedTime(NOW)
-    await page.goto('/clinic/appointments')
+    await page.goto('/clinic/appointments/d1')
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
 
     await page.getByRole('button', { name: 'موعد جديد' }).click()
-    const dialog = page.getByRole('dialog')
+    const dialog = sidePanel(page, 'تفاصيل التقويم')
+    // The clinic keeps the panel on the physical right in Arabic too, beside the calendar.
+    const panelBox = (await dialog.boundingBox())!
+    const calBox = (await calendar(page).boundingBox())!
+    expect(panelBox.x).toBeGreaterThanOrEqual(calBox.x + calBox.width - 1)
     await dialog.getByRole('tab', { name: 'وقت فراغ' }).click()
     await expect(dialog.getByRole('heading', { name: 'وقت فراغ جديد' })).toBeVisible()
     await dialog.locator('#block-repeat').click()

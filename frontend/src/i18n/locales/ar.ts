@@ -23,6 +23,10 @@ export const ar: Messages = {
     newestFirst: 'الأحدث أولًا',
     oldestFirst: 'الأقدم أولًا',
     open: 'فتح',
+    back: 'رجوع',
+    discard: 'تجاهل التغييرات',
+    discardTitle: 'تجاهل التغييرات غير المحفوظة؟',
+    discardDescription: 'لم تُحفظ تعديلاتك بعد، وستضيع إذا تابعت.',
   },
   feedback: {
     couldNotLoad: 'تعذّر التحميل',
@@ -590,6 +594,29 @@ export const ar: Messages = {
     editAppointment: 'تعديل الموعد',
     createDescription: 'اختر المريض والطبيب لهذا الوقت.',
     editDescription: 'عدّل التفاصيل أو احذف الموعد.',
+    summary: '{date} · ⁦{start}–{end}⁩ · {doctor}',
+    rail: {
+      sectionsNav: 'أقسام الموعد',
+      label: 'تفاصيل التقويم',
+      emptyTitle: 'تفاصيل الموعد',
+      emptyHint: 'اختر موعدًا أو وقت فراغ أو خانة فارغة في التقويم لعرضها هنا.',
+    },
+    doctorsPage: {
+      title: 'الأطباء',
+      description: 'اختر طبيبًا لفتح تقويمه.',
+      thisWeek: 'مواعيد هذا الأسبوع: {count}',
+      scheduleFor: 'موعد جديد لـ {name}: اختر الطبيب.',
+      back: 'العودة إلى الأطباء',
+    },
+    doctorsPanel: {
+      count: 'المواعيد المعروضة: {count}',
+      inView: 'المواعيد المعروضة',
+      none: 'لا مواعيد لهذا الطبيب في هذه التواريخ.',
+    },
+    sections: {
+      patient: 'المريض',
+      schedule: 'الوقت والطبيب',
+    },
     patient: 'المريض',
     newPatient: 'مريض جديد',
     pickExistingPatient: 'اختيار مريض موجود',
@@ -710,6 +737,11 @@ export const ar: Messages = {
     scopeThisNote: 'إعدادات التكرار تُطبَّق على الأحداث التالية أو على كل الأحداث.',
     skipMonthsNote: 'الأشهر التي ليس فيها اليوم {day} تُتخطّى.',
     leapYearsNote: 'يتكرّر في السنوات الكبيسة فقط (29 شباط).',
+    sections: {
+      details: 'التفاصيل',
+      time: 'الوقت',
+      repeat: 'التكرار',
+    },
     errors: {
       chooseDays: 'اختر يومًا واحدًا على الأقل',
       endBeforeStart: 'يجب أن يكون تاريخ الانتهاء في التاريخ نفسه أو بعده',

@@ -22,7 +22,12 @@ import type { WorkCategory } from '@/services/workCategories'
 import { MAX_WORK_ITEMS } from '@/services/works'
 
 import { formatPrice } from '../settings/price'
-import { TeethDialog, type TeethDialogState } from '../teeth/TeethDialog'
+import {
+  TeethDialog,
+  type TeethDialogState,
+  type TeethRequest,
+  type TeethValue,
+} from '../teeth/TeethDialog'
 import { DEFAULT_TOOTH_COLOR } from '../teeth/toothColors'
 import { ToothIcon } from '../teeth/ToothIcon'
 import { teethList } from '../teeth/toothNames'
@@ -43,6 +48,11 @@ type WorkItemsFieldProps = {
   /** The record's patient: a new item's chart starts from their age. */
   patientId?: string | null
   error?: string
+  /**
+   * Opens a row's tooth chart in the host (e.g. a side-panel step) instead of this field's own
+   * dialog.
+   */
+  onPickTeeth?: (request: TeethRequest) => void
 }
 
 /**
@@ -57,6 +67,7 @@ export function WorkItemsField({
   categories,
   patientId,
   error,
+  onPickTeeth,
 }: WorkItemsFieldProps) {
   const { t, intl } = useI18n()
   const money = (n: number) => formatPrice(n, intl)
@@ -90,18 +101,27 @@ export function WorkItemsField({
     (c) => c.isActive || value.some((d) => d.workCategoryId === c.id),
   )
 
-  const teethDraft = value.find((d) => d.key === teethFor)
-  const teethCategory = teethDraft ? categoryOf(teethDraft.workCategoryId) : undefined
-  const teethState: TeethDialogState =
-    teethDraft && teethCategory
-      ? {
-          categoryName: teethCategory.name,
-          chartType: teethDraft.chartType ?? defaultChart,
-          teeth: teethDraft.teeth,
-          color: DEFAULT_TOOTH_COLOR,
-          hasSavedTeeth: (savedTeethOf(teethDraft)?.length ?? 0) > 0,
-        }
-      : null
+  function teethStateOf(draft: ItemDraft | undefined): TeethDialogState {
+    const category = draft ? categoryOf(draft.workCategoryId) : undefined
+    if (!draft || !category) return null
+    return {
+      categoryName: category.name,
+      chartType: draft.chartType ?? defaultChart,
+      teeth: draft.teeth,
+      color: DEFAULT_TOOTH_COLOR,
+      hasSavedTeeth: (savedTeethOf(draft)?.length ?? 0) > 0,
+    }
+  }
+
+  function saveTeeth(key: string, { chartType, teeth }: TeethValue) {
+    update(key, { teeth, chartType: teeth.length > 0 ? chartType : null })
+  }
+
+  function openTeeth(draft: ItemDraft) {
+    const state = teethStateOf(draft)
+    if (onPickTeeth && state) onPickTeeth({ state, onSave: (v) => saveTeeth(draft.key, v) })
+    else setTeethFor(draft.key)
+  }
 
   return (
     <fieldset
@@ -193,7 +213,7 @@ export function WorkItemsField({
                       aria-label={t('teeth.open', { name })}
                       title={t('teeth.open', { name })}
                       data-testid={`${rowId}-teeth`}
-                      onClick={() => setTeethFor(draft.key)}
+                      onClick={() => openTeeth(draft)}
                     >
                       <ToothIcon aria-hidden />
                       {draft.teeth.length > 0 ? (
@@ -289,12 +309,10 @@ export function WorkItemsField({
       <FieldError>{error}</FieldError>
 
       <TeethDialog
-        state={teethState}
+        state={teethStateOf(value.find((d) => d.key === teethFor))}
         onClose={() => setTeethFor(null)}
-        onSave={({ chartType, teeth }) => {
-          if (teethDraft) {
-            update(teethDraft.key, { teeth, chartType: teeth.length > 0 ? chartType : null })
-          }
+        onSave={(v) => {
+          if (teethFor) saveTeeth(teethFor, v)
           setTeethFor(null)
         }}
       />

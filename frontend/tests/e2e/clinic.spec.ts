@@ -7,8 +7,9 @@ test.describe('clinic: public area', () => {
 
     await page.getByRole('link', { name: 'Enter clinic' }).click()
 
+    // Appointments starts with the doctors; each opens their own calendar.
     await expect(page).toHaveURL(/\/clinic\/appointments$/)
-    await expect(page.getByRole('heading', { name: 'Appointments' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Doctors' })).toBeVisible()
   })
 
   test('the bottom navbar has Appointments, Patients, Accounting, Analytics and Settings', async ({

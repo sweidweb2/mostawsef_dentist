@@ -214,3 +214,20 @@
 :lang(ar) [class*='tracking-'] {
   letter-spacing: normal;
 }
+
+/* Side panel "inline" fields (a saved record, e.g. an appointment): they read like text and show
+   their frame on hover or focus, so the details are edited in place. Unlayered so it beats the
+   inputs' own utilities; invalid and disabled fields keep their normal look. */
+.inline-fields
+  :is([data-slot='input'], [data-slot='textarea'], [data-slot='select-trigger']):not(
+    :hover,
+    :focus,
+    :focus-visible,
+    [aria-invalid='true'],
+    :disabled,
+    [data-disabled]
+  ) {
+  border-color: transparent;
+  background-color: transparent;
+  box-shadow: none;
+}

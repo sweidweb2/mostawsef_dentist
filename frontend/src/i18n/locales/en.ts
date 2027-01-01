@@ -24,6 +24,10 @@ export const en = {
     newestFirst: 'Newest first',
     oldestFirst: 'Oldest first',
     open: 'Open',
+    back: 'Back',
+    discard: 'Discard changes',
+    discardTitle: 'Discard unsaved changes?',
+    discardDescription: 'Your edits are not saved yet. They will be lost if you go on.',
   },
   feedback: {
     couldNotLoad: 'Could not load',
@@ -599,6 +603,30 @@ export const en = {
     editAppointment: 'Edit appointment',
     createDescription: 'Pick the patient and doctor for this time.',
     editDescription: 'Change the details, or delete the appointment.',
+    summary: '{date} · {start}–{end} · {doctor}',
+    rail: {
+      sectionsNav: 'Appointment sections',
+      label: 'Calendar details',
+      emptyTitle: 'Appointment details',
+      emptyHint:
+        'Select an appointment, free time or an empty slot on the calendar to see it here.',
+    },
+    doctorsPage: {
+      title: 'Doctors',
+      description: 'Choose a doctor to open their calendar.',
+      thisWeek: 'Appointments this week: {count}',
+      scheduleFor: 'New appointment for {name}: choose the doctor.',
+      back: 'Back to doctors',
+    },
+    doctorsPanel: {
+      count: 'Appointments in view: {count}',
+      inView: 'Appointments in view',
+      none: 'No appointments for this doctor in these dates.',
+    },
+    sections: {
+      patient: 'Patient',
+      schedule: 'Time and doctor',
+    },
     patient: 'Patient',
     newPatient: 'New patient',
     pickExistingPatient: 'Pick an existing patient',
@@ -719,6 +747,11 @@ export const en = {
     scopeThisNote: 'Repeat settings apply to the following or all events.',
     skipMonthsNote: 'Months without a day {day} are skipped.',
     leapYearsNote: 'Repeats in leap years only (29 February).',
+    sections: {
+      details: 'Details',
+      time: 'Time',
+      repeat: 'Repetition',
+    },
     errors: {
       chooseDays: 'Choose at least one day',
       endBeforeStart: 'The end date must be on or after the date',

@@ -9,6 +9,7 @@ import { queryKeys } from '@/lib/query'
 import { removeAppointmentWork, visitRefusal } from '@/services/visits'
 import type { Work } from '@/services/works'
 
+import { SidePanelSection } from '../components/SidePanel'
 import { formatPrice } from '../settings/price'
 import { BalanceBadge } from '../works/BalanceBadge'
 import { workTitle } from '../works/workItems'
@@ -18,18 +19,24 @@ type AppointmentWorksProps = {
   appointment: CalendarAppointment
   works: Work[]
   isLoading: boolean
-  /** The "Add work" panel is open beside the form. */
+  /** The "Add work" step is open. */
   isAdding: boolean
   onAdd: () => void
+  /** Its section is the one the panel shows. */
+  active: boolean
+  /** The section's id (the section nav points at it). */
+  panelId: string
 }
 
-/** The works done in this appointment, each removable; "Add work" opens the side panel. */
+/** The works done in this appointment, each removable; "Add work" opens its own panel step. */
 export function AppointmentWorks({
   appointment,
   works,
   isLoading,
   isAdding,
   onAdd,
+  active,
+  panelId,
 }: AppointmentWorksProps) {
   const { t, intl, toastError } = useI18n()
   const queryClient = useQueryClient()
@@ -49,11 +56,11 @@ export function AppointmentWorks({
   }
 
   return (
-    <section aria-labelledby="appointment-works-title" className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-2">
-        <h3 id="appointment-works-title" className="text-sm font-medium">
-          {t('appointments.works.title')}
-        </h3>
+    <SidePanelSection
+      id={panelId}
+      active={active}
+      title={t('appointments.works.title')}
+      actions={
         <Button
           type="button"
           variant="outline"
@@ -64,8 +71,8 @@ export function AppointmentWorks({
           <Plus aria-hidden />
           {t('appointments.works.add')}
         </Button>
-      </div>
-
+      }
+    >
       {isLoading ? (
         <Skeleton className="h-10 w-full" />
       ) : works.length === 0 ? (
@@ -104,6 +111,6 @@ export function AppointmentWorks({
             : t('appointments.works.limit')}
         </p>
       ) : null}
-    </section>
+    </SidePanelSection>
   )
 }

@@ -3,6 +3,7 @@ import { expect, type Locator, type Page, type Route, test } from '@playwright/t
 import { resolveStatus } from '../../src/features/clinic/appointments/status'
 import type { Appointment, AppointmentStatus } from '../../src/services/appointments'
 import { birthDatePicker, pickBirthDate } from './helpers/birthDate'
+import { emptySidePanel, openSection, sidePanel } from './helpers/sidePanel'
 
 /**
  * Appointments calendar (clinic, public): create / edit / drag / resize / delete, all optimistic.
@@ -188,9 +189,10 @@ async function mockAppointmentsApi(
   }
 }
 
-async function openCalendar(page: Page) {
+/** Opens one doctor's calendar (the appointments page lists the doctors first). */
+async function openCalendar(page: Page, doctorId = 'd1') {
   await page.clock.setFixedTime(NOW)
-  await page.goto('/clinic/appointments')
+  await page.goto(`/clinic/appointments/${doctorId}`)
   await expect(page.getByText('December 2026')).toBeVisible()
 }
 
@@ -236,13 +238,14 @@ async function drag(page: Page, from: { x: number; y: number }, dx: number, dy: 
   await page.mouse.up()
 }
 
-async function statusInDialog(page: Page, title: string) {
+async function statusInPanel(page: Page, title: string) {
   await eventBlock(page, title).click()
-  const dialog = page.getByRole('dialog')
-  await expect(dialog.getByRole('heading', { name: 'Edit appointment' })).toBeVisible()
-  const value = await dialog.locator('#appointment-status').innerText()
-  await dialog.getByRole('button', { name: 'Cancel' }).click()
-  await expect(dialog).toBeHidden()
+  const panel = sidePanel(page)
+  await expect(panel.getByRole('heading', { name: title.split(' · ')[0] })).toBeVisible()
+  await openSection(panel, 'Time and doctor')
+  const value = await panel.locator('#appointment-status').innerText()
+  await panel.getByRole('button', { name: 'Close' }).click()
+  await expect(panel).toBeHidden()
   return value.trim()
 }
 
@@ -265,11 +268,13 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
     await openCalendar(page)
 
     await expect(eventBlock(page, 'Ahmad Saleh · Dr. Rami')).toBeVisible()
-    await expect(eventBlock(page, 'Maya Nassar · Dr. Lina')).toBeVisible()
+    // Only this doctor's calendar.
+    await expect(eventBlock(page, 'Maya Nassar · Dr. Lina')).toBeHidden()
     // No page title / legend above the calendar; the add button lives in its toolbar.
     await expect(page.getByRole('list', { name: 'Status colors' })).toHaveCount(0)
     const cal = page.getByTestId('appointments-calendar')
     await expect(cal.getByRole('button', { name: 'New appointment' })).toBeVisible()
+    await expect(cal.getByRole('button', { name: 'Back to doctors' })).toBeVisible()
     // The calendar reaches down to the bottom bar.
     const calBox = (await cal.boundingBox())!
     const navBox = (await page.getByRole('navigation', { name: 'Clinic' }).boundingBox())!
@@ -279,20 +284,23 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
 
   test('creating shows the appointment before the server answers', async ({ page }) => {
     const api = await mockAppointmentsApi(page, [])
-    await openCalendar(page)
+    await openCalendar(page, 'd2')
     api.hold()
 
     await page.getByRole('button', { name: 'New appointment' }).click()
-    const dialog = page.getByRole('dialog')
+    const dialog = sidePanel(page)
     // The patient list is a filter: nothing is listed until something is typed.
     await expect(dialog.getByRole('list', { name: 'Patients' })).toHaveCount(0)
     await dialog.getByPlaceholder('Search name, file no. or phone').fill('maya')
     await dialog.getByRole('button', { name: /Maya Nassar/ }).click()
-    await dialog.locator('#appointment-doctor').click()
-    await page.getByRole('option', { name: 'Dr. Lina' }).click()
+    // The calendar's doctor is chosen already.
+    // "Time and doctor" starts folded: the slot came from the calendar.
+    await openSection(dialog, 'Time and doctor')
+    await expect(dialog.locator('#appointment-doctor')).toContainText('Dr. Lina')
     await dialog.getByLabel('Date', { exact: true }).fill('2026-12-24')
     await dialog.getByLabel('Start').fill('11:00')
     await dialog.getByLabel('End').fill('11:45')
+    await openSection(dialog, 'Notes')
     await dialog.getByLabel('Notes').fill('First visit')
     await dialog.getByRole('button', { name: 'Create' }).click()
 
@@ -318,7 +326,7 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
     await openCalendar(page)
 
     await page.getByRole('button', { name: 'New appointment' }).click()
-    const dialog = page.getByRole('dialog')
+    const dialog = sidePanel(page)
     await dialog.getByRole('button', { name: 'Add a new patient' }).click()
     await dialog.getByLabel('Full name').fill('Karim Fares')
     await dialog.getByLabel('File no.').fill('F-0042')
@@ -336,8 +344,10 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
     await expect(dialog.getByLabel('Date of birth')).toContainText('May 17th, 1990')
     await dialog.locator('#new-patient-blood').click()
     await page.getByRole('option', { name: 'O+' }).click()
-    await dialog.locator('#appointment-doctor').click()
-    await page.getByRole('option', { name: 'Dr. Rami' }).click()
+    // The calendar's doctor, fixed: an appointment here is always theirs.
+    await openSection(dialog, 'Time and doctor')
+    await expect(dialog.locator('#appointment-doctor')).toContainText('Dr. Rami')
+    await expect(dialog.locator('#appointment-doctor')).toBeDisabled()
     await dialog.getByLabel('Date', { exact: true }).fill('2026-12-24')
     await dialog.getByLabel('Start').fill('10:00')
     await dialog.getByLabel('End').fill('10:30')
@@ -361,7 +371,7 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
     await openCalendar(page)
 
     await page.getByRole('button', { name: 'New appointment' }).click()
-    const dialog = page.getByRole('dialog')
+    const dialog = sidePanel(page)
     await dialog.getByRole('button', { name: 'Add a new patient' }).click()
     await dialog.getByRole('button', { name: 'Create' }).click()
 
@@ -386,7 +396,6 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
       seedAppointment({
         id: 'a2',
         patientId: 'p2',
-        doctorId: 'd2',
         date: '2026-12-21',
         startTime: '13:00',
         endTime: '14:00',
@@ -400,7 +409,7 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
     const pending = await centerOf(eventBlock(page, 'Ahmad Saleh · Dr. Rami'))
     await drag(page, pending, await dayOffset(page, 'Wed', 'Mon'), 0)
     await expect.poll(() => api.patches.length).toBe(0) // held
-    expect(await statusInDialog(page, 'Ahmad Saleh · Dr. Rami')).toBe('Completed')
+    expect(await statusInPanel(page, 'Ahmad Saleh · Dr. Rami')).toBe('Completed')
 
     api.release()
     await expect.poll(() => api.patches.length).toBe(1)
@@ -411,7 +420,7 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
     await expect.poll(() => api.rows.get('a1')?.status).toBe('COMPLETED')
 
     // A missed visit moved within the past keeps its status.
-    const missed = await centerOf(eventBlock(page, 'Maya Nassar · Dr. Lina'))
+    const missed = await centerOf(eventBlock(page, 'Maya Nassar · Dr. Rami'))
     await drag(page, missed, await dayOffset(page, 'Mon', 'Sun'), 0)
     await expect.poll(() => api.rows.get('a2')?.date).toBe('2026-12-20')
     expect(api.rows.get('a2')?.status).toBe('MISSED')
@@ -428,7 +437,7 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
 
     await expect.poll(() => api.rows.get('a1')?.date).toBe('2026-12-25')
     expect(api.rows.get('a1')?.status).toBe('PENDING')
-    expect(await statusInDialog(page, 'Ahmad Saleh · Dr. Rami')).toBe('Pending')
+    expect(await statusInPanel(page, 'Ahmad Saleh · Dr. Rami')).toBe('Pending')
   })
 
   test('resizing changes the end time', async ({ page }) => {
@@ -473,6 +482,7 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
       )
     expect(await color('Ahmad Saleh · Dr. Rami')).toBe('#2563eb')
     expect(await color('Maya Nassar · Dr. Rami')).toBe('#16a34a')
+    await openCalendar(page, 'd2')
     expect(await color('Ahmad Saleh · Dr. Lina')).toBe('#dc2626')
     expect(await color('Maya Nassar · Dr. Lina')).toBe('#6b7280')
   })
@@ -500,7 +510,7 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
       [seedAppointment({ id: 'a1', doctorId: 'd2', date: '2026-12-21', status: 'COMPLETED' })],
       ['d2'],
     )
-    await openCalendar(page)
+    await openCalendar(page, 'd2')
 
     // Mon 21 → Fri 25 (not started yet): refused, and the block goes back.
     const before = await centerOf(eventBlock(page, 'Ahmad Saleh · Dr. Lina'))
@@ -517,25 +527,271 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
     expect(api.rows.get('a1')?.status).toBe('COMPLETED')
   })
 
-  test('editing and deleting from the dialog', async ({ page }) => {
+  test('editing in place and deleting from the side panel', async ({ page }) => {
     const api = await mockAppointmentsApi(page, [seedAppointment({ id: 'a1' })])
     await openCalendar(page)
 
     await eventBlock(page, 'Ahmad Saleh · Dr. Rami').click()
-    const dialog = page.getByRole('dialog')
+    const dialog = sidePanel(page)
+    // Nothing to undo yet: Cancel waits for an edit.
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    await openSection(dialog, 'Time and doctor')
     await dialog.locator('#appointment-status').click()
     await page.getByRole('option', { name: 'Cancelled' }).click()
+    await openSection(dialog, 'Notes')
     await dialog.getByLabel('Notes').fill('Patient called')
     await dialog.getByRole('button', { name: 'Save' }).click()
 
     await expect.poll(() => api.rows.get('a1')?.status).toBe('CANCELLED')
     expect(api.rows.get('a1')?.notes).toBe('Patient called')
+    // Saving keeps the panel on the appointment, showing what was saved.
+    await expect(dialog.getByTestId('appointment-status-badge')).toHaveText('Cancelled')
+    await expect(dialog.getByLabel('Notes')).toHaveValue('Patient called')
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled()
 
-    await eventBlock(page, 'Ahmad Saleh · Dr. Rami').click()
+    // Cancel puts an unsaved edit back.
+    await dialog.getByLabel('Notes').fill('Typo')
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog.getByLabel('Notes')).toHaveValue('Patient called')
+
     await dialog.getByRole('button', { name: 'Delete' }).click()
     await dialog.getByRole('button', { name: 'Confirm delete' }).click()
 
     await expect(eventBlock(page, 'Ahmad Saleh · Dr. Rami')).toBeHidden()
+    await expect(dialog).toBeHidden()
     await expect.poll(() => api.rows.size).toBe(0)
+  })
+
+  test('the side panel sits beside the calendar; switching asks before dropping edits', async ({
+    page,
+  }) => {
+    await mockAppointmentsApi(page, [
+      seedAppointment({ id: 'a1' }),
+      seedAppointment({
+        id: 'a2',
+        patientId: 'p2',
+        date: '2026-12-21',
+        startTime: '13:00',
+        endTime: '13:30',
+      }),
+    ])
+    await openCalendar(page)
+    const cal = page.getByTestId('appointments-calendar')
+
+    // Nothing chosen yet: the panel is already there, listing the doctor's appointments.
+    const empty = emptySidePanel(page)
+    await expect(empty.getByRole('heading', { name: 'Dr. Rami' })).toBeVisible()
+    await expect(
+      empty.getByRole('list', { name: 'Appointments in view' }).getByRole('button'),
+    ).toHaveCount(2)
+    await expect(empty.getByRole('button', { name: 'Close' })).toHaveCount(0)
+    const calWidth = (await cal.boundingBox())!.width
+
+    await eventBlock(page, 'Ahmad Saleh · Dr. Rami').click()
+    const panel = sidePanel(page)
+    await expect(panel.getByRole('heading', { name: 'Ahmad Saleh' })).toBeVisible()
+    // One section at a time, picked in the panel's icon bar: the patient first.
+    await expect(panel.getByRole('tab', { name: 'Time and doctor' })).toBeVisible()
+    await expect(panel.getByRole('tab', { name: 'Patient' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await expect(panel.getByLabel('Notes')).toBeHidden()
+    await expect(empty).toHaveCount(0)
+    // No dialog or backdrop; the panel fills the same column, right of the calendar.
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    const calBox = (await cal.boundingBox())!
+    const panelBox = (await panel.boundingBox())!
+    expect(Math.abs(calBox.width - calWidth)).toBeLessThan(2)
+    expect(panelBox.x).toBeGreaterThanOrEqual(calBox.x + calBox.width - 1)
+    expect(Math.abs(panelBox.height - calBox.height)).toBeLessThan(2)
+    expect(panelBox.width).toBeLessThanOrEqual(36 * 16)
+
+    // Another appointment swaps the content; the panel stays open.
+    await eventBlock(page, 'Maya Nassar · Dr. Rami').click()
+    await expect(panel.getByRole('heading', { name: 'Maya Nassar' })).toBeVisible()
+
+    // The icon bar shows one section and hides the others.
+    await panel.getByRole('tab', { name: 'Notes' }).click()
+    await expect(panel.getByLabel('Notes')).toBeVisible()
+    await expect(panel.getByRole('heading', { name: 'Time and doctor' })).toBeHidden()
+
+    // Unsaved edits: asked before switching; Cancel keeps them.
+    await panel.getByLabel('Notes').fill('Call back')
+    await eventBlock(page, 'Ahmad Saleh · Dr. Rami').click()
+    const confirm = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' })
+    await confirm.getByRole('button', { name: 'Cancel' }).click()
+    await expect(panel.getByRole('heading', { name: 'Maya Nassar' })).toBeVisible()
+    await expect(panel.getByLabel('Notes')).toHaveValue('Call back')
+
+    // Closing asks too; discarding shows the doctor's appointments again.
+    await panel.getByRole('button', { name: 'Close' }).click()
+    await confirm.getByRole('button', { name: 'Discard changes' }).click()
+    await expect(panel).toBeHidden()
+    await expect(empty.getByRole('heading', { name: 'Dr. Rami' })).toBeVisible()
+  })
+
+  test("the doctors page opens a doctor's calendar; its back button returns", async ({ page }) => {
+    const api = await mockAppointmentsApi(page, [
+      seedAppointment({ id: 'a1' }),
+      seedAppointment({
+        id: 'a2',
+        patientId: 'p2',
+        doctorId: 'd2',
+        date: '2026-12-21',
+        startTime: '13:00',
+        endTime: '13:30',
+      }),
+    ])
+    await page.clock.setFixedTime(NOW)
+    await page.goto('/clinic/appointments')
+    // A card per doctor, with this week's appointment count; no calendar yet.
+    await expect(page.getByRole('heading', { level: 1, name: 'Doctors' })).toBeVisible()
+    const doctors = page.getByRole('list', { name: 'Doctors' })
+    const lina = doctors.getByRole('button', { name: /Dr\. Lina/ })
+    await expect(lina).toContainText('Appointments this week: 1')
+    await expect(page.getByTestId('appointments-calendar')).toHaveCount(0)
+
+    await lina.click()
+    await expect(page).toHaveURL(/\/clinic\/appointments\/d2$/)
+    await expect(eventBlock(page, 'Maya Nassar · Dr. Lina')).toBeVisible()
+    await expect(eventBlock(page, 'Ahmad Saleh · Dr. Rami')).toBeHidden()
+    // The panel shows the doctor's appointments on screen (no doctor switch), each opening it.
+    const empty = emptySidePanel(page)
+    await expect(empty.getByRole('heading', { name: 'Dr. Lina' })).toBeVisible()
+    await expect(empty.getByRole('combobox')).toHaveCount(0)
+    const list = empty.getByRole('list', { name: 'Appointments in view' })
+    await expect(list.getByRole('button')).toHaveCount(1)
+
+    // A reload keeps the doctor; a new appointment starts with them.
+    await page.reload()
+    await expect(eventBlock(page, 'Maya Nassar · Dr. Lina')).toBeVisible()
+    await page.getByRole('button', { name: 'New appointment' }).click()
+    await expect(sidePanel(page).locator('#appointment-doctor')).toContainText('Dr. Lina')
+    await sidePanel(page).getByRole('button', { name: 'Close' }).click()
+
+    await list.getByRole('button').click()
+    await expect(sidePanel(page).getByRole('heading', { name: 'Maya Nassar' })).toBeVisible()
+    await sidePanel(page).getByRole('button', { name: 'Close' }).click()
+
+    // The back button in the calendar's header returns to the doctors.
+    await page.getByRole('button', { name: 'Back to doctors' }).click()
+    await expect(page).toHaveURL(/\/clinic\/appointments$/)
+    await expect(doctors.getByRole('button', { name: /Dr\. Rami/ })).toBeVisible()
+    expect(api.rows.size).toBe(2)
+  })
+
+  test('the slot being created shows as a pastel draft that follows the typed times', async ({
+    page,
+  }) => {
+    await mockAppointmentsApi(page, [])
+    await openCalendar(page)
+    const draft = page.getByTestId('appointments-calendar').locator('.calendar-draft')
+    await expect(draft).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'New appointment' }).click()
+    const panel = sidePanel(page)
+    await expect(draft).toHaveCount(1)
+    await expect(draft).toContainText('New appointment')
+
+    // It moves with the times typed in the panel; half-typed times draw nothing meanwhile.
+    await openSection(panel, 'Time and doctor')
+    await panel.getByLabel('Start').fill('14:00')
+    await panel.getByLabel('End').fill('15:30')
+    await expect(draft).toContainText('2:00')
+    await expect(draft).toContainText('3:30')
+
+    // Switching to free time keeps it, under that name.
+    await panel.getByRole('tab', { name: 'Free time' }).click()
+    await expect(draft).toContainText('New free time')
+    await expect(draft).toContainText('3:30')
+
+    // Closing the panel drops it.
+    await panel.getByRole('button', { name: 'Close' }).click()
+    await expect(panel).toBeHidden()
+    await expect(draft).toHaveCount(0)
+  })
+
+  test('Escape from anywhere lets go of the selection, asking first about unsaved edits', async ({
+    page,
+  }) => {
+    await mockAppointmentsApi(page, [seedAppointment({ id: 'a1' })])
+    await openCalendar(page)
+    const panel = sidePanel(page)
+
+    // A new slot, with focus still on the calendar's + button: Escape drops it.
+    await page.getByRole('button', { name: 'New appointment' }).click()
+    await expect(panel).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(panel).toBeHidden()
+    await expect(page.getByTestId('appointments-calendar').locator('.calendar-draft')).toHaveCount(
+      0,
+    )
+
+    // A selected appointment with unsaved notes: Escape asks; Cancel keeps it, Discard lets go.
+    await eventBlock(page, 'Ahmad Saleh · Dr. Rami').click()
+    await openSection(panel, 'Notes')
+    await panel.getByLabel('Notes').fill('Call back')
+    await page.getByTestId('appointments-calendar').getByText('December 2026').click()
+    await page.keyboard.press('Escape')
+    const confirm = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' })
+    await confirm.getByRole('button', { name: 'Cancel' }).click()
+    await expect(panel.getByLabel('Notes')).toHaveValue('Call back')
+    await page.getByTestId('appointments-calendar').getByText('December 2026').click()
+    await page.keyboard.press('Escape')
+    await confirm.getByRole('button', { name: 'Discard changes' }).click()
+    await expect(panel).toBeHidden()
+  })
+
+  test('on a phone the side panel is a full-width sheet', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 })
+    await mockAppointmentsApi(page, [])
+    await openCalendar(page)
+    // No empty panel on a phone: the calendar has the whole width until something is chosen.
+    await expect(emptySidePanel(page)).toBeHidden()
+
+    await page.getByRole('button', { name: 'New appointment' }).click()
+    const panel = sidePanel(page)
+    await expect(panel.getByRole('heading', { name: 'New appointment' })).toBeVisible()
+    const box = (await panel.boundingBox())!
+    expect(box.x).toBeLessThan(1)
+    expect(box.width).toBeGreaterThan(389)
+    await panel.getByRole('button', { name: 'Close' }).click()
+    await expect(panel).toBeHidden()
+  })
+
+  test('Appointments reopens where it was left: the last calendar, or the doctors list', async ({
+    page,
+  }) => {
+    await mockAppointmentsApi(page, [])
+    await openCalendar(page, 'd2')
+    await expect(emptySidePanel(page).getByRole('heading', { name: 'Dr. Lina' })).toBeVisible()
+    const nav = page.getByRole('navigation', { name: 'Clinic' })
+    const goBackViaNav = async () => {
+      await nav.getByRole('link', { name: 'Settings' }).click()
+      await expect(page).toHaveURL(/\/clinic\/settings/)
+      await nav.getByRole('link', { name: 'Appointments' }).click()
+    }
+
+    // Another page and back: the same doctor's calendar, no stop on the doctors list.
+    await goBackViaNav()
+    await expect(page).toHaveURL(/\/clinic\/appointments\/d2$/)
+    await expect(page.getByText('December 2026')).toBeVisible()
+    // Also after a reload of the clinic home (kept for the tab).
+    await page.goto('/clinic')
+    await expect(page).toHaveURL(/\/clinic\/appointments\/d2$/)
+
+    // Back on the doctors list: Appointments opens the list again.
+    await page.getByRole('button', { name: 'Back to doctors' }).click()
+    await expect(page).toHaveURL(/\/clinic\/appointments$/)
+    await goBackViaNav()
+    await expect(page).toHaveURL(/\/clinic\/appointments$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Doctors' })).toBeVisible()
+
+    // A doctor the API doesn't list is never remembered.
+    await page.goto('/clinic/appointments/unknown-doctor')
+    await expect(page.getByText('December 2026')).toBeVisible()
+    await goBackViaNav()
+    await expect(page).toHaveURL(/\/clinic\/appointments$/)
   })
 })

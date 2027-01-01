@@ -28,9 +28,17 @@ import type { Appointment } from '@/services/appointments'
 import { addAppointmentWork, type CreateVisitInput } from '@/services/visits'
 import { listWorks, maxPaymentAmount, type Work } from '@/services/works'
 
+import {
+  SidePanelBody,
+  SidePanelFooter,
+  SidePanelHeader,
+  SidePanelStep,
+} from '../components/SidePanel'
+import { useUnsavedChanges } from '../components/useUnsavedChanges'
 import { formatTimestampDay } from '../patients/format'
 import { formatPrice, parsePrice } from '../settings/price'
 import { useWorkCategories } from '../settings/useWorkCategories'
+import { TeethPanelStep, type TeethRequest } from '../teeth/TeethDialog'
 import { useWorkCache } from '../works/useWorkCache'
 import { draftsTotal, emptyItem, type ItemDraft, parseItems, workTitle } from '../works/workItems'
 import { WorkItemsField } from '../works/WorkItemsField'
@@ -83,17 +91,21 @@ type AppointmentWorkPanelProps = {
   appointment: Appointment
   /** Works already in the appointment (left out of the picker). */
   linkedIds: string[]
+  /** Back to the appointment (Cancel, back, or once the work is added). */
+  onBack: () => void
+  /** Closes the whole side panel. */
   onClose: () => void
 }
 
 /**
- * "Add work" beside the appointment form: link one of the patient's works with this appointment's
- * doctor, or create a new one (always for that doctor), optionally taking a payment — one
- * request, saved all together or not at all.
+ * "Add work", a step of the appointment's side panel: link one of the patient's works with this
+ * appointment's doctor, or create a new one (always for that doctor), optionally taking a
+ * payment — one request, saved all together or not at all. A row's teeth open as a further step.
  */
 export function AppointmentWorkPanel({
   appointment,
   linkedIds,
+  onBack,
   onClose,
 }: AppointmentWorkPanelProps) {
   const { t, intl, toastError } = useI18n()
@@ -127,6 +139,7 @@ export function AppointmentWorkPanel({
   const [items, setItems] = useState<ItemDraft[]>(() => [emptyItem()])
   const [errors, setErrors] = useState<FieldErrors<FormField>>({})
   const [isBusy, setIsBusy] = useState(false)
+  const [teethRequest, setTeethRequest] = useState<TeethRequest | null>(null)
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) =>
     setValues((prev) => ({ ...prev, [key]: value }))
 
@@ -144,6 +157,18 @@ export function AppointmentWorkPanel({
       : null
     : draftsTotal(items)
   const isFullyPaid = isExisting && selected !== undefined && maxPayment === 0
+
+  // Anything typed or picked (the automatic switch to "New work" is not an edit).
+  const isDirty =
+    values.withPayment ||
+    values.workId !== '' ||
+    values.amount !== '' ||
+    values.notes !== '' ||
+    items.length !== 1 ||
+    items[0]?.workCategoryId !== '' ||
+    (items[0]?.teeth.length ?? 0) > 0
+  const unsaved = useUnsavedChanges(isDirty && !isBusy)
+  const back = () => (isDirty && unsaved ? unsaved.confirmDiscard(onBack) : onBack())
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -168,7 +193,7 @@ export function AppointmentWorkPanel({
     try {
       const { work } = await addAppointmentWork(appointment.id, input)
       syncCache(work)
-      onClose()
+      onBack()
     } catch (error) {
       toastError(error, 'appointments.works.toast.saveFailed')
       setIsBusy(false)
@@ -186,166 +211,180 @@ export function AppointmentWorkPanel({
   }
 
   return (
-    <section
-      aria-labelledby="appointment-work-title"
-      className="flex min-w-0 flex-col gap-4 border-t border-border pt-4 md:border-t-0 md:border-s md:ps-6 md:pt-0"
-    >
-      {/* No close button of its own: the dialog's X sits in this corner; Cancel closes the panel. */}
-      <div className="flex flex-col gap-1 md:pe-8">
-        <h3 id="appointment-work-title" className="font-heading text-base font-medium">
-          {t('appointments.works.add')}
-        </h3>
-        <p className="text-sm text-muted-foreground">
-          {t('appointments.works.addDescription', {
-            name: appointment.patient.fullName,
-            doctor: appointment.doctor.name,
-          })}
-        </p>
-      </div>
+    <>
+      <SidePanelStep active={teethRequest === null}>
+        <section aria-label={t('appointments.works.add')} className="flex min-h-0 flex-1 flex-col">
+          <Form
+            onSubmit={(e) => void submit(e)}
+            noValidate
+            className="min-h-0 flex-1 gap-0"
+            aria-label={t('appointments.works.add')}
+          >
+            <SidePanelHeader
+              title={t('appointments.works.add')}
+              description={t('appointments.works.addDescription', {
+                name: appointment.patient.fullName,
+                doctor: appointment.doctor.name,
+              })}
+              onBack={back}
+              onClose={onClose}
+            >
+              <Tabs value={values.mode} onValueChange={(mode) => set('mode', mode as Mode)}>
+                <TabsList className="w-full">
+                  <TabsTrigger value="existing" disabled={!hasCandidates}>
+                    {t('appointments.works.existing')}
+                  </TabsTrigger>
+                  <TabsTrigger value="new">{t('appointments.works.new')}</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            </SidePanelHeader>
+            <SidePanelBody>
+              <FieldGroup>
+                {isExisting ? (
+                  <Field data-invalid={Boolean(errors.workId) || undefined}>
+                    <FieldLabel htmlFor="visit-work">{t('appointments.works.work')}</FieldLabel>
+                    <Select
+                      items={workItems}
+                      value={values.workId || null}
+                      onValueChange={(v) => set('workId', (v as string | null) ?? '')}
+                    >
+                      <SelectTrigger
+                        id="visit-work"
+                        className="w-full"
+                        aria-invalid={Boolean(errors.workId) || undefined}
+                      >
+                        <SelectValue
+                          placeholder={
+                            patientWorks.isPending
+                              ? t('common.loading')
+                              : t('appointments.works.chooseWork')
+                          }
+                        />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {candidates.map((w) => (
+                          <SelectItem key={w.id} value={w.id}>
+                            {workLabel(w)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FieldError>{errors.workId}</FieldError>
+                  </Field>
+                ) : (
+                  <>
+                    {patientWorks.isSuccess && !hasCandidates ? (
+                      <p className="text-sm text-muted-foreground">
+                        {t('appointments.works.noOtherWorks')}
+                      </p>
+                    ) : null}
+                    <WorkItemsField
+                      id="visit-items"
+                      value={items}
+                      onChange={setItems}
+                      categories={categories}
+                      patientId={appointment.patientId}
+                      error={errors.items}
+                      onPickTeeth={setTeethRequest}
+                    />
 
-      <Tabs value={values.mode} onValueChange={(mode) => set('mode', mode as Mode)}>
-        <TabsList className="w-full">
-          <TabsTrigger value="existing" disabled={!hasCandidates}>
-            {t('appointments.works.existing')}
-          </TabsTrigger>
-          <TabsTrigger value="new">{t('appointments.works.new')}</TabsTrigger>
-        </TabsList>
-      </Tabs>
+                    <Field>
+                      <FieldLabel htmlFor="visit-doctor">{t('works.doctor')}</FieldLabel>
+                      <Input id="visit-doctor" value={appointment.doctor.name} readOnly disabled />
+                      <FieldDescription>{t('appointments.works.doctorFixed')}</FieldDescription>
+                    </Field>
+                  </>
+                )}
 
-      <Form
-        onSubmit={(e) => void submit(e)}
-        noValidate
-        className="gap-4"
-        aria-label={t('appointments.works.add')}
-      >
-        <FieldGroup>
-          {isExisting ? (
-            <Field data-invalid={Boolean(errors.workId) || undefined}>
-              <FieldLabel htmlFor="visit-work">{t('appointments.works.work')}</FieldLabel>
-              <Select
-                items={workItems}
-                value={values.workId || null}
-                onValueChange={(v) => set('workId', (v as string | null) ?? '')}
-              >
-                <SelectTrigger
-                  id="visit-work"
-                  className="w-full"
-                  aria-invalid={Boolean(errors.workId) || undefined}
-                >
-                  <SelectValue
-                    placeholder={
-                      patientWorks.isPending
-                        ? t('common.loading')
-                        : t('appointments.works.chooseWork')
-                    }
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  {candidates.map((w) => (
-                    <SelectItem key={w.id} value={w.id}>
-                      {workLabel(w)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <FieldError>{errors.workId}</FieldError>
-            </Field>
-          ) : (
-            <>
-              {patientWorks.isSuccess && !hasCandidates ? (
-                <p className="text-sm text-muted-foreground">
-                  {t('appointments.works.noOtherWorks')}
-                </p>
-              ) : null}
-              <WorkItemsField
-                id="visit-items"
-                value={items}
-                onChange={setItems}
-                categories={categories}
-                patientId={appointment.patientId}
-                error={errors.items}
-              />
+                {isFullyPaid ? (
+                  <p className="text-sm text-muted-foreground">{t('works.payments.fullyPaid')}</p>
+                ) : (
+                  <Field orientation="horizontal">
+                    <Checkbox
+                      id="visit-take-payment"
+                      checked={values.withPayment}
+                      onCheckedChange={(checked) => set('withPayment', checked === true)}
+                    />
+                    <FieldLabel htmlFor="visit-take-payment" className="font-normal">
+                      {t('appointments.works.takePayment')}
+                    </FieldLabel>
+                  </Field>
+                )}
 
-              <Field>
-                <FieldLabel htmlFor="visit-doctor">{t('works.doctor')}</FieldLabel>
-                <Input id="visit-doctor" value={appointment.doctor.name} readOnly disabled />
-                <FieldDescription>{t('appointments.works.doctorFixed')}</FieldDescription>
-              </Field>
-            </>
-          )}
-
-          {isFullyPaid ? (
-            <p className="text-sm text-muted-foreground">{t('works.payments.fullyPaid')}</p>
-          ) : (
-            <Field orientation="horizontal">
-              <Checkbox
-                id="visit-take-payment"
-                checked={values.withPayment}
-                onCheckedChange={(checked) => set('withPayment', checked === true)}
-              />
-              <FieldLabel htmlFor="visit-take-payment" className="font-normal">
-                {t('appointments.works.takePayment')}
-              </FieldLabel>
-            </Field>
-          )}
-
-          {values.withPayment && !isFullyPaid ? (
-            <div className="grid gap-3 rounded-lg border border-dashed border-border p-3 sm:grid-cols-2">
-              <Field data-invalid={Boolean(errors.amount) || undefined}>
-                <FieldLabel htmlFor="visit-amount">{t('works.payments.amount')}</FieldLabel>
-                <Input
-                  id="visit-amount"
-                  inputMode="decimal"
-                  dir="ltr"
-                  className="rtl:text-right"
-                  value={values.amount}
-                  onChange={(e) => set('amount', e.target.value)}
-                  aria-invalid={Boolean(errors.amount) || undefined}
-                />
-                {maxPayment !== null ? (
-                  <FieldDescription>
-                    {t('works.payments.upTo', { amount: money(maxPayment) })}
-                  </FieldDescription>
+                {values.withPayment && !isFullyPaid ? (
+                  <div className="grid gap-3 rounded-lg border border-dashed border-border p-3 sm:grid-cols-2">
+                    <Field data-invalid={Boolean(errors.amount) || undefined}>
+                      <FieldLabel htmlFor="visit-amount">{t('works.payments.amount')}</FieldLabel>
+                      <Input
+                        id="visit-amount"
+                        inputMode="decimal"
+                        dir="ltr"
+                        className="rtl:text-right"
+                        value={values.amount}
+                        onChange={(e) => set('amount', e.target.value)}
+                        aria-invalid={Boolean(errors.amount) || undefined}
+                      />
+                      {maxPayment !== null ? (
+                        <FieldDescription>
+                          {t('works.payments.upTo', { amount: money(maxPayment) })}
+                        </FieldDescription>
+                      ) : null}
+                      <FieldError>{errors.amount}</FieldError>
+                    </Field>
+                    <Field data-invalid={Boolean(errors.paidAt) || undefined}>
+                      <FieldLabel htmlFor="visit-paid-at">{t('works.payments.date')}</FieldLabel>
+                      <Input
+                        id="visit-paid-at"
+                        type="date"
+                        max={today}
+                        value={values.paidAt}
+                        onChange={(e) => set('paidAt', e.target.value)}
+                        aria-invalid={Boolean(errors.paidAt) || undefined}
+                      />
+                      <FieldError>{errors.paidAt}</FieldError>
+                    </Field>
+                    <Field
+                      className="sm:col-span-2"
+                      data-invalid={Boolean(errors.notes) || undefined}
+                    >
+                      <FieldLabel htmlFor="visit-notes">{t('works.payments.notes')}</FieldLabel>
+                      <Input
+                        id="visit-notes"
+                        dir="auto"
+                        maxLength={500}
+                        value={values.notes}
+                        onChange={(e) => set('notes', e.target.value)}
+                        aria-invalid={Boolean(errors.notes) || undefined}
+                      />
+                      <FieldError>{errors.notes}</FieldError>
+                    </Field>
+                  </div>
                 ) : null}
-                <FieldError>{errors.amount}</FieldError>
-              </Field>
-              <Field data-invalid={Boolean(errors.paidAt) || undefined}>
-                <FieldLabel htmlFor="visit-paid-at">{t('works.payments.date')}</FieldLabel>
-                <Input
-                  id="visit-paid-at"
-                  type="date"
-                  max={today}
-                  value={values.paidAt}
-                  onChange={(e) => set('paidAt', e.target.value)}
-                  aria-invalid={Boolean(errors.paidAt) || undefined}
-                />
-                <FieldError>{errors.paidAt}</FieldError>
-              </Field>
-              <Field className="sm:col-span-2" data-invalid={Boolean(errors.notes) || undefined}>
-                <FieldLabel htmlFor="visit-notes">{t('works.payments.notes')}</FieldLabel>
-                <Input
-                  id="visit-notes"
-                  dir="auto"
-                  maxLength={500}
-                  value={values.notes}
-                  onChange={(e) => set('notes', e.target.value)}
-                  aria-invalid={Boolean(errors.notes) || undefined}
-                />
-                <FieldError>{errors.notes}</FieldError>
-              </Field>
-            </div>
-          ) : null}
-        </FieldGroup>
-
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" disabled={isBusy} onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
-          <Button type="submit" disabled={isBusy}>
-            {t('appointments.works.add')}
-          </Button>
-        </div>
-      </Form>
-    </section>
+              </FieldGroup>
+            </SidePanelBody>
+            <SidePanelFooter>
+              <span />
+              <div className="flex gap-2">
+                <Button type="button" variant="outline" disabled={isBusy} onClick={back}>
+                  {t('common.cancel')}
+                </Button>
+                <Button type="submit" disabled={isBusy}>
+                  {t('appointments.works.add')}
+                </Button>
+              </div>
+            </SidePanelFooter>
+          </Form>
+        </section>
+      </SidePanelStep>
+      {teethRequest ? (
+        <SidePanelStep>
+          <TeethPanelStep
+            request={teethRequest}
+            onBack={() => setTeethRequest(null)}
+            onClose={onClose}
+          />
+        </SidePanelStep>
+      ) : null}
+    </>
   )
 }

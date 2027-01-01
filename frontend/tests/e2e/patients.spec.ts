@@ -10,6 +10,7 @@ import type {
 } from '../../src/services/patients'
 import type { Work } from '../../src/services/works'
 import { birthDatePicker, pickBirthDate } from './helpers/birthDate'
+import { sidePanel } from './helpers/sidePanel'
 
 /**
  * Clinic patients (public): paginated/filterable table → patient details with visits.
@@ -465,23 +466,29 @@ test.describe('clinic: patients', () => {
     await page.goto('/clinic/patients?fullName=patient+01')
     await page.getByRole('button', { name: 'New appointment for Patient 01' }).click()
 
+    // The doctors first; the chosen doctor's calendar opens with the new appointment.
     await expect(page).toHaveURL(/\/clinic\/appointments$/)
-    const dialog = page.getByRole('dialog')
+    await expect(page.getByText('New appointment for Patient 01: choose the doctor.')).toBeVisible()
+    await page
+      .getByRole('list', { name: 'Doctors' })
+      .getByRole('button', { name: /Dr\. Sami/ })
+      .click()
+    await expect(page).toHaveURL(/\/clinic\/appointments\/d1$/)
+    const dialog = sidePanel(page)
     await expect(dialog.getByRole('heading', { name: 'New appointment' })).toBeVisible()
     await expect(dialog).toContainText('Patient 01')
     await expect(dialog).toContainText('#F-001')
     await expect(dialog.getByRole('button', { name: 'Change patient' })).toBeVisible()
+    await expect(dialog.locator('#appointment-doctor')).toContainText('Dr. Sami')
 
-    await dialog.locator('#appointment-doctor').click()
-    await page.getByRole('option', { name: 'Dr. Sami' }).click()
     await dialog.getByRole('button', { name: 'Create' }).click()
     await expect(dialog).toBeHidden()
     await expect.poll(() => created.at(-1)?.patientId).toBe('p1')
 
-    // The request is used once: a reload shows the calendar without the dialog.
+    // The request is used once: a reload shows the calendar without the side panel.
     await page.reload()
     await expect(page.getByTestId('appointments-calendar')).toBeVisible()
-    await expect(page.getByRole('dialog')).toBeHidden()
+    await expect(sidePanel(page)).toBeHidden()
   })
 
   test('the pencil of a row edits the patient in place and can deactivate them', async ({

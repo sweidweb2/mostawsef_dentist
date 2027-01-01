@@ -4,6 +4,7 @@ import { NavLink, Outlet } from 'react-router-dom'
 
 import { LocaleBoundary, type MessageKey, useI18n } from '@/i18n'
 
+import { useAppointmentsHomePath } from './appointments/lastCalendar'
 import { CLINIC_PATHS } from './paths'
 
 type ClinicNavItem = { to: string; label: MessageKey; icon: LucideIcon }
@@ -32,6 +33,8 @@ export function ClinicLayout() {
 
 function ClinicShell() {
   const { t } = useI18n()
+  // Appointments reopens the last doctor's calendar (or the doctors list).
+  const appointmentsHome = useAppointmentsHomePath()
   return (
     <div className="flex min-h-svh flex-col bg-background">
       {/* Bottom padding keeps page content clear of the fixed bottom bar. */}
@@ -45,9 +48,9 @@ function ClinicShell() {
       >
         <ul className="mx-auto grid h-16 max-w-xl grid-cols-5">
           {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
-            <li key={to} className="flex">
+            <li key={label} className="flex">
               <NavLink
-                to={to}
+                to={to === CLINIC_PATHS.appointments ? appointmentsHome : to}
                 className={({ isActive }) =>
                   cn(
                     'flex flex-1 flex-col items-center justify-center gap-1 text-xs font-medium transition-colors outline-none focus-visible:bg-muted',

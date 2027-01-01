@@ -243,7 +243,11 @@ async function statusInPanel(page: Page, title: string) {
   const panel = sidePanel(page)
   await expect(panel.getByRole('heading', { name: title.split(' · ')[0] })).toBeVisible()
   await openSection(panel, 'Time and doctor')
-  const value = await panel.locator('#appointment-status').innerText()
+  // The status is the checked card of the status group.
+  const value = await panel
+    .getByRole('radiogroup', { name: 'Status' })
+    .getByRole('radio', { checked: true })
+    .innerText()
   await panel.getByRole('button', { name: 'Close' }).click()
   await expect(panel).toBeHidden()
   return value.trim()
@@ -300,7 +304,7 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
     await dialog.getByLabel('Date', { exact: true }).fill('2026-12-24')
     await dialog.getByLabel('Start').fill('11:00')
     await dialog.getByLabel('End').fill('11:45')
-    await openSection(dialog, 'Notes')
+    await openSection(dialog, 'Time and doctor')
     await dialog.getByLabel('Notes').fill('First visit')
     await dialog.getByRole('button', { name: 'Create' }).click()
 
@@ -536,9 +540,10 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
     // Nothing to undo yet: Cancel waits for an edit.
     await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled()
     await openSection(dialog, 'Time and doctor')
-    await dialog.locator('#appointment-status').click()
-    await page.getByRole('option', { name: 'Cancelled' }).click()
-    await openSection(dialog, 'Notes')
+    // Status is a row of coloured cards: one click picks it. Notes sit in the same section.
+    const statuses = dialog.getByRole('radiogroup', { name: 'Status' })
+    await statuses.getByRole('radio', { name: 'Cancelled' }).click()
+    await expect(statuses.getByRole('radio', { name: 'Cancelled' })).toBeChecked()
     await dialog.getByLabel('Notes').fill('Patient called')
     await dialog.getByRole('button', { name: 'Save' }).click()
 
@@ -611,10 +616,11 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
     await eventBlock(page, 'Maya Nassar · Dr. Rami').click()
     await expect(panel.getByRole('heading', { name: 'Maya Nassar' })).toBeVisible()
 
-    // The icon bar shows one section and hides the others.
-    await panel.getByRole('tab', { name: 'Notes' }).click()
+    // The icon bar shows one section and hides the others; notes live with the time and doctor.
+    await expect(panel.getByRole('tab', { name: 'Notes' })).toHaveCount(0)
+    await panel.getByRole('tab', { name: 'Time and doctor' }).click()
     await expect(panel.getByLabel('Notes')).toBeVisible()
-    await expect(panel.getByRole('heading', { name: 'Time and doctor' })).toBeHidden()
+    await expect(panel.getByRole('heading', { name: 'Patient', exact: true })).toBeHidden()
 
     // Unsaved edits: asked before switching; Cancel keeps them.
     await panel.getByLabel('Notes').fill('Call back')
@@ -730,7 +736,7 @@ test.describe('appointments: calendar CRUD with optimistic updates', () => {
 
     // A selected appointment with unsaved notes: Escape asks; Cancel keeps it, Discard lets go.
     await eventBlock(page, 'Ahmad Saleh · Dr. Rami').click()
-    await openSection(panel, 'Notes')
+    await openSection(panel, 'Time and doctor')
     await panel.getByLabel('Notes').fill('Call back')
     await page.getByTestId('appointments-calendar').getByText('December 2026').click()
     await page.keyboard.press('Escape')

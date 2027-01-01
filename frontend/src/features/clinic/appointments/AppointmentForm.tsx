@@ -1,4 +1,5 @@
 import {
+  type CSSProperties,
   type FormEvent,
   memo,
   type ReactNode,
@@ -7,16 +8,11 @@ import {
   useMemo,
   useState,
 } from 'react'
+import { Radio } from '@base-ui/react/radio'
+import { RadioGroup } from '@base-ui/react/radio-group'
 import { useQuery } from '@tanstack/react-query'
-import {
-  CalendarClock,
-  ClipboardList,
-  HandCoins,
-  Search,
-  StickyNote,
-  User,
-  UserPlus,
-} from 'lucide-react'
+import { cn } from 'cn'
+import { CalendarClock, ClipboardList, HandCoins, Search, User, UserPlus } from 'lucide-react'
 import { z } from 'zod'
 
 import {
@@ -91,7 +87,7 @@ const EMPTY_NEW_PATIENT = EMPTY_PATIENT_FIELDS
 type Slot = { date: string; startTime: string; endTime: string }
 
 /** The form's sections, one shown at a time (picked in the panel's icon bar). */
-type Section = 'patient' | 'schedule' | 'notes' | 'works' | 'payments'
+type Section = 'patient' | 'schedule' | 'works' | 'payments'
 const sectionId = (section: Section) => `appointment-section-${section}`
 
 export type AppointmentFormState =
@@ -218,8 +214,7 @@ function invalidSections(errors: FieldErrors<FormField>): Set<Section> {
   const has = (...keys: FormField[]) => keys.some((key) => Boolean(errors[key]))
   const invalid = new Set<Section>()
   if (has('patient', 'newFullName', 'newFileNumber', 'newDateOfBirth')) invalid.add('patient')
-  if (has('doctorId', 'date', 'startTime', 'endTime')) invalid.add('schedule')
-  if (has('notes')) invalid.add('notes')
+  if (has('doctorId', 'date', 'startTime', 'endTime', 'notes')) invalid.add('schedule')
   return invalid
 }
 
@@ -369,9 +364,7 @@ export function AppointmentForm({
       // Show the first section with a mistake.
       const invalid = invalidSections(parsed.fieldErrors)
       if (!invalid.has(section))
-        setSection(
-          (['patient', 'schedule', 'notes'] as const).find((s) => invalid.has(s)) ?? section,
-        )
+        setSection((['patient', 'schedule'] as const).find((s) => invalid.has(s)) ?? section)
       return
     }
     const doctor = doctors.find((d) => d.id === form.doctorId)
@@ -415,15 +408,11 @@ export function AppointmentForm({
   const setNew = <K extends keyof NewPatientState>(key: K, value: NewPatientState[K]) =>
     setForm((prev) => ({ ...prev, newPatient: { ...prev.newPatient, [key]: value } }))
   const doctorItems = Object.fromEntries(doctors.map((d) => [d.id, d.name]))
-  const statusItems = Object.fromEntries(
-    statusOptions.map((s) => [s, t(`appointmentStatus.${s}`)]),
-  ) as Record<string, string>
 
   const invalid = invalidSections(errors)
   const sections: Omit<SidePanelNavItem<Section>, 'panelId'>[] = [
     { id: 'patient', label: t('appointments.sections.patient'), icon: User },
     { id: 'schedule', label: t('appointments.sections.schedule'), icon: CalendarClock },
-    { id: 'notes', label: t('appointments.notes'), icon: StickyNote },
     // Works are linked to a saved appointment only.
     ...(appointment
       ? [{ id: 'works' as const, label: t('appointments.works.title'), icon: ClipboardList }]
@@ -651,50 +640,51 @@ export function AppointmentForm({
                   </div>
 
                   <Field>
-                    <FieldLabel htmlFor="appointment-status">{t('appointments.status')}</FieldLabel>
-                    <Select
-                      items={statusItems}
+                    <span id="appointment-status-label" className="text-sm font-medium">
+                      {t('appointments.status')}
+                    </span>
+                    {/* One coloured card per status this time allows; a click picks it. */}
+                    <RadioGroup
+                      id="appointment-status"
+                      aria-labelledby="appointment-status-label"
                       value={form.status}
-                      onValueChange={(v) => v && set('status', v as AppointmentStatus)}
+                      onValueChange={(v) => set('status', v as AppointmentStatus)}
+                      className="grid gap-2"
+                      style={{
+                        gridTemplateColumns: `repeat(${Math.max(statusOptions.length, 1)}, minmax(0, 1fr))`,
+                      }}
                     >
-                      <SelectTrigger id="appointment-status" className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {statusOptions.map((s) => (
-                          <SelectItem key={s} value={s}>
-                            <span
-                              className="size-2 rounded-full"
-                              style={{ backgroundColor: STATUS_META[s].color }}
-                              aria-hidden
-                            />
-                            {t(`appointmentStatus.${s}`)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                      {statusOptions.map((s) => (
+                        <Radio.Root
+                          key={s}
+                          value={s}
+                          data-status={s}
+                          style={{ '--status': STATUS_META[s].color } as CSSProperties}
+                          className={cn(
+                            'flex min-w-0 flex-col items-center gap-1.5 rounded-lg border border-border bg-card px-2 py-2.5 text-xs font-medium text-muted-foreground transition-colors outline-none',
+                            'hover:border-[var(--status)] hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
+                            'data-checked:border-[var(--status)] data-checked:bg-[color-mix(in_srgb,var(--status)_14%,transparent)] data-checked:text-foreground data-checked:ring-1 data-checked:ring-[var(--status)]',
+                          )}
+                        >
+                          <span aria-hidden className="size-2.5 rounded-full bg-[var(--status)]" />
+                          <span className="truncate">{t(`appointmentStatus.${s}`)}</span>
+                        </Radio.Root>
+                      ))}
+                    </RadioGroup>
+                  </Field>
+
+                  <Field data-invalid={Boolean(errors.notes) || undefined}>
+                    <FieldLabel htmlFor="appointment-notes">{t('appointments.notes')}</FieldLabel>
+                    <Textarea
+                      id="appointment-notes"
+                      rows={3}
+                      dir="auto"
+                      value={form.notes}
+                      onChange={(e) => set('notes', e.target.value)}
+                    />
+                    <FieldError>{errors.notes}</FieldError>
                   </Field>
                 </FieldGroup>
-              </SidePanelSection>
-
-              <SidePanelSection
-                id={sectionId('notes')}
-                active={section === 'notes'}
-                title={t('appointments.notes')}
-              >
-                <Field data-invalid={Boolean(errors.notes) || undefined}>
-                  <FieldLabel htmlFor="appointment-notes" className="sr-only">
-                    {t('appointments.notes')}
-                  </FieldLabel>
-                  <Textarea
-                    id="appointment-notes"
-                    rows={3}
-                    dir="auto"
-                    value={form.notes}
-                    onChange={(e) => set('notes', e.target.value)}
-                  />
-                  <FieldError>{errors.notes}</FieldError>
-                </Field>
               </SidePanelSection>
 
               {appointment ? (

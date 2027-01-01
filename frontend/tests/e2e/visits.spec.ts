@@ -343,10 +343,10 @@ test.describe('appointment visits: works of an appointment', () => {
     ])
     const dialog = await openAppointment(page)
 
-    // The fifth icon, after Works.
+    // The last icon, after Works.
     const tabs = dialog.getByRole('tablist', { name: 'Appointment sections' }).getByRole('tab')
-    await expect(tabs).toHaveCount(5)
-    await expect(tabs.nth(4)).toHaveText('Payments')
+    await expect(tabs).toHaveCount(4)
+    await expect(tabs.nth(3)).toHaveText('Payments')
     await openSection(dialog, 'Payments')
     const section = dialog.locator('#appointment-section-payments')
     await expect(section).toContainText('Works left to pay: 2 · $90 in all')
@@ -373,7 +373,7 @@ test.describe('appointment visits: works of an appointment', () => {
     await step.locator('#payment-new-amount').fill('30')
     await step.getByRole('button', { name: 'Add payment' }).click()
     await expect(section).toContainText('Nothing left to pay.')
-    await openSection(dialog, 'Notes')
+    await openSection(dialog, 'Time and doctor')
     await expect(dialog.getByRole('tab', { name: 'Payments' })).toBeDisabled()
   })
 

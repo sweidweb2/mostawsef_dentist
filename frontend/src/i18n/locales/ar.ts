@@ -69,6 +69,13 @@ export const ar: Messages = {
   },
   settings: {
     title: 'الإعدادات',
+    groups: {
+      label: 'أقسام الإعدادات',
+      general: { title: 'عام', hint: 'اللغة والمظهر' },
+      clinic: { title: 'قائمة الأسعار والأطباء', hint: 'المعالجات وأسعارها والأطباء' },
+      accounting: { title: 'المحاسبة', hint: 'كيف يُقسَم اليوم المُسوّى' },
+      backups: { title: 'النسخ الاحتياطية', hint: 'مجلدات النسخ وهذا الحاسوب' },
+    },
     language: {
       title: 'اللغة',
       description: 'لغة شاشات العيادة واتجاه القراءة.',

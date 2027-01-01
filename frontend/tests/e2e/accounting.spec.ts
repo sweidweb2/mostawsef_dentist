@@ -650,7 +650,7 @@ test.describe('clinic: accounting', () => {
         route.fulfill({ json: { data: [], meta: { page: 1, limit: 100, total: 0 } } }),
       )
       await page.clock.setFixedTime(NOW)
-      await page.goto('/clinic/settings')
+      await page.goto('/clinic/settings?section=accounting')
       const doctor = page.getByLabel('Doctor share (%)')
       await expect(doctor).toHaveValue('45')
       await expect(page.getByLabel('Center share (%)')).toHaveValue('55')

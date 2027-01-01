@@ -158,10 +158,71 @@ async function openSettings(
 ) {
   const api = await mockWorkCategoriesApi(page, initial)
   const doctorsApi = await mockDoctorsApi(page, doctors, upcoming)
-  await page.goto('/clinic/settings')
+  await page.goto('/clinic/settings?section=clinic')
   await expect(page.getByRole('heading', { name: 'Price list' })).toBeVisible()
   return { ...api, doctors: doctorsApi.rows, doctorPatches: doctorsApi.patches }
 }
+
+const settingsNav = (page: Page) => page.getByRole('navigation', { name: 'Settings sections' })
+
+test.describe('clinic: settings groups', () => {
+  test('opens on General; the side card switches groups and keeps them in the URL', async ({
+    page,
+  }) => {
+    await mockWorkCategoriesApi(page, SEED)
+    await mockDoctorsApi(page, [doctor('d1', 'Dr. Rami')])
+    await page.goto('/clinic/settings')
+
+    const nav = settingsNav(page)
+    const links = nav.getByRole('link')
+    await expect(links).toHaveCount(4)
+    await expect(nav.getByRole('link', { name: /^General/ })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    const headings = page.getByRole('heading', { level: 2 })
+    await expect(headings).toHaveText(['Language', 'Appearance'])
+    // The card sits beside the content, at the start side.
+    const navBox = await nav.boundingBox()
+    const contentBox = await page.getByRole('region', { name: 'General' }).boundingBox()
+    expect(navBox!.x + navBox!.width).toBeLessThanOrEqual(contentBox!.x)
+
+    await nav.getByRole('link', { name: /^Price list & doctors/ }).click()
+    await expect(page).toHaveURL(/\?section=clinic$/)
+    await expect(headings).toHaveText(['Price list', 'Doctors'])
+    await expect(doctorRows(page)).toHaveCount(1)
+
+    await nav.getByRole('link', { name: /^Accounting/ }).click()
+    await expect(headings).toHaveText(['Accounting'])
+    await expect(nav.getByRole('link', { name: /^Accounting/ })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+
+    await page.goBack()
+    await expect(headings).toHaveText(['Price list', 'Doctors'])
+  })
+
+  test('an unknown section falls back to General', async ({ page }) => {
+    await page.goto('/clinic/settings?section=nope')
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Language', 'Appearance'])
+  })
+
+  test('on a phone the groups are a scrollable row above the content', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 })
+    await page.goto('/clinic/settings')
+    const nav = settingsNav(page)
+    await expect(nav.getByRole('link', { name: 'General', exact: true })).toBeVisible()
+    const navBox = await nav.boundingBox()
+    const contentBox = await page.getByRole('region', { name: 'General' }).boundingBox()
+    expect(navBox!.y + navBox!.height).toBeLessThanOrEqual(contentBox!.y)
+    // The page itself never scrolls sideways.
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(0)
+  })
+})
 
 // The list is split across side-by-side tables inside one group.
 const table = (page: Page) => page.getByRole('group', { name: 'Work categories' })
@@ -187,22 +248,30 @@ test.describe('clinic: settings price list', () => {
     await expect(page.getByText('No work category matches')).toBeVisible()
   })
 
-  test('splits a long list into three side-by-side tables', async ({ page }) => {
+  test('splits a long list into two side-by-side tables that fit their content', async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1400, height: 900 })
     const many = Array.from({ length: 7 }, (_, i) => category(`m${i}`, `Work ${i + 1}`, 10 + i))
     await openSettings(page, many)
 
     const tables = table(page).getByRole('table')
-    await expect(tables).toHaveCount(3)
-    // Columns read top-to-bottom: 3 + 3 + 1, still in name order.
-    await expect(tables.nth(0).locator('tbody > tr')).toHaveCount(3)
-    await expect(tables.nth(2).locator('tbody > tr')).toHaveText([/Work 7/])
+    await expect(tables).toHaveCount(2)
+    // Columns read top-to-bottom: 4 + 3, still in name order.
+    await expect(tables.nth(0).locator('tbody > tr')).toHaveCount(4)
+    await expect(tables.nth(1).locator('tbody > tr').last()).toContainText('Work 7')
 
     const [first, second] = await Promise.all([
       tables.nth(0).boundingBox(),
       tables.nth(1).boundingBox(),
     ])
     expect(first && second && second.x > first.x && second.y === first.y).toBe(true)
+    // No table is wider than its box (nothing cut off or scrolling sideways).
+    const containers = table(page).locator('[data-slot="table-container"]')
+    await expect(containers).toHaveCount(2)
+    for (const box of await containers.all()) {
+      expect(await box.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
+    }
   })
 
   test('shows an empty state', async ({ page }) => {
@@ -294,15 +363,7 @@ test.describe('clinic: settings doctors', () => {
       doctor('d2', 'Dr. Lina'),
     ])
 
-    const headings = page.getByRole('heading', { level: 2 })
-    await expect(headings).toHaveText([
-      'Language',
-      'Appearance',
-      'Price list',
-      'Doctors',
-      'Accounting',
-      'Backups',
-    ])
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Price list', 'Doctors'])
     await expect(doctorRows(page)).toHaveCount(2)
     await expect(doctorRows(page).first()).toContainText('Dr. Lina')
     await expect(page.getByRole('row', { name: /Dr. Rami/ })).toContainText('0599 111 222')
@@ -456,6 +517,9 @@ test.describe('clinic: settings appearance', () => {
     page,
   }) => {
     await openSettings(page, SEED, [doctor('d1', 'Dr. Rami')])
+    await settingsNav(page)
+      .getByRole('link', { name: /^General/ })
+      .click()
 
     const themes = page.getByRole('radiogroup', { name: 'Colour theme' })
     await expect(html(page)).toHaveAttribute('data-theme', 'soft-dark')

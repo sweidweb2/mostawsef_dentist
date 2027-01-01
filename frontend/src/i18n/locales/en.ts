@@ -70,6 +70,13 @@ export const en = {
   },
   settings: {
     title: 'Settings',
+    groups: {
+      label: 'Settings sections',
+      general: { title: 'General', hint: 'Language and appearance' },
+      clinic: { title: 'Price list & doctors', hint: 'Treatments, prices and the doctors' },
+      accounting: { title: 'Accounting', hint: 'How a settled day is split' },
+      backups: { title: 'Backups', hint: 'Backup folders and this computer' },
+    },
     language: {
       title: 'Language',
       description: 'The language and reading direction of the clinic screens.',

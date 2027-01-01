@@ -382,7 +382,7 @@ async function openClinicSettings(
     })
   }
 
-  await page.goto('/clinic/settings')
+  await page.goto('/clinic/settings?section=backups')
   const section = page.getByRole('form', { name: 'Backups' })
   await expect(section).toBeVisible()
   return { section, saved }

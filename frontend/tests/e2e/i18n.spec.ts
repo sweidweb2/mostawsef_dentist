@@ -115,6 +115,10 @@ test.describe('clinic language', () => {
   test('Arabic pages: analytics with Latin digits, and an LTR phone number', async ({ page }) => {
     await openSettings(page)
     await page.getByRole('radio', { name: 'العربية' }).click()
+    await page
+      .getByRole('navigation', { name: 'أقسام الإعدادات' })
+      .getByRole('link', { name: /^قائمة الأسعار والأطباء/ })
+      .click()
     // The doctors table in Settings keeps the phone number left-to-right.
     await expect(page.locator('bdi[dir="ltr"]', { hasText: '+963 11 555 0101' })).toBeVisible()
 
@@ -200,6 +204,10 @@ test.describe('clinic language', () => {
     await expect(html(page)).toHaveAttribute('dir', 'rtl')
 
     // Settings: the Active switch and its hint.
+    await page
+      .getByRole('navigation', { name: 'أقسام الإعدادات' })
+      .getByRole('link', { name: /^قائمة الأسعار والأطباء/ })
+      .click()
     await expect(page.getByRole('switch', { name: 'Dr. Lina نشط' })).toBeChecked()
     await expect(page.getByText('غير النشط يحتفظ بسجله').first()).toBeVisible()
 
@@ -228,6 +236,16 @@ test.describe('clinic language', () => {
   test('Arabic backups settings: translated, with left-to-right folder paths', async ({ page }) => {
     await openSettings(page)
     await page.getByRole('radio', { name: 'العربية' }).click()
+    const groups = page.getByRole('navigation', { name: 'أقسام الإعدادات' })
+    await groups.getByRole('link', { name: /^النسخ الاحتياطية/ }).click()
+    await expect(groups.getByRole('link', { name: /^النسخ الاحتياطية/ })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    // Right to left: the side card sits to the right of the content.
+    const navBox = await groups.boundingBox()
+    const contentBox = await page.getByRole('region', { name: 'النسخ الاحتياطية' }).boundingBox()
+    expect(navBox!.x).toBeGreaterThanOrEqual(contentBox!.x + contentBox!.width)
 
     const section = page.getByRole('form', { name: 'النسخ الاحتياطية' })
     await expect(section).toBeVisible()

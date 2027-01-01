@@ -16,8 +16,11 @@ import { useI18n } from '@/i18n'
 
 import { splitIntoColumns } from './price'
 
-/** Side-by-side tables on wide screens (stacked, same order, on narrow ones). */
-const TABLES = 3
+/**
+ * Side-by-side tables on wide screens (stacked, same order, on narrow ones). Two, so each keeps
+ * room for its columns beside the Settings side card.
+ */
+const TABLES = 2
 
 export type SplitTableColumn<T> = {
   header: string
@@ -45,7 +48,7 @@ type SplitTablesProps<T> = {
 }
 
 /**
- * A sorted list split into three compact tables side by side (read top-to-bottom, then in the
+ * A sorted list split into two compact tables side by side (read top-to-bottom, then in the
  * reading direction), each row ending in an edit button. Settings sections share it.
  */
 export function SplitTables<T>({
@@ -81,7 +84,7 @@ export function SplitTables<T>({
     <div
       role="group"
       aria-label={label}
-      className="grid grid-cols-1 items-start gap-3 lg:grid-cols-3"
+      className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2"
     >
       {splitIntoColumns(items, TABLES).map((chunk, index) => (
         <div key={index} className="overflow-hidden rounded-md border">

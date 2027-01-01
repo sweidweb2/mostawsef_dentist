@@ -6,9 +6,13 @@ import {
   ChevronRight,
   ClipboardList,
   FileQuestion,
+  HandCoins,
+  History,
+  ListChecks,
   Pencil,
   Plus,
   Stethoscope,
+  Trash2,
 } from 'lucide-react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 
@@ -17,6 +21,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useI18n } from '@/i18n'
 import { queryKeys } from '@/lib/query'
 import { ApiError } from '@/services/api'
@@ -27,6 +32,7 @@ import { formatTimestampDay } from '../patients/format'
 import { formatPrice } from '../settings/price'
 import { WorkTeethOverview } from '../teeth/WorkTeeth'
 import { BalanceBadge } from './BalanceBadge'
+import { DeleteWorkDialog } from './DeleteWorkDialog'
 import { PaymentForm } from './PaymentForm'
 import { WorkDialog, type WorkDialogState } from './WorkDialog'
 import { workTitle } from './workItems'
@@ -175,6 +181,7 @@ export function PatientWorks({ patientId, patient }: { patientId: string; patien
             key={shownId}
             workId={shownId}
             onEdit={(work) => setDialog({ mode: 'edit', work })}
+            onDeleted={() => select(null)}
           />
         ) : result && result.data.length > 0 ? (
           <Card>
@@ -323,7 +330,7 @@ function WorkListItem({
   )
 }
 
-/** A titled part of the work's body; the parts stack, one under the other. */
+/** A titled part of a work body tab (the items, above their teeth). */
 function BodySection({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3">
@@ -335,12 +342,56 @@ function BodySection({ id, title, children }: { id: string; title: string; child
   )
 }
 
+/** The work body's sections, one tab each (`?section=`; no param = the items). */
+const SECTIONS = [
+  { value: 'items', icon: ListChecks },
+  { value: 'timeline', icon: History },
+  { value: 'payments', icon: HandCoins },
+] as const
+type WorkSection = (typeof SECTIONS)[number]['value']
+
+const isWorkSection = (value: string | null): value is WorkSection =>
+  SECTIONS.some((section) => section.value === value)
+
 /**
- * The chosen work: its header and money, then its sections one under the other — items, teeth,
+ * The open section of the work body, kept in the URL like the work itself: a reload keeps it, and
+ * it stays open when another work is chosen. Switching replaces the history entry and keeps the
+ * other params and the router state.
+ */
+function useWorkSection() {
+  const [params, setParams] = useSearchParams()
+  const { state } = useLocation()
+  const raw = params.get('section')
+  const section: WorkSection = isWorkSection(raw) ? raw : 'items'
+  const setSection = (next: WorkSection) =>
+    setParams(
+      (prev) => {
+        const out = new URLSearchParams(prev)
+        if (next === 'items') out.delete('section')
+        else out.set('section', next)
+        return out
+      },
+      { replace: true, state },
+    )
+  return [section, setSection] as const
+}
+
+/**
+ * The chosen work: its header and money, then one tab per section — items (with their teeth),
  * timeline, payments.
  */
-function WorkBody({ workId, onEdit }: { workId: string; onEdit: (work: Work) => void }) {
+function WorkBody({
+  workId,
+  onEdit,
+  onDeleted,
+}: {
+  workId: string
+  onEdit: (work: Work) => void
+  onDeleted: () => void
+}) {
   const { t, intl } = useI18n()
+  const [section, setSection] = useWorkSection()
+  const [isDeleting, setIsDeleting] = useState(false)
   const work = useQuery({
     queryKey: queryKeys.works.detail(workId),
     queryFn: ({ signal }) => getWork(workId, signal),
@@ -384,6 +435,16 @@ function WorkBody({ workId, onEdit }: { workId: string; onEdit: (work: Work) => 
               <Pencil aria-hidden />
               {t('works.editWork')}
             </Button>
+            <Button variant="destructive" size="sm" onClick={() => setIsDeleting(true)}>
+              <Trash2 aria-hidden />
+              {t('works.deleteWork')}
+            </Button>
+            <DeleteWorkDialog
+              work={data}
+              open={isDeleting}
+              onClose={() => setIsDeleting(false)}
+              onDeleted={onDeleted}
+            />
           </div>
         ) : null}
       </CardHeader>
@@ -397,26 +458,42 @@ function WorkBody({ workId, onEdit }: { workId: string; onEdit: (work: Work) => 
           {data ? (
             <div className="flex flex-col gap-6">
               <MoneySummary work={data} />
-              <BodySection id="work-items" title={t('workPanel.items')}>
-                <ItemsList work={data} />
-              </BodySection>
-              {data.items.some((item) => item.teeth.length > 0) ? (
-                <>
-                  <Separator />
-                  <WorkTeethOverview work={data} />
-                </>
-              ) : null}
-              <Separator />
-              <WorkTimeline work={data} />
-              <Separator />
-              <BodySection id="work-payments" title={t('works.payments.title')}>
-                <PaymentStatus work={data} />
-                {data.balance === 'due' ? <PaymentForm key={data.paid} work={data} /> : null}
-                {data.balance === 'refund' ? (
-                  <PaymentForm key={data.paid} work={data} type="REFUND" />
-                ) : null}
-                <PaymentsList work={data} />
-              </BodySection>
+              <Tabs
+                value={section}
+                onValueChange={(next) => setSection(next as WorkSection)}
+                className="gap-4"
+              >
+                <TabsList aria-label={t('workPanel.sections')} className="w-full sm:w-fit">
+                  {SECTIONS.map(({ value, icon: Icon }) => (
+                    <TabsTrigger key={value} value={value} className="sm:px-3">
+                      <Icon aria-hidden className="hidden sm:block" />
+                      {t(`workPanel.tabs.${value}`)}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+                <TabsContent value="items" className="flex flex-col gap-6">
+                  <BodySection id="work-items" title={t('workPanel.items')}>
+                    <ItemsList work={data} />
+                  </BodySection>
+                  {data.items.some((item) => item.teeth.length > 0) ? (
+                    <>
+                      <Separator />
+                      <WorkTeethOverview work={data} />
+                    </>
+                  ) : null}
+                </TabsContent>
+                <TabsContent value="timeline">
+                  <WorkTimeline work={data} />
+                </TabsContent>
+                <TabsContent value="payments" className="flex flex-col gap-3">
+                  <PaymentStatus work={data} />
+                  {data.balance === 'due' ? <PaymentForm key={data.paid} work={data} /> : null}
+                  {data.balance === 'refund' ? (
+                    <PaymentForm key={data.paid} work={data} type="REFUND" />
+                  ) : null}
+                  <PaymentsList work={data} />
+                </TabsContent>
+              </Tabs>
             </div>
           ) : null}
         </AsyncState>

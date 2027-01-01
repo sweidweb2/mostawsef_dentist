@@ -10,6 +10,7 @@ import type {
 } from '../../src/services/patients'
 import type { Work } from '../../src/services/works'
 import { birthDatePicker, pickBirthDate } from './helpers/birthDate'
+import { confirmHoldToDelete } from './helpers/holdToDelete'
 import { sidePanel } from './helpers/sidePanel'
 
 /**
@@ -133,6 +134,7 @@ async function mockPatientsApi(page: Page) {
   /** PATCH bodies, and the fields they changed per patient (the fixtures stay untouched). */
   const patches: Partial<PatientListItem>[] = []
   const edits = new Map<string, Partial<PatientListItem>>()
+  const deleted = new Set<string>()
 
   await page.route(/\/api\/v1\/doctors(\?.*)?$/, (route) =>
     route.fulfill({
@@ -177,6 +179,7 @@ async function mockPatientsApi(page: Page) {
         .map((p) => ({ ...p, ...edits.get(p.id) }))
         .filter(
           (p) =>
+            !deleted.has(p.id) &&
             (status === 'all' || p.isActive === (status === 'active')) &&
             words(p.fullName, param('fullName')) &&
             words(p.motherName, param('motherName')) &&
@@ -188,12 +191,18 @@ async function mockPatientsApi(page: Page) {
     }
 
     const stored = patients.find((p) => p.id === id)
-    const found = stored ? { ...stored, ...edits.get(stored.id) } : undefined
+    const found =
+      stored && !deleted.has(stored.id) ? { ...stored, ...edits.get(stored.id) } : undefined
     if (!found) {
       return route.fulfill({
         status: 404,
         json: { code: 'PATIENT_NOT_FOUND', message: 'Patient not found' },
       })
+    }
+
+    if (route.request().method() === 'DELETE') {
+      deleted.add(found.id)
+      return route.fulfill({ status: 204 })
     }
 
     if (route.request().method() === 'PATCH') {
@@ -248,7 +257,7 @@ async function mockPatientsApi(page: Page) {
     return route.fulfill({ json: body })
   })
 
-  return { lastListQuery: () => listQueries.at(-1), patches }
+  return { lastListQuery: () => listQueries.at(-1), patches, deleted }
 }
 
 const rows = (page: Page) => page.getByRole('table', { name: 'Patients' }).locator('tbody tr')
@@ -468,6 +477,27 @@ test.describe('clinic: patients', () => {
       dateOfBirth: '1990-04-03',
     })
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Patient 01 Renamed')
+  })
+
+  test('deletes the patient after typing the word and holding the button, back to the list', async ({
+    page,
+  }) => {
+    const api = await mockPatientsApi(page)
+    await page.goto('/clinic/patients?fullName=patient+01')
+    await rows(page).first().click()
+    await page.getByRole('button', { name: 'Delete patient' }).click()
+
+    const dialog = page.getByRole('alertdialog', { name: 'Delete Patient 01?' })
+    await expect(dialog).toContainText('Their appointments: 12')
+    await expect(dialog).toContainText('All their works, with their items, teeth and payments')
+    await expect(dialog).toContainText('Days already settled with a doctor will show as changed.')
+    await confirmHoldToDelete(dialog, 'Delete patient')
+
+    await expect(page.getByText('Patient deleted')).toBeVisible()
+    // Back on the list it came from, which no longer has them.
+    await expect(page).toHaveURL(/\/clinic\/patients\?fullName=patient\+01$/)
+    expect([...api.deleted]).toEqual(['p1'])
+    await expect(page.getByText('No patients match these filters.')).toBeVisible()
   })
 
   test('the calendar icon of a row opens a new appointment for that patient', async ({ page }) => {
@@ -721,10 +751,20 @@ test.describe('clinic: patients', () => {
 
     const body = page.locator('[data-slot="card"]', { has: page.locator('#work-body-title') })
     await expect(body.getByRole('heading', { level: 2 })).toContainText('Filling')
-    await expect(body.getByRole('list', { name: 'Work items' })).toContainText('Filling')
+    await expect(body.getByRole('list', { name: 'Works', exact: true })).toContainText('Filling')
     await expect(body).toContainText('Left to pay')
 
+    // One tab per section: the items first; the timeline and payments are one click away.
+    const sections = body.getByRole('tablist', { name: 'Sections of this work' })
+    await expect(sections.getByRole('tab')).toHaveText(['Items', 'Timeline', 'Payments'])
+    await expect(sections.getByRole('tab', { name: 'Items' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
     const timeline = body.getByRole('list', { name: 'Timeline of this work' })
+    await expect(timeline).toHaveCount(0)
+    await sections.getByRole('tab', { name: 'Timeline' }).click()
+    await expect(page).toHaveURL(/tab=works&section=timeline$/)
     const days = timeline.locator(':scope > li')
     // Newest first: the appointment still to come, "now" (where the money stands), Dec 10 with the
     // items added that day, then Dec 1 with its events newest first (payment, appointment, opened).
@@ -752,15 +792,16 @@ test.describe('clinic: patients', () => {
     await expect(events.nth(2)).not.toContainText('17')
     await expect(timeline).not.toContainText('Paid so far')
 
-    // Choosing another work shows it; the choice is in the URL and survives a reload.
+    // Choosing another work shows it on the same tab; both are in the URL and survive a reload.
     await list.nth(1).click()
-    await expect(page).toHaveURL(/tab=works&work=w2$/)
+    await expect(page).toHaveURL(/tab=works&section=timeline&work=w2$/)
     await expect(list.nth(1)).toHaveAttribute('aria-current', 'true')
     await expect(body.getByRole('heading', { level: 2 })).toContainText('Cleaning')
     await expect(timeline.locator(':scope > li')).toHaveCount(2)
     await expect(timeline).toContainText('Fully paid')
     await page.reload()
     await expect(body.getByRole('heading', { level: 2 })).toContainText('Cleaning')
+    await expect(timeline.locator(':scope > li')).toHaveCount(2)
   })
 
   test('a patient without visits shows an empty visits table', async ({ page }) => {

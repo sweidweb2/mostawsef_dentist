@@ -10,7 +10,7 @@ import {
 } from './patients.schema.js'
 
 /**
- * Clinic patients (read + correct; created from the appointment form) — no auth on purpose, like appointments: the clinic area of the
+ * Clinic patients (read, correct, delete; created from the appointment form) — no auth on purpose, like appointments: the clinic area of the
  * desktop app is public (single machine; the installed API listens on 127.0.0.1 only).
  */
 export function createPatientsRoutes(controller: PatientsController): Router {
@@ -23,6 +23,7 @@ export function createPatientsRoutes(controller: PatientsController): Router {
     validate({ params: patientIdParamsSchema, body: updatePatientBodySchema }),
     controller.update,
   )
+  router.delete('/:id', validate({ params: patientIdParamsSchema }), controller.remove)
   router.get(
     '/:id/appointments',
     validate({ params: patientIdParamsSchema, query: listPatientVisitsQuerySchema }),

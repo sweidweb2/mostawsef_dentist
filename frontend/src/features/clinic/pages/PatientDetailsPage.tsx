@@ -12,10 +12,11 @@ import {
   type LucideIcon,
   Pencil,
   Smile,
+  Trash2,
   UserRound,
   UserX,
 } from 'lucide-react'
-import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import {
   DataTablePagination,
@@ -42,6 +43,7 @@ import { getPatient, listPatientVisits, type PatientDetails } from '@/services/p
 import { BLOOD_TYPE_LABELS } from '../appointments/bloodTypes'
 import { STATUS_ORDER } from '../appointments/status'
 import { CLINIC_PATHS } from '../paths'
+import { DeletePatientDialog } from '../patients/DeletePatientDialog'
 import { EditPatientDialog } from '../patients/EditPatientDialog'
 import { ageFrom, formatDateKey, formatTimestampDay } from '../patients/format'
 import { PatientVisitsTable } from '../patients/PatientVisitsTable'
@@ -114,6 +116,8 @@ export function PatientDetailsPage() {
   const details = patient.data
   // A snapshot: a background refetch must not reset what is being typed.
   const [editing, setEditing] = useState<PatientDetails | null>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
+  const navigate = useNavigate()
   const [tab, setTab] = usePatientTab()
   useDocumentTitle(details?.fullName ?? t('patients.patient'))
 
@@ -163,16 +167,31 @@ export function PatientDetailsPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             {details ? (
-              <Button type="button" variant="outline" onClick={() => setEditing(details)}>
-                <Pencil aria-hidden />
-                {t('patients.edit')}
-              </Button>
+              <>
+                <Button type="button" variant="outline" onClick={() => setEditing(details)}>
+                  <Pencil aria-hidden />
+                  {t('patients.edit')}
+                </Button>
+                <Button type="button" variant="destructive" onClick={() => setIsDeleting(true)}>
+                  <Trash2 aria-hidden />
+                  {t('patients.delete')}
+                </Button>
+              </>
             ) : null}
             {backLink}
           </div>
         }
       />
       <EditPatientDialog patient={editing} onClose={() => setEditing(null)} />
+      {/* Mounted only while asked: it reads the visit counts from the details as they are then. */}
+      {details && isDeleting ? (
+        <DeletePatientDialog
+          patient={details}
+          open
+          onClose={() => setIsDeleting(false)}
+          onDeleted={() => navigate(backTo, { replace: true })}
+        />
+      ) : null}
 
       <Tabs value={tab} onValueChange={(next) => setTab(next as PatientTab)} className="gap-4">
         <TabsList aria-label={t('patients.sections')} className="w-full sm:w-fit">

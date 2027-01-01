@@ -11,6 +11,7 @@ import {
   type PaymentUpdate,
   type Work,
 } from '../../../shared/src/works'
+import { confirmHoldToDelete } from './helpers/holdToDelete'
 
 /**
  * Clinic works (public), on the patient page: the works list → the chosen work with payment
@@ -282,6 +283,11 @@ async function mockWorksApi(page: Page, options: MockOptions = {}) {
 
     if (sub === 'timeline') return route.fulfill({ json: { workId, days: [] } })
     if (sub !== 'payments') {
+      if (method === 'DELETE') {
+        store.works = store.works.filter((w) => w.id !== workId)
+        store.payments = store.payments.filter((p) => p.workId !== workId)
+        return route.fulfill({ status: 204 })
+      }
       if (method === 'PATCH') {
         const input = body() as { items?: ItemInput[] }
         if (input.items) {
@@ -360,6 +366,13 @@ const list = (page: Page) =>
 const body = (page: Page) =>
   page.locator('[data-slot="card"]', { has: page.locator('#work-body-title') })
 
+/** Opens the chosen work's Payments tab (the body opens on its items). */
+async function showPayments(page: Page) {
+  const tab = body(page).getByRole('tab', { name: 'Payments' })
+  await tab.click()
+  await expect(tab).toHaveAttribute('aria-selected', 'true')
+}
+
 /** A patient's Works tab, optionally with one work chosen. */
 async function openWorks(page: Page, patientId: keyof typeof patients, workId?: string) {
   await page.goto(`/clinic/patients/${patientId}?tab=works${workId ? `&work=${workId}` : ''}`)
@@ -395,6 +408,7 @@ test.describe('clinic: works on the patient page', () => {
     await expect(list(page)).toHaveCount(1)
     await expect(list(page).first()).toHaveAttribute('data-balance', 'due')
     await expect(body(page)).toContainText('Filling')
+    await showPayments(page)
     await expect(body(page)).toContainText('Up to $40')
     await expect(body(page).getByRole('list', { name: 'Payments of this work' })).toContainText(
       'Cash',
@@ -453,6 +467,33 @@ test.describe('clinic: works on the patient page', () => {
     await expect(payments.getByRole('listitem')).toHaveCount(2)
   })
 
+  test('deletes the chosen work from its body after typing the word and holding the button', async ({
+    page,
+  }) => {
+    await mockWorksApi(page)
+    await openWorks(page, 'p2', 'w2')
+    await expect(list(page)).toHaveCount(2)
+
+    await body(page).getByRole('button', { name: 'Delete work' }).click()
+    const dialog = page.getByRole('alertdialog', { name: 'Delete this work?' })
+    await expect(dialog).toContainText('Its payments are deleted too: 1 · $80 received')
+    await expect(dialog).toContainText('Days already settled with the doctor will show as changed.')
+    // Cancel keeps it, and the typed word is gone next time.
+    await dialog.getByLabel('Type “delete” to confirm').fill('delete')
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toBeHidden()
+    await body(page).getByRole('button', { name: 'Delete work' }).click()
+    await expect(dialog.getByLabel('Type “delete” to confirm')).toHaveValue('')
+
+    const deleted = page.waitForRequest((req) => req.method() === 'DELETE')
+    await confirmHoldToDelete(dialog, 'Delete work')
+    // It carries what the dialog showed (the API refuses if the payments changed since).
+    expect(new URL((await deleted).url()).search).toBe('?payments=1&cents=8000')
+    await expect(dialog).toBeHidden()
+    await expect(list(page)).toHaveCount(1)
+    await expect(page).not.toHaveURL(/work=w2/)
+  })
+
   test('in Arabic the works tab is translated, the list at the right', async ({ page }) => {
     await mockWorksApi(page)
     await page.goto('/clinic/settings')
@@ -467,6 +508,16 @@ test.describe('clinic: works on the patient page', () => {
     const listBox = await works.first().boundingBox()
     const bodyBox = await body(page).boundingBox()
     expect(listBox!.x).toBeGreaterThan(bodyBox!.x)
+
+    // The delete confirmation asks for the Arabic word.
+    await body(page).getByRole('button', { name: 'حذف العمل' }).click()
+    const dialog = page.getByRole('alertdialog', { name: 'حذف هذا العمل؟' })
+    const hold = dialog.getByRole('button', { name: 'حذف العمل' })
+    await dialog.getByLabel('اكتب «حذف» للتأكيد').fill('delete')
+    await expect(hold).toBeDisabled()
+    await dialog.getByLabel('اكتب «حذف» للتأكيد').fill('حذف')
+    await expect(hold).toBeEnabled()
+    await expect(dialog).toContainText('الآن اضغط على الزر مطوّلًا حتى يمتلئ.')
   })
 
   test('a refund work records the refund it owes, capped at what was overpaid', async ({
@@ -476,6 +527,7 @@ test.describe('clinic: works on the patient page', () => {
     await openWorks(page, 'p2', 'w2')
     const w2 = list(page).filter({ hasText: 'Cleaning' })
 
+    await showPayments(page)
     await expect(body(page)).toContainText('Refund due')
     await expect(body(page)).toContainText('Paid $30 more than the total')
     await expect(body(page).getByRole('form', { name: 'Add payment' })).toHaveCount(0)
@@ -552,6 +604,7 @@ test.describe('clinic: works on the patient page', () => {
     // The new work is chosen and shown.
     await expect(page).toHaveURL(/work=new1/)
     await expect(body(page)).toContainText('Cleaning')
+    await showPayments(page)
     const add = body(page).getByRole('form', { name: 'Add payment' })
     await add.getByLabel('Amount (USD)').fill('30.5')
     await add.getByRole('button', { name: 'Add payment' }).click()

@@ -76,3 +76,8 @@ export function listPatientVisits(
 export function updatePatient(id: string, input: PatientUpdate): Promise<Patient> {
   return apiRequest<Patient>(withId(BASE, id), { method: 'PATCH', body: JSON.stringify(input) })
 }
+
+/** Deletes the patient for good, with their works, payments and appointments. */
+export function deletePatient(id: string): Promise<void> {
+  return apiRequest<void>(withId(BASE, id), { method: 'DELETE' })
+}

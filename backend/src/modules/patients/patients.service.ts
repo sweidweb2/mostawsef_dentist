@@ -1,6 +1,6 @@
 import { toPage } from '../../../../shared/src/page.js'
 import { conflict, notFound } from '../../errors/app-error.js'
-import { ActivityActions, type ActivityLogger } from '../activity-logs/index.js'
+import { ActivityActions, type ActivityLogger, recordAll } from '../activity-logs/index.js'
 import type { PatientsRepository, VisitStats } from './patients.repository.js'
 import type {
   ListPatientsQuery,
@@ -22,6 +22,8 @@ export type PatientsService = {
   getById: (id: string) => Promise<PatientDetails>
   listVisits: (id: string, query: ListPatientVisitsQuery) => Promise<PatientVisitsPage>
   update: (id: string, input: UpdatePatientBody) => Promise<Patient>
+  /** Deletes the patient and everything that is theirs (works, payments, appointments). */
+  remove: (id: string) => Promise<void>
 }
 
 const patientNotFound = () => notFound('Patient not found', 'PATIENT_NOT_FOUND')
@@ -108,6 +110,45 @@ export function createPatientsService(
         },
       })
       return updated
+    },
+
+    // Every removed row is logged like its own delete, with the reason — ids and payment types
+    // only, never amounts or patient data. A saved settlement whose day lost payments shows that
+    // its day changed (its payments key no longer matches).
+    async remove(id) {
+      const deleted = await repository.delete(id)
+      if (!deleted) throw patientNotFound()
+      const reason = 'patient-deleted'
+      await recordAll(activity, [
+        ...deleted.payments.map((payment) => ({
+          action: ActivityActions.PAYMENT_DELETE,
+          entity: 'payment',
+          entityId: payment.id,
+          meta: { workId: payment.workId, type: payment.type, patientId: id, reason },
+        })),
+        ...deleted.workIds.map((workId) => ({
+          action: ActivityActions.WORK_DELETE,
+          entity: 'work',
+          entityId: workId,
+          meta: { patientId: id, reason },
+        })),
+        ...deleted.appointmentIds.map((appointmentId) => ({
+          action: ActivityActions.APPOINTMENT_DELETE,
+          entity: 'appointment',
+          entityId: appointmentId,
+          meta: { patientId: id, reason },
+        })),
+      ])
+      await activity?.record({
+        action: ActivityActions.PATIENT_DELETE,
+        entity: 'patient',
+        entityId: id,
+        meta: {
+          works: deleted.workIds.length,
+          payments: deleted.payments.length,
+          appointments: deleted.appointmentIds.length,
+        },
+      })
     },
   }
 }

@@ -73,13 +73,9 @@ export function WorkTimeline({ work }: { work: Work }) {
   const past = days.filter((day) => day.date <= today)
 
   return (
-    <section aria-labelledby="work-timeline" className="flex flex-col gap-3">
-      <div>
-        <h3 id="work-timeline" className="font-medium">
-          {t('workPanel.timeline.title')}
-        </h3>
-        <p className="text-sm text-muted-foreground">{t('workPanel.timeline.description')}</p>
-      </div>
+    // Shown in the work body's Timeline tab, which names it: only the description here.
+    <div className="flex flex-col gap-3">
+      <p className="text-sm text-muted-foreground">{t('workPanel.timeline.description')}</p>
       <AsyncState
         isLoading={timeline.isPending}
         error={timeline.isFetching ? undefined : (timeline.error ?? undefined)}
@@ -106,7 +102,7 @@ export function WorkTimeline({ work }: { work: Work }) {
           ))}
         </ol>
       </AsyncState>
-    </section>
+    </div>
   )
 }
 

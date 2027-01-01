@@ -286,4 +286,33 @@ describe.skipIf(!hasDb)('patients API (integration)', () => {
     expect((await visits('status=LATE')).status).toBe(400)
     expect((await request(app).get('/api/v1/patients/nope/appointments')).status).toBe(404)
   })
+
+  it('deleting a patient deletes their works, payments, appointments and links, nobody else’s', async () => {
+    const visit = (await appointment(ids.ali, '2025-03-10', 'COMPLETED')).body.id as string
+    const linked = await workFor(ids.ali, 300, 100)
+    await request(app)
+      .post(`/api/v1/appointments/${visit}/visits`)
+      .send({ workId: linked })
+      .expect(201)
+    await workFor(ids.ali, 50, 20)
+    await appointment(ids.ali, dayKey(3), 'PENDING')
+    const mayaWork = await workFor(ids.maya, 80, 80)
+    await appointment(ids.maya, '2025-03-10', 'COMPLETED', ['11:00', '11:30'])
+
+    await request(app).delete(`/api/v1/patients/${ids.ali}`).expect(204)
+
+    const prisma = getPrisma()
+    expect(await prisma.patient.findUnique({ where: { id: ids.ali } })).toBeNull()
+    expect(await prisma.work.count({ where: { patientId: ids.ali } })).toBe(0)
+    expect(await prisma.appointment.count({ where: { patientId: ids.ali } })).toBe(0)
+    expect(await prisma.visit.count()).toBe(0)
+    // Only Maya's payment is left; her work and visit are untouched.
+    expect(await prisma.payment.findMany({ select: { workId: true } })).toEqual([
+      { workId: mayaWork },
+    ])
+    expect(await prisma.appointment.count({ where: { patientId: ids.maya } })).toBe(1)
+    expect(await prisma.workItem.count({ where: { work: { patientId: ids.maya } } })).toBe(1)
+
+    expect((await request(app).delete(`/api/v1/patients/${ids.ali}`)).status).toBe(404)
+  })
 })

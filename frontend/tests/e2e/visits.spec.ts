@@ -4,6 +4,7 @@ import { expect, type Page, type Route, test } from '@playwright/test'
 import type { Appointment } from '../../../shared/src/appointments'
 import type { AppointmentWork, CreateVisitInput } from '../../../shared/src/visits'
 import { balanceOf, itemsTotal, type Work, type WorkItemInput } from '../../../shared/src/works'
+import { confirmHoldToDelete } from './helpers/holdToDelete'
 import { openSection, sidePanel } from './helpers/sidePanel'
 
 /**
@@ -531,7 +532,7 @@ test.describe('appointment visits: works of an appointment', () => {
     await expect(confirm).toContainText(
       'Days already settled with the doctor will show as changed.',
     )
-    await confirm.getByRole('button', { name: 'Delete work' }).click()
+    await confirmHoldToDelete(confirm, 'Delete work')
 
     await expect(step).toBeHidden()
     await expect(dialog.getByText('No works added yet.')).toBeVisible()
@@ -645,10 +646,10 @@ test.describe('appointment visits: works of an appointment', () => {
     await page.getByRole('button', { name: 'Edit work' }).click()
     const edit = page.getByRole('dialog', { name: 'Edit work' })
     await edit.getByRole('button', { name: 'Delete' }).click()
-    await page
-      .getByRole('alertdialog', { name: 'Delete this work?' })
-      .getByRole('button', { name: 'Delete work' })
-      .click()
+    await confirmHoldToDelete(
+      page.getByRole('alertdialog', { name: 'Delete this work?' }),
+      'Delete work',
+    )
     await expect(edit).toBeHidden()
 
     // Appointments reopens the calendar it was left on (Dr. Rami's).

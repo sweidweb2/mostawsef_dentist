@@ -98,18 +98,21 @@ function DueWork({
   const formId = `due-payment-${work.id}`
   return (
     <li data-work={work.id} className="flex flex-col gap-3 p-3">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="font-medium" dir="auto">
-            {name}
+      {/* Same layout for every row: the name takes the free width and wraps, the amount and
+          actions keep their column at the end (stacked under the name only on narrow screens). */}
+      <div className="flex flex-col gap-x-4 gap-y-2 sm:flex-row sm:items-center">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          {/* <bdi> isolates the name's own direction without re-aligning the line to it. */}
+          <span className="font-medium break-words">
+            <bdi>{name}</bdi>
           </span>
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
             <Stethoscope aria-hidden className="size-3 shrink-0" />
             {work.doctor.name} · {formatTimestampDay(work.createdAt, intl)}
           </span>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm tabular-nums">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <span className="text-sm whitespace-nowrap tabular-nums">
             {t('patients.duePayments.left', {
               amount: formatPrice(work.remaining, intl),
               total: formatPrice(work.total, intl),

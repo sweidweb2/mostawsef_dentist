@@ -40,6 +40,14 @@ function fakeRepository(overrides: Partial<PatientsRepository> = {}): PatientsRe
     balance: async () => ({ due: 0, refund: 0 }),
     findVisitsPage: async () => ({ items: [], total: 0 }),
     update: async (id, input) => (id === 'p1' ? { ...patient, ...input } : null),
+    delete: async (id) =>
+      id === 'p1'
+        ? {
+            workIds: ['w1', 'w2'],
+            payments: [{ id: 'pay1', workId: 'w1', type: 'PAYMENT' }],
+            appointmentIds: ['a1'],
+          }
+        : null,
     ...overrides,
   }
 }
@@ -251,6 +259,41 @@ describe('patients service', () => {
       409,
       'PATIENT_FILE_NUMBER_TAKEN',
     ])
+  })
+
+  it('deletes a patient and records every removed row, ids and counts only', async () => {
+    const record = vi.fn(async () => {})
+    const recordMany = vi.fn(async () => {})
+    const service = createPatientsService(fakeRepository(), { record, recordMany })
+    await service.remove('p1')
+    const reason = 'patient-deleted'
+    expect(recordMany).toHaveBeenCalledWith([
+      expect.objectContaining({
+        action: 'payment.delete',
+        entityId: 'pay1',
+        meta: { workId: 'w1', type: 'PAYMENT', patientId: 'p1', reason },
+      }),
+      expect.objectContaining({ action: 'work.delete', entityId: 'w1' }),
+      expect.objectContaining({ action: 'work.delete', entityId: 'w2' }),
+      expect.objectContaining({
+        action: 'appointment.delete',
+        entityId: 'a1',
+        meta: { patientId: 'p1', reason },
+      }),
+    ])
+    expect(record).toHaveBeenCalledWith({
+      action: 'patient.delete',
+      entity: 'patient',
+      entityId: 'p1',
+      meta: { works: 2, payments: 1, appointments: 1 },
+    })
+  })
+
+  it('remove: 404 for a missing patient, nothing recorded', async () => {
+    const record = vi.fn(async () => {})
+    const service = createPatientsService(fakeRepository(), { record })
+    expect(await errorOf(service.remove('nope'))).toEqual([404, 'PATIENT_NOT_FOUND'])
+    expect(record).not.toHaveBeenCalled()
   })
 })
 

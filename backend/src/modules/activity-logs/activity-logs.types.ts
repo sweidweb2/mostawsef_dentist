@@ -52,6 +52,8 @@ export const ActivityActions = {
   /** A patient created from the appointment form, or corrected from their details page. */
   PATIENT_CREATE: 'patient.create',
   PATIENT_UPDATE: 'patient.update',
+  /** A patient deleted with everything that was theirs (each removed row is logged too). */
+  PATIENT_DELETE: 'patient.delete',
   ERROR_LOG_RESOLVE: 'error-log.resolve',
   ERROR_LOG_REOPEN: 'error-log.reopen',
   BACKUP_CREATE: 'backup.create',

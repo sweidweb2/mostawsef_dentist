@@ -200,6 +200,13 @@ export const newPatientData = (
   dateOfBirth: patient.dateOfBirth ? toDbDate(patient.dateOfBirth) : null,
 })
 
+/** The rows a patient delete removed (ids and payment types only — for the activity record). */
+export type DeletedPatient = {
+  workIds: string[]
+  payments: { id: string; workId: string; type: 'PAYMENT' | 'REFUND' }[]
+  appointmentIds: string[]
+}
+
 export type PatientsRepository = {
   findPage: (query: ListPatientsQuery) => Promise<{ items: PatientListItem[]; total: number }>
   findById: (id: string) => Promise<Patient | null>
@@ -215,6 +222,12 @@ export type PatientsRepository = {
     input: UpdatePatientBody,
     now: { date: string; time: string },
   ) => Promise<Patient | null | 'file-number-taken' | { upcoming: number }>
+  /**
+   * Deletes the patient with everything that is theirs: their works (items and teeth by cascade),
+   * the works' payments, their appointments and the visit links. null when there is no such
+   * patient. Returns what went, for the activity record.
+   */
+  delete: (id: string) => Promise<DeletedPatient | null>
   visitStats: (patientId: string) => Promise<VisitStats>
   balance: (patientId: string) => Promise<PatientBalance>
   findVisitsPage: (
@@ -293,6 +306,35 @@ export function createPatientsRepository(): PatientsRepository {
         if (hasPrismaCode(error, PrismaErrorCodes.UNIQUE)) return 'file-number-taken'
         throw error
       }
+    },
+
+    // The patient's row lock queues a new appointment or work for them (they share-lock it), and
+    // their works' row locks queue a payment or visit link being written, so what is read here is
+    // all that goes. Payments and links are `Restrict` on the work, so they go first, explicitly.
+    async delete(id) {
+      return prisma.$transaction(async (tx) => {
+        const locked = await tx.$queryRaw<{ id: string }[]>`
+          SELECT "id" FROM "patients" WHERE "id" = ${id} FOR UPDATE`
+        if (locked.length === 0) return null
+        const works = await tx.$queryRaw<{ id: string }[]>`
+          SELECT "id" FROM "works" WHERE "patientId" = ${id} ORDER BY "id" FOR UPDATE`
+        const workIds = works.map((work) => work.id)
+        const [payments, appointments] = await Promise.all([
+          tx.payment.findMany({
+            where: { workId: { in: workIds } },
+            select: { id: true, workId: true, type: true },
+          }),
+          tx.appointment.findMany({ where: { patientId: id }, select: { id: true } }),
+        ])
+        if (workIds.length > 0) {
+          await tx.payment.deleteMany({ where: { workId: { in: workIds } } })
+          await tx.visit.deleteMany({ where: { workId: { in: workIds } } })
+          await tx.work.deleteMany({ where: { id: { in: workIds } } })
+        }
+        await tx.appointment.deleteMany({ where: { patientId: id } })
+        await tx.patient.delete({ where: { id } })
+        return { workIds, payments, appointmentIds: appointments.map((a) => a.id) }
+      })
     },
 
     async visitStats(patientId) {

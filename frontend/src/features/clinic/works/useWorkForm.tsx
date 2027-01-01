@@ -16,9 +16,11 @@ import { deleteWork, type Work, type WorkInput } from '@/services/works'
 
 import { PatientPicker } from '../appointments/PatientPicker'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { HoldToDeleteDialog } from '../components/HoldToDeleteDialog'
 import { useDoctors } from '../doctors/useDoctors'
 import { formatPrice } from '../settings/price'
 import { useWorkCategories } from '../settings/useWorkCategories'
+import { WorkDeleteDetails } from './DeleteWorkDialog'
 import { useWorkCache } from './useWorkCache'
 import { draftsOf, draftsTotal, emptyItem, type ItemDraft, parseItems } from './workItems'
 import { WorkItemsField } from './WorkItemsField'
@@ -264,31 +266,10 @@ export function useWorkForm({
         onConfirm={() => pending && void write(pending)}
         onCancel={() => setPending(null)}
       />
-      <ConfirmDialog
+      <HoldToDeleteDialog
         open={isDeleting}
-        destructive
         title={t('works.deleteConfirm.title')}
-        description={
-          <span className="flex flex-col gap-2">
-            <span>{t('works.deleteConfirm.intro')}</span>
-            {editing.paymentCount > 0 ? (
-              <span className="font-medium text-foreground">
-                {t('works.deleteConfirm.payments', {
-                  count: String(editing.paymentCount),
-                  amount: money(editing.paid),
-                })}
-              </span>
-            ) : null}
-            {editing.appointmentCount > 0 ? (
-              <span className="font-medium text-foreground">
-                {t('works.deleteConfirm.appointments', {
-                  count: String(editing.appointmentCount),
-                })}
-              </span>
-            ) : null}
-            {editing.paymentCount > 0 ? <span>{t('works.deleteConfirm.settled')}</span> : null}
-          </span>
-        }
+        description={<WorkDeleteDetails work={editing} />}
         confirmLabel={t('works.deleteConfirm.confirm')}
         onConfirm={() => void remove()}
         onCancel={() => setIsDeleting(false)}

@@ -24,6 +24,10 @@ export function createPatientsController(service: PatientsService) {
     async update(req: Req<{ params: IdParams; body: UpdatePatientBody }>, res: Response) {
       res.status(200).json(await service.update(req.params.id, req.body))
     },
+    async remove(req: Req<{ params: IdParams }>, res: Response) {
+      await service.remove(req.params.id)
+      res.status(204).end()
+    },
   }
 }
 
